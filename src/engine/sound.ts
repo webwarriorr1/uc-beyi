@@ -576,36 +576,72 @@ class SoundEngine {
     this.playSnippet(pcm, volume);
   }
 
-  /* ================= WALKING FOOTSTEPS & CONTINUOUS MAP MARCH ================= */
+  /* ================= REALISTIC ORGANIC FOOTSTEPS & HORSE HOOVES ================= */
 
-  /** Synced hero footsteps inside Oba (soft dirt) & City (crisp stone cobbles) */
+  /** Short unpitched filtered noise impulse (builds realistic boots on dirt/stone & hooves — ZERO musical beep!) */
+  private foleyImpulse(
+    delaySec: number,
+    durSec: number,
+    filterType: BiquadFilterType,
+    freq: number,
+    q: number,
+    volume: number,
+    endFreq?: number
+  ) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime + delaySec;
+    const len = Math.max(64, Math.floor((durSec + 0.02) * SR));
+    const buf = ctx.createBuffer(1, len, SR);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(freq, now);
+    filter.Q.setValueAtTime(q, now);
+    if (endFreq) {
+      filter.frequency.exponentialRampToValueAtTime(Math.max(50, endFreq), now + durSec);
+    }
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(volume, now + Math.min(0.004, durSec * 0.15));
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+
+    src.start(now);
+    src.stop(now + durSec + 0.02);
+  }
+
+  /** Realistic multi-layer boot footsteps: heel-to-toe on stone cobbles (City) or gravel/soil crunch (Oba) */
   playFootstep(surface: 'stone' | 'dirt', leftFoot: boolean) {
     if (this._muted) return;
+    const jitter = 0.9 + Math.random() * 0.2;
+    const sideShift = leftFoot ? 1.0 : 0.92;
+
     if (surface === 'stone') {
-      const f = leftFoot ? 265 : 235;
-      this.playModal(
-        [
-          [f, 0.65, 58],
-          [f * 2.55, 0.38, 86],
-          [110, 0.45, 42],
-        ],
-        0.055,
-        0.22
-      );
+      // Leather boot heel hitting dry stone cobble (unpitched crisp tap + subtle toe roll 32ms later)
+      this.foleyImpulse(0, 0.026, 'bandpass', 580 * jitter * sideShift, 1.4, 0.16, 260);
+      this.foleyImpulse(0, 0.016, 'bandpass', 1850 * jitter, 1.8, 0.075, 900);
+      this.foleyImpulse(0, 0.032, 'lowpass', 190 * sideShift, 0.8, 0.12);
+      // Soft secondary toe roll
+      this.foleyImpulse(0.032, 0.024, 'bandpass', 390 * jitter, 1.2, 0.075, 200);
     } else {
-      const f = leftFoot ? 148 : 132;
-      this.playModal(
-        [
-          [f, 0.78, 38],
-          [f * 1.9, 0.3, 60],
-        ],
-        0.068,
-        0.24
-      );
+      // Boot pressing firm Anatolian steppe dirt & dry gravel (muffled heel thud + organic soil grain crunch)
+      this.foleyImpulse(0, 0.042, 'lowpass', 155 * sideShift, 0.9, 0.18, 85);
+      this.foleyImpulse(0.008, 0.052, 'bandpass', 1150 * jitter, 1.1, 0.068, 620);
+      this.foleyImpulse(0.024, 0.04, 'bandpass', 2100 * jitter, 1.5, 0.042, 1100);
     }
   }
 
-  /** Continuous rhythmic galloping horse hooves while marching on the map */
+  /** Realistic galloping horse hooves on Anatolian earth road while marching on map */
   startMarchLoop() {
     if (this._muted || this.marchTimer !== null) return;
     this.marchStep = 0;
@@ -615,25 +651,20 @@ class SoundEngine {
         this.stopMarchLoop();
         return;
       }
-      // Authentic 3-beat horse canter/gallop cadence: da-dum-da ... (rest)
       const beat = this.marchStep % 4;
       this.marchStep++;
-      if (beat === 3) return; // brief breath between hoof strides
+      if (beat === 3) return; // natural stride breath
 
-      const base = beat === 0 ? 175 : beat === 1 ? 215 : 155;
-      this.playModal(
-        [
-          [base, 0.76, 44],
-          [base * 2.35, 0.4, 72],
-          [82, 0.52, 34],
-        ],
-        0.072,
-        beat === 0 ? 0.3 : 0.24
-      );
+      const jitter = 0.88 + Math.random() * 0.24;
+      const weight = beat === 0 ? 1.0 : beat === 1 ? 0.82 : 0.9;
+      // Heavy muffled earth impact + dry hoof/gravel strike (ZERO xylophone/sine tone!)
+      this.foleyImpulse(0, 0.048, 'lowpass', 165 * jitter, 1.1, 0.24 * weight, 75);
+      this.foleyImpulse(0.004, 0.036, 'bandpass', 640 * jitter, 1.3, 0.13 * weight, 280);
+      this.foleyImpulse(0.012, 0.034, 'bandpass', 1550 * jitter, 1.4, 0.055 * weight, 720);
     };
 
     triggerHoof();
-    this.marchTimer = window.setInterval(triggerHoof, 135);
+    this.marchTimer = window.setInterval(triggerHoof, 130);
   }
 
   stopMarchLoop() {

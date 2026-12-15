@@ -78,10 +78,15 @@ button:disabled {
   overflow: hidden;
 }
 
-/* Pad ONLY when iOS standalone WebView extends full-bleed behind Dynamic Island (prevents double black bar!) */
+/* iOS standalone top-bar cap:
+   - Full-bleed behind Dynamic Island -> 54px cap
+   - Native status bar above WebView -> sleek 18px cap absorbs iOS 26 downward edge blur cleanly! */
 @media (max-width: 500px) {
   html.ios-fullbleed-standalone {
     --safe-top: max(54px, env(safe-area-inset-top, 54px));
+  }
+  html.ios-inset-standalone {
+    --safe-top: 18px;
   }
 }
 
