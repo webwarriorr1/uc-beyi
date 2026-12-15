@@ -112,6 +112,19 @@ export function App() {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<ActiveSheet>(null);
   const [activeMarch, setActiveMarch] = useState<ActiveMarch | null>(null);
+  const [transitionBanner, setTransitionBanner] = useState<{ title: string; sub: string } | null>(null);
+  const [resPulse, setResPulse] = useState<{ akce?: 'up' | 'down'; azik?: 'up' | 'down'; power?: 'up' | 'down'; moral?: 'up' | 'down' }>({});
+  const prevResRef = React.useRef({ akce: 75, azik: 18, power: 0, moral: 80 });
+
+  const runTransition = (title: string, sub: string, action: () => void, durationMs = 620) => {
+    setTransitionBanner({ title, sub });
+    setTimeout(() => {
+      action();
+    }, Math.round(durationMs * 0.45));
+    setTimeout(() => {
+      setTransitionBanner(null);
+    }, durationMs);
+  };
 
   const stateRef = React.useRef(state);
   const inMenuRef = React.useRef(inMenu);
@@ -287,7 +300,13 @@ export function App() {
   const handleEnterNode = (nodeId: string) => {
     sound.playClick();
     setSelectedNodeId(null);
-    setState((s) => enterSettlement(s, nodeId));
+    const target = state.nodes.find((n) => n.id === nodeId);
+    runTransition(
+      target?.name || 'Yerleşim',
+      target?.type === 'city' ? 'Şehir kapılarından içeri giriliyor...' : 'Obaya giriliyor...',
+      () => setState((s) => enterSettlement(s, nodeId)),
+      540
+    );
   };
 
   const handleInteriorAction = (action: InteriorAction) => {
@@ -419,13 +438,20 @@ export function App() {
   const handleContinueSlot = (slotId: SaveSlotId) => {
     const loaded = loadFromSlot(slotId);
     if (!loaded) return;
-    setActiveSlot(slotId);
-    setState(loaded);
-    sound.muted = loaded.muted;
-    setSheet(null);
-    setSelectedNodeId(null);
-    setMapView('region');
-    setInMenu(false);
+    runTransition(
+      `${loaded.playerName} Seferi`,
+      `Yuva ${slotId} • Gün ${loaded.day} yükleniyor...`,
+      () => {
+        setActiveSlot(slotId);
+        setState(loaded);
+        sound.muted = loaded.muted;
+        setSheet(null);
+        setSelectedNodeId(null);
+        setMapView('region');
+        setInMenu(false);
+      },
+      680
+    );
   };
 
   const handleStartNewInSlot = (slotId: SaveSlotId, playerName: string) => {
@@ -437,13 +463,20 @@ export function App() {
         s.isHero ? { ...s, name: `${playerName} (Sen)` } : s
       ),
     };
-    setActiveSlot(slotId);
-    setState(fresh);
-    persistSlot(slotId, fresh, false, false);
-    setSheet(null);
-    setSelectedNodeId(null);
-    setMapView('region');
-    setInMenu(false);
+    runTransition(
+      'SANCAK AÇILIYOR',
+      `${playerName} için yeni Anadolu seferi başlıyor...`,
+      () => {
+        setActiveSlot(slotId);
+        setState(fresh);
+        persistSlot(slotId, fresh, false, false);
+        setSheet(null);
+        setSelectedNodeId(null);
+        setMapView('region');
+        setInMenu(false);
+      },
+      760
+    );
   };
 
   const handleDeleteSlot = (slotId: SaveSlotId) => {
@@ -453,25 +486,59 @@ export function App() {
 
   const handleSaveAndExit = () => {
     persistSlot(activeSlot, state, true, false);
-    setSheet(null);
-    setSelectedNodeId(null);
-    setInMenu(true);
+    runTransition(
+      'ANA MENÜ',
+      `Yuva ${activeSlot} kaydedildi`,
+      () => {
+        setSheet(null);
+        setSelectedNodeId(null);
+        setInMenu(true);
+      },
+      520
+    );
   };
 
   const handleResetGame = () => {
     handleStartNewInSlot(activeSlot, state.playerName);
   };
 
+  // Subtle resource pop highlight whenever Akçe/Azık/Güç/Dirlik changes!
+  useEffect(() => {
+    if (inMenu) return;
+    const prev = prevResRef.current;
+    const nextPulse: { akce?: 'up' | 'down'; azik?: 'up' | 'down'; power?: 'up' | 'down'; moral?: 'up' | 'down' } = {};
+    if (state.akce !== prev.akce) nextPulse.akce = state.akce > prev.akce ? 'up' : 'down';
+    if (state.azik !== prev.azik) nextPulse.azik = state.azik > prev.azik ? 'up' : 'down';
+    if (squadPower !== prev.power && prev.power > 0) nextPulse.power = squadPower > prev.power ? 'up' : 'down';
+    if (state.moral !== prev.moral) nextPulse.moral = state.moral > prev.moral ? 'up' : 'down';
+    prevResRef.current = { akce: state.akce, azik: state.azik, power: squadPower, moral: state.moral };
+
+    if (Object.keys(nextPulse).length > 0) {
+      setResPulse(nextPulse);
+      const tm = setTimeout(() => setResPulse({}), 520);
+      return () => clearTimeout(tm);
+    }
+  }, [state.akce, state.azik, squadPower, state.moral, inMenu]);
+
   /* ================= MAIN MENU WITH 3 SAVE SLOTS ================= */
   if (inMenu) {
     return (
-      <MainMenuScreen
-        slots={slots}
-        lastSlotId={getLastUsedSlotId()}
-        onContinue={handleContinueSlot}
-        onStartNew={handleStartNewInSlot}
-        onDeleteSlot={handleDeleteSlot}
-      />
+      <>
+        <MainMenuScreen
+          slots={slots}
+          lastSlotId={getLastUsedSlotId()}
+          onContinue={handleContinueSlot}
+          onStartNew={handleStartNewInSlot}
+          onDeleteSlot={handleDeleteSlot}
+        />
+        {transitionBanner && (
+          <div className="scene-curtain">
+            <div className="curtain-emblem">⚔️</div>
+            <h2>{transitionBanner.title}</h2>
+            <p>{transitionBanner.sub}</p>
+          </div>
+        )}
+      </>
     );
   }
 
@@ -487,7 +554,12 @@ export function App() {
               onAction={handleInteriorAction}
               onExit={() => {
                 sound.playClick();
-                setState((s) => leaveSettlement(s));
+                runTransition(
+                  activeRegion.name,
+                  'Bölge haritasına dönülüyor...',
+                  () => setState((s) => leaveSettlement(s)),
+                  480
+                );
               }}
             />
           ) : (
@@ -683,21 +755,21 @@ export function App() {
 
         {/* CLEAN, UNCLUTTERED BOTTOM THUMB HUD */}
         <div className="bottom-hud">
-          {/* 4 Clear Labeled Resources */}
+          {/* 4 Clear Labeled Resources with subtle gain/loss pulse */}
           <div className="res-bar-4">
-            <div className="res-tile">
+            <div className={`res-tile ${resPulse.akce ? `pulse-${resPulse.akce}` : ''}`}>
               <small>AKÇE</small>
               <strong>🪙 {state.akce}</strong>
             </div>
-            <div className={`res-tile ${state.azik <= upkeep.azik * 2 ? 'low' : ''}`}>
+            <div className={`res-tile ${state.azik <= upkeep.azik * 2 ? 'low' : ''} ${resPulse.azik ? `pulse-${resPulse.azik}` : ''}`}>
               <small>AZIK</small>
               <strong>🍞 {state.azik}</strong>
             </div>
-            <div className="res-tile">
+            <div className={`res-tile ${resPulse.power ? `pulse-${resPulse.power}` : ''}`}>
               <small>GÜÇ</small>
               <strong>⚔️ {squadPower}</strong>
             </div>
-            <div className={`res-tile ${state.moral < 40 ? 'low' : ''}`}>
+            <div className={`res-tile ${state.moral < 40 ? 'low' : ''} ${resPulse.moral ? `pulse-${resPulse.moral}` : ''}`}>
               <small>DİRLİK</small>
               <strong>🔥 {state.moral}</strong>
             </div>
@@ -1080,6 +1152,15 @@ export function App() {
             state={state}
             onClose={() => setState((s) => ({ ...s, lastBattleResult: null }))}
           />
+        )}
+
+        {/* CINEMATIC SCENE TRANSITION CURTAIN */}
+        {transitionBanner && (
+          <div className="scene-curtain">
+            <div className="curtain-emblem">⚔️</div>
+            <h2>{transitionBanner.title}</h2>
+            <p>{transitionBanner.sub}</p>
+          </div>
         )}
       </div>
     </div>
