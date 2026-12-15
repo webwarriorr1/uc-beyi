@@ -1,0 +1,10 @@
+{
+  "name": "Uç Beyi — Anadolu Sınır Boyu",
+  "short_name": "Uç Beyi",
+  "description": "13. yüzyıl Anadolu sınır boyunda hayatta kal, ticaret ve ittifak kur, kendi Uç Beyliğini ilan et.",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#14110f",
+  "theme_color": "#14110f"
+}

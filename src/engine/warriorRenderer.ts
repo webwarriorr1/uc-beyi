@@ -1,0 +1,389 @@
+// Crafted multi-part medieval Anatolian character & warrior renderer for Battle Arena and Walkable Scenes
+// Replaces generic circles/emojis with articulated riders, footmen, archers, banners, weapons, and NPCs!
+
+export interface WarriorDrawOpts {
+  x: number;
+  y: number;
+  scale?: number;
+  facing: 1 | -1; // 1 = facing right, -1 = facing left
+  mounted?: boolean;
+  ranged?: boolean;
+  isHero?: boolean;
+  isEnemy?: boolean;
+  primaryColor: string;
+  trimColor?: string;
+  walkPhase: number;
+  attackSwing: number; // 0..1 swing animation
+  hitFlash: number; // 0..1 flash white
+  hasBanner?: boolean;
+}
+
+export function drawAnimatedWarrior(ctx: CanvasRenderingContext2D, opts: WarriorDrawOpts) {
+  const {
+    x,
+    y,
+    scale = 1,
+    facing,
+    mounted,
+    ranged,
+    isHero,
+    isEnemy,
+    primaryColor,
+    trimColor = '#fbbf24',
+    walkPhase,
+    attackSwing,
+    hitFlash,
+    hasBanner,
+  } = opts;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(facing * scale, scale);
+
+  const bob = Math.abs(Math.sin(walkPhase)) * (mounted ? 2.5 : 1.8);
+  const stride = Math.sin(walkPhase);
+
+  // Soft ground shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, mounted ? 19 : 11, mounted ? 5.5 : 3.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const bodyFill = hitFlash > 0.05 ? '#ffffff' : primaryColor;
+  const cloakFill = hitFlash > 0.05 ? '#fff7ed' : isEnemy ? '#450a0a' : isHero ? '#991b1b' : '#292524';
+  const skinFill = hitFlash > 0.05 ? '#ffffff' : '#e6be98';
+  const steelFill = hitFlash > 0.05 ? '#ffffff' : '#cbd5e1';
+  const darkIron = '#334155';
+
+  let riderOffsetY = 0;
+
+  if (mounted) {
+    riderOffsetY = -14 - bob * 0.8;
+    const horseCoat = isHero ? '#7c2d12' : isEnemy ? '#3b3532' : '#784828';
+    const horseDark = isHero ? '#431407' : '#26211e';
+
+    // Flowing tail
+    ctx.strokeStyle = horseDark;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-14, -14 - bob * 0.5);
+    ctx.quadraticCurveTo(-22, -10, -21 + Math.sin(walkPhase * 1.4) * 3, -3);
+    ctx.stroke();
+
+    // Articulated 4 galloping legs
+    ctx.strokeStyle = horseDark;
+    ctx.lineWidth = 2.8;
+    const drawLeg = (ox: number, phaseOffset: number) => {
+      const ang = Math.sin(walkPhase + phaseOffset) * 7;
+      ctx.beginPath();
+      ctx.moveTo(ox, -11 - bob * 0.4);
+      ctx.lineTo(ox + ang * 0.55, -5);
+      ctx.lineTo(ox + ang, 1);
+      ctx.stroke();
+    };
+    drawLeg(-10, 0.4);
+    drawLeg(9, Math.PI + 0.4);
+
+    // Horse torso
+    ctx.fillStyle = hitFlash > 0.05 ? '#ffffff' : horseCoat;
+    ctx.beginPath();
+    ctx.ellipse(0, -13 - bob * 0.5, 14.5, 6.8, -0.05, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Saddle cloth
+    ctx.fillStyle = bodyFill;
+    ctx.fillRect(-6, -19 - bob * 0.5, 12, 7);
+    ctx.fillStyle = trimColor;
+    ctx.fillRect(-6, -13.5 - bob * 0.5, 12, 1.5);
+
+    // Front legs
+    ctx.strokeStyle = horseCoat;
+    drawLeg(-7, Math.PI);
+    drawLeg(11, 0);
+
+    // Horse neck & head
+    ctx.fillStyle = hitFlash > 0.05 ? '#ffffff' : horseCoat;
+    ctx.beginPath();
+    ctx.moveTo(8, -16 - bob * 0.5);
+    ctx.lineTo(15, -26 - bob * 0.6);
+    ctx.lineTo(22, -23 - bob * 0.5);
+    ctx.lineTo(19, -19 - bob * 0.5);
+    ctx.lineTo(12, -11 - bob * 0.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Horse mane & bridle
+    ctx.strokeStyle = horseDark;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(8, -18 - bob * 0.5);
+    ctx.lineTo(14.5, -26.5 - bob * 0.6);
+    ctx.stroke();
+  } else {
+    // Foot warrior legs (articulated boots)
+    ctx.strokeStyle = '#292524';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-2, -10 - bob);
+    ctx.lineTo(-3 - stride * 5, 1);
+    ctx.moveTo(2, -10 - bob);
+    ctx.lineTo(3 + stride * 5, 1);
+    ctx.stroke();
+  }
+
+  // Flowing Cloak behind warrior
+  ctx.fillStyle = cloakFill;
+  ctx.beginPath();
+  ctx.moveTo(-3, -22 + riderOffsetY - bob);
+  ctx.quadraticCurveTo(
+    -13 - Math.abs(stride) * 3,
+    -14 + riderOffsetY,
+    -11 - Math.sin(walkPhase) * 2,
+    -4 + riderOffsetY
+  );
+  ctx.lineTo(-1, -8 + riderOffsetY);
+  ctx.closePath();
+  ctx.fill();
+
+  // Optional Tall Sancak / Crescent Banner for Hero & Leaders
+  if (hasBanner) {
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-5, -8 + riderOffsetY);
+    ctx.lineTo(-7, -46 + riderOffsetY);
+    ctx.stroke();
+
+    const wave = Math.sin(walkPhase * 1.5) * 3;
+    ctx.fillStyle = isEnemy ? '#7f1d1d' : '#dc2626';
+    ctx.beginPath();
+    ctx.moveTo(-7, -46 + riderOffsetY);
+    ctx.lineTo(-24, -42 + riderOffsetY + wave);
+    ctx.lineTo(-20, -36 + riderOffsetY + wave * 0.5);
+    ctx.lineTo(-7, -34 + riderOffsetY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = trimColor;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  // Warrior Torso (Kaftan / Lamellar Armor)
+  ctx.fillStyle = bodyFill;
+  ctx.beginPath();
+  ctx.roundRect(-5.5, -23 + riderOffsetY - bob, 11, 14, 3);
+  ctx.fill();
+
+  // Belt & Chest Trim
+  ctx.fillStyle = trimColor;
+  ctx.fillRect(-5.5, -14 + riderOffsetY - bob, 11, 2.2);
+
+  // Head
+  ctx.fillStyle = skinFill;
+  ctx.beginPath();
+  ctx.arc(0.5, -27 + riderOffsetY - bob, 4.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Helmet / Turkmen Fur Börk
+  if (isHero) {
+    // Fur-trimmed Anatolian steel helmet with plume
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(-4.8, -30.5 + riderOffsetY - bob, 10.6, 3);
+    ctx.fillStyle = steelFill;
+    ctx.beginPath();
+    ctx.moveTo(-4, -30 + riderOffsetY - bob);
+    ctx.lineTo(0.5, -36.5 + riderOffsetY - bob);
+    ctx.lineTo(5, -30 + riderOffsetY - bob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = trimColor;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = isEnemy ? darkIron : '#94a3b8';
+    ctx.beginPath();
+    ctx.moveTo(-4.2, -28.5 + riderOffsetY - bob);
+    ctx.quadraticCurveTo(0.5, -35.5 + riderOffsetY - bob, 5.2, -28.5 + riderOffsetY - bob);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Weapon & Shield arm
+  const swingAngle = attackSwing > 0 ? Math.sin(attackSwing * Math.PI) * 1.45 : 0;
+
+  if (ranged) {
+    // Drawn Turkish composite reflex bow
+    ctx.save();
+    ctx.translate(6, -19 + riderOffsetY - bob);
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, -Math.PI * 0.42, Math.PI * 0.42);
+    ctx.stroke();
+    // Bowstring
+    ctx.strokeStyle = '#e7e5e4';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(2, -8.5);
+    ctx.lineTo(-3 - attackSwing * 3, 0);
+    ctx.lineTo(2, 8.5);
+    ctx.stroke();
+    ctx.restore();
+  } else {
+    // Curved Anatolian Yatağan / Kilij Sword
+    ctx.save();
+    ctx.translate(4, -18 + riderOffsetY - bob);
+    ctx.rotate(-0.55 + swingAngle);
+    ctx.strokeStyle = steelFill;
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(9, -6, 15, -12);
+    ctx.stroke();
+    // Hilt
+    ctx.strokeStyle = trimColor;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-2, -1);
+    ctx.lineTo(2, 2);
+    ctx.stroke();
+    // Slash arc flash during strike!
+    if (attackSwing > 0.25 && attackSwing < 0.85) {
+      ctx.strokeStyle = 'rgba(255, 245, 190, 0.78)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(4, -2, 16, -1.2, 0.35);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Round embossed steel shield (Kalkan)
+    ctx.fillStyle = isEnemy ? '#451a03' : '#78350f';
+    ctx.beginPath();
+    ctx.ellipse(5.5, -15 + riderOffsetY - bob, 4.2, 6.2, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = trimColor;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = steelFill;
+    ctx.beginPath();
+    ctx.arc(6.2, -15 + riderOffsetY - bob, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+export function drawTownNPC(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  t: number,
+  opts: {
+    robeColor: string;
+    trimColor: string;
+    hasBeard?: boolean;
+    hasTurban?: boolean;
+    hasSword?: boolean;
+    questIcon?: '!' | '?' | null;
+    label: string;
+    isNear: boolean;
+  }
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  const breathe = Math.sin(t * 2.5 + x * 0.05) * 1.2;
+
+  // Ground shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 13, 4.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Feet
+  ctx.fillStyle = '#292524';
+  ctx.fillRect(-5, -4, 4, 5);
+  ctx.fillRect(1, -4, 4, 5);
+
+  // Kaftan / Robe
+  ctx.fillStyle = opts.robeColor;
+  ctx.beginPath();
+  ctx.moveTo(-9, -3);
+  ctx.lineTo(-7, -28 + breathe);
+  ctx.lineTo(7, -28 + breathe);
+  ctx.lineTo(9, -3);
+  ctx.closePath();
+  ctx.fill();
+
+  // Embroidered center & sash
+  ctx.fillStyle = opts.trimColor;
+  ctx.fillRect(-1.8, -27 + breathe, 3.6, 23);
+  ctx.fillRect(-7.5, -17 + breathe, 15, 3);
+
+  // Head
+  ctx.fillStyle = '#e6be98';
+  ctx.beginPath();
+  ctx.arc(0, -33 + breathe, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (opts.hasBeard) {
+    ctx.fillStyle = '#e5e7eb';
+    ctx.beginPath();
+    ctx.arc(0, -30 + breathe, 4.5, 0, Math.PI);
+    ctx.fill();
+  }
+
+  if (opts.hasTurban) {
+    ctx.fillStyle = '#f5f0e1';
+    ctx.beginPath();
+    ctx.ellipse(0, -37.5 + breathe, 7.2, 4.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = opts.trimColor;
+    ctx.fillRect(-5, -36 + breathe, 10, 1.8);
+  } else {
+    // Fur-trimmed Bey cap
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(-6, -37.5 + breathe, 12, 3.5);
+    ctx.fillStyle = opts.robeColor;
+    ctx.beginPath();
+    ctx.arc(0, -38 + breathe, 5.2, Math.PI, 0);
+    ctx.fill();
+  }
+
+  // Quest Exclamation / Question marker floating overhead
+  if (opts.questIcon) {
+    const qBob = Math.sin(t * 5) * 3;
+    const isMain = opts.questIcon === '!';
+    ctx.fillStyle = isMain ? '#f59e0b' : '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(0, -56 + qBob, 9.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#fffbeb';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.fillStyle = '#1c1917';
+    ctx.font = '800 13px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(opts.questIcon, 0, -51.5 + qBob);
+  }
+
+  // Crisp Nameplate
+  ctx.font = '600 11px Inter, sans-serif';
+  const tw = ctx.measureText(opts.label).width;
+  const pw = tw + 14;
+  ctx.fillStyle = opts.isNear ? 'rgba(180, 83, 9, 0.94)' : 'rgba(20, 16, 13, 0.82)';
+  ctx.beginPath();
+  ctx.roundRect(-pw / 2, 8, pw, 17, 6);
+  ctx.fill();
+  ctx.strokeStyle = opts.isNear ? '#fde047' : 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = '#fff7e6';
+  ctx.textAlign = 'center';
+  ctx.fillText(opts.label, 0, 20);
+
+  ctx.restore();
+}

@@ -1,0 +1,762 @@
+import React, { useEffect, useRef } from 'react';
+import { GameState, MapNode, RegionId } from '../types/game';
+import { REGIONS, SCENE_ASSETS } from '../data/worldData';
+import { getActiveMainQuest, getTotalObaLevel } from '../engine/gameLogic';
+import { drawAnimatedWarrior } from '../engine/warriorRenderer';
+import { drawClimateAtmosphere } from '../engine/weatherRenderer';
+
+export interface ActiveMarch {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  targetName: string;
+  startTime: number;
+  durationMs: number;
+}
+
+interface WorldCanvasProps {
+  state: GameState;
+  mapView: 'region' | 'anatolia';
+  selectedNodeId: string | null;
+  activeMarch: ActiveMarch | null;
+  onSelectNode: (node: MapNode) => void;
+  onSelectRegion: (regionId: RegionId) => void;
+}
+
+interface WeatherParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  alpha: number;
+  phase: number;
+}
+
+interface DustPuff {
+  x: number;
+  y: number;
+  life: number;
+  size: number;
+}
+
+export const WorldCanvas: React.FC<WorldCanvasProps> = ({
+  state,
+  mapView,
+  selectedNodeId,
+  activeMarch,
+  onSelectNode,
+  onSelectRegion,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const anatoliaImgRef = useRef<HTMLImageElement | null>(null);
+  const regionImgRef = useRef<HTMLImageElement | null>(null);
+  const particlesRef = useRef<WeatherParticle[]>([]);
+  const dustRef = useRef<DustPuff[]>([]);
+
+  const stateRef = useRef(state);
+  const viewRef = useRef(mapView);
+  const selRef = useRef(selectedNodeId);
+  const marchRef = useRef(activeMarch);
+
+  stateRef.current = state;
+  viewRef.current = mapView;
+  selRef.current = selectedNodeId;
+  marchRef.current = activeMarch;
+
+  useEffect(() => {
+    const aImg = new Image();
+    aImg.src = SCENE_ASSETS.anatoliaMap;
+    aImg.onload = () => {
+      anatoliaImgRef.current = aImg;
+    };
+    const rImg = new Image();
+    rImg.src = SCENE_ASSETS.regionMap;
+    rImg.onload = () => {
+      regionImgRef.current = rImg;
+    };
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    if (particlesRef.current.length === 0) {
+      for (let i = 0; i < 34; i++) {
+        particlesRef.current.push({
+          x: Math.random(),
+          y: Math.random(),
+          vx: (Math.random() - 0.3) * 0.0006,
+          vy: 0.0004 + Math.random() * 0.0009,
+          size: 1.5 + Math.random() * 2.3,
+          alpha: 0.35 + Math.random() * 0.5,
+          phase: Math.random() * Math.PI * 2,
+        });
+      }
+    }
+
+    const resize = () => {
+      const p = canvas.parentElement;
+      if (!p) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.floor(p.clientWidth * dpr));
+      canvas.height = Math.max(1, Math.floor(p.clientHeight * dpr));
+      canvas.style.width = `${p.clientWidth}px`;
+      canvas.style.height = `${p.clientHeight}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    const ro = new ResizeObserver(resize);
+    if (canvas.parentElement) ro.observe(canvas.parentElement);
+
+    const drawCoverImage = (img: HTMLImageElement | null, w: number, h: number, alignTop = false) => {
+      if (!img || !img.complete || img.naturalWidth === 0) {
+        ctx.fillStyle = '#2a3326';
+        ctx.fillRect(0, 0, w, h);
+        return;
+      }
+      const imgR = img.naturalWidth / img.naturalHeight;
+      const viewR = w / h;
+      let dw = w;
+      let dh = h;
+      let dx = 0;
+      let dy = 0;
+      if (viewR > imgR) {
+        dw = w;
+        dh = w / imgR;
+        dy = alignTop ? 0 : (h - dh) * 0.5;
+      } else {
+        dh = h;
+        dw = h * imgR;
+        dx = (w - dw) * 0.5;
+      }
+      ctx.drawImage(img, dx, dy, dw, dh);
+    };
+
+    const drawSmoothRoute = (
+      x1: number,
+      y1: number,
+      x2: number,
+      y2: number,
+      progress = 1,
+      isDanger = false
+    ) => {
+      const mx = (x1 + x2) * 0.5;
+      const my = (y1 + y2) * 0.5 - Math.min(32, Math.hypot(x2 - x1, y2 - y1) * 0.16);
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      // Soft dark shadow under route for crisp readability without clutter
+      ctx.strokeStyle = 'rgba(20, 14, 10, 0.45)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.quadraticCurveTo(mx, my, x2, y2);
+      ctx.stroke();
+
+      // Elegant solid warm golden-parchment line
+      ctx.strokeStyle = isDanger ? 'rgba(248, 113, 113, 0.85)' : 'rgba(253, 224, 71, 0.82)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.quadraticCurveTo(mx, my, x2, y2);
+      ctx.stroke();
+
+      // Travel progress trail highlight if marching
+      if (progress > 0 && progress < 1) {
+        const steps = 16;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const u = (i / steps) * progress;
+          const px = (1 - u) * (1 - u) * x1 + 2 * (1 - u) * u * mx + u * u * x2;
+          const py = (1 - u) * (1 - u) * y1 + 2 * (1 - u) * u * my + u * u * y2;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+
+    const evalQuad = (x1: number, y1: number, x2: number, y2: number, u: number) => {
+      const mx = (x1 + x2) * 0.5;
+      const my = (y1 + y2) * 0.5 - Math.min(32, Math.hypot(x2 - x1, y2 - y1) * 0.16);
+      return {
+        x: (1 - u) * (1 - u) * x1 + 2 * (1 - u) * u * mx + u * u * x2,
+        y: (1 - u) * (1 - u) * y1 + 2 * (1 - u) * u * my + u * u * y2,
+      };
+    };
+
+    const drawYurtCluster = (x: number, y: number, trim: string, count: number, t: number) => {
+      const drawOne = (ox: number, oy: number, r: number) => {
+        ctx.fillStyle = 'rgba(0,0,0,0.34)';
+        ctx.beginPath();
+        ctx.ellipse(ox, oy + r * 0.45, r * 1.18, r * 0.44, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#efe6d2';
+        ctx.fillRect(ox - r, oy - r * 0.2, r * 2, r * 0.65);
+        ctx.fillStyle = '#faf5e8';
+        ctx.beginPath();
+        ctx.moveTo(ox - r * 1.08, oy - r * 0.18);
+        ctx.quadraticCurveTo(ox, oy - r * 1.25, ox + r * 1.08, oy - r * 0.18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = trim;
+        ctx.fillRect(ox - r, oy - r * 0.24, r * 2, Math.max(2.2, r * 0.22));
+        ctx.fillStyle = '#4a2e1d';
+        ctx.fillRect(ox - r * 0.24, oy, r * 0.48, r * 0.45);
+      };
+
+      if (count >= 3) {
+        drawOne(x - 12, y + 4, 8);
+        drawOne(x + 12, y + 4, 8);
+        drawOne(x, y - 5, 10.5);
+      } else if (count === 2) {
+        drawOne(x - 8, y + 3, 8.5);
+        drawOne(x + 8, y - 2, 9.5);
+      } else {
+        drawOne(x, y, 9.5);
+      }
+
+      const fl = 0.85 + Math.sin(t * 14 + x) * 0.18;
+      const g = ctx.createRadialGradient(x, y + 10, 1, x, y + 10, 14 * fl);
+      g.addColorStop(0, 'rgba(255, 180, 60, 0.85)');
+      g.addColorStop(1, 'rgba(255, 100, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y + 10, 14 * fl, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    const drawCityIcon = (x: number, y: number, t: number) => {
+      ctx.fillStyle = 'rgba(0,0,0,0.36)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 10, 24, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#d6c4a3';
+      ctx.fillRect(x - 18, y - 6, 36, 15);
+      ctx.fillStyle = '#baa580';
+      ctx.fillRect(x - 21, y - 12, 8, 21);
+      ctx.fillRect(x + 13, y - 12, 8, 21);
+      ctx.fillStyle = '#e5d8bc';
+      ctx.beginPath();
+      ctx.arc(x - 3, y - 8, 8.5, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = '#0f766e';
+      ctx.beginPath();
+      ctx.arc(x - 3, y - 9, 6.5, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = '#e7dcc5';
+      ctx.fillRect(x + 6, y - 22, 4.5, 16);
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.moveTo(x + 5, y - 22);
+      ctx.lineTo(x + 8.2, y - 28);
+      ctx.lineTo(x + 11.5, y - 22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#3b2416';
+      ctx.beginPath();
+      ctx.arc(x - 2, y + 5, 4.5, Math.PI, 0);
+      ctx.lineTo(x + 2.5, y + 9);
+      ctx.lineTo(x - 6.5, y + 9);
+      ctx.closePath();
+      ctx.fill();
+
+      const wv = Math.sin(t * 4.5 + x) * 2;
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.moveTo(x - 17, y - 22);
+      ctx.lineTo(x - 7, y - 19 + wv);
+      ctx.lineTo(x - 17, y - 15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#5c3a21';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x - 17, y - 12);
+      ctx.lineTo(x - 17, y - 22);
+      ctx.stroke();
+    };
+
+    const drawFortressIcon = (x: number, y: number, bannerCol: string, t: number) => {
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 10, 22, 7.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#8b8378';
+      ctx.fillRect(x - 15, y - 9, 30, 18);
+      ctx.fillStyle = '#70685f';
+      ctx.fillRect(x - 19, y - 15, 8, 24);
+      ctx.fillRect(x + 11, y - 15, 8, 24);
+      ctx.fillStyle = '#9c9386';
+      ctx.fillRect(x - 6, y - 20, 12, 14);
+      ctx.fillStyle = '#291e17';
+      ctx.beginPath();
+      ctx.arc(x, y + 4, 4.5, Math.PI, 0);
+      ctx.lineTo(x + 4.5, y + 9);
+      ctx.lineTo(x - 4.5, y + 9);
+      ctx.closePath();
+      ctx.fill();
+
+      const wv = Math.sin(t * 5 + x) * 2;
+      ctx.strokeStyle = '#291e17';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 20);
+      ctx.lineTo(x, y - 31);
+      ctx.stroke();
+      ctx.fillStyle = bannerCol;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 31);
+      ctx.lineTo(x + 12, y - 28 + wv);
+      ctx.lineTo(x, y - 23);
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    let raf = 0;
+
+    const render = (now: number) => {
+      const t = now * 0.001;
+      const st = stateRef.current;
+      const view = viewRef.current;
+      const selId = selRef.current;
+      const march = marchRef.current;
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (w <= 0 || h <= 0) {
+        raf = requestAnimationFrame(render);
+        return;
+      }
+
+      const activeMain = getActiveMainQuest(st);
+      const objectiveNode = activeMain?.targetNodeId
+        ? st.nodes.find((n) => n.id === activeMain.targetNodeId) || null
+        : null;
+
+      /* ================= ANATOLIA GRAND MAP (NEAR ISTANBUL / MARMARA) ================= */
+      if (view === 'anatolia') {
+        // Align top so Marmara Sea & Bosphorus (Istanbul) are prominently framed!
+        drawCoverImage(anatoliaImgRef.current, w, h, true);
+
+        const vig = ctx.createRadialGradient(w * 0.5, h * 0.45, w * 0.28, w * 0.5, h * 0.5, h * 0.72);
+        vig.addColorStop(0, 'rgba(0,0,0,0)');
+        vig.addColorStop(1, 'rgba(12,10,8,0.42)');
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, w, h);
+
+        // Historical Landmark Marker: Konstantiniyye (İstanbul) on the Bosphorus strait!
+        const istX = w * 0.32;
+        const istY = h * (st.pipMode ? 0.29 : 0.19);
+        const istText = '👑 Konstantiniyye (İstanbul)';
+        ctx.font = '700 10.5px Cinzel, serif';
+        const istW = ctx.measureText(istText).width + 24;
+        ctx.fillStyle = 'rgba(30, 20, 45, 0.88)';
+        ctx.beginPath();
+        ctx.roundRect(istX - istW / 2, istY - 12, istW, 22, 99);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(216, 180, 254, 0.7)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = '#f3e8ff';
+        ctx.textAlign = 'center';
+        ctx.fillText(istText, istX, istY + 2.5);
+
+        // Region markers cleanly positioned across Marmara, Western Frontier & Central Anatolia (NO dashed lines!)
+        const topOffset = h * (st.pipMode ? 0.24 : 0.14);
+        const rPos = REGIONS.map((r) => ({
+          r,
+          sx: r.x * w,
+          sy: topOffset + r.y * h * 0.76,
+        }));
+
+        // If marching between regions, draw elegant route + galloping bannerman
+        if (march) {
+          const p = Math.min(1, (performance.now() - march.startTime) / march.durationMs);
+          const x1 = march.fromX * w;
+          const y1 = topOffset + march.fromY * h * 0.76;
+          const x2 = march.toX * w;
+          const y2 = topOffset + march.toY * h * 0.76;
+          drawSmoothRoute(x1, y1, x2, y2, p, false);
+          const cur = evalQuad(x1, y1, x2, y2, p);
+          drawAnimatedWarrior(ctx, {
+            x: cur.x,
+            y: cur.y,
+            scale: 0.9,
+            facing: x2 >= x1 ? 1 : -1,
+            mounted: true,
+            isHero: true,
+            primaryColor: '#b91c1c',
+            trimColor: '#fde047',
+            walkPhase: t * 18,
+            attackSwing: 0,
+            hitFlash: 0,
+            hasBanner: true,
+          });
+        }
+
+        for (const { r, sx, sy } of rPos) {
+          const isHere = st.activeRegionId === r.id;
+          const isObjRegion = objectiveNode?.regionId === r.id;
+          const regNodes = st.nodes.filter((n) => n.regionId === r.id);
+          const enemyLeft = regNodes.filter((n) => n.controlledBy === 'enemy').length;
+
+          if (isObjRegion) {
+            const pulse = 1 + Math.sin(t * 4.5) * 0.12;
+            ctx.strokeStyle = 'rgba(250, 204, 21, 0.92)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(sx, sy, 31 * pulse, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          ctx.fillStyle = isHere ? 'rgba(153, 27, 27, 0.94)' : 'rgba(26, 20, 16, 0.9)';
+          ctx.beginPath();
+          ctx.arc(sx, sy, 23, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = isHere ? '#fde047' : '#d4af72';
+          ctx.lineWidth = isHere ? 3 : 2;
+          ctx.stroke();
+
+          ctx.font = '16px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(r.id === 'bati_uc' ? '⛺' : r.id === 'ic_bozkir' ? '🕌' : '🏰', sx, sy + 5.5);
+
+          ctx.font = '700 11px Cinzel, serif';
+          const tw = Math.max(ctx.measureText(r.name).width, 112);
+          const pw = tw + 16;
+          ctx.fillStyle = isHere ? 'rgba(127, 29, 29, 0.94)' : 'rgba(20, 16, 13, 0.9)';
+          ctx.beginPath();
+          ctx.roundRect(sx - pw / 2, sy + 27, pw, 30, 8);
+          ctx.fill();
+          ctx.strokeStyle = isHere ? '#fde047' : 'rgba(212, 175, 114, 0.5)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          ctx.fillStyle = '#fef3c7';
+          ctx.fillText(r.name, sx, sy + 40);
+          ctx.font = '600 9.5px Inter, sans-serif';
+          ctx.fillStyle = enemyLeft === 0 ? '#4ade80' : '#d6c8b6';
+          ctx.fillText(
+            isHere
+              ? `BURADASIN • ${enemyLeft > 0 ? `${enemyLeft} Düşman` : 'Temiz ✓'}`
+              : `${r.difficulty} • ${enemyLeft > 0 ? `${enemyLeft} Düşman` : 'Temiz ✓'}`,
+            sx,
+            sy + 52
+          );
+        }
+
+        raf = requestAnimationFrame(render);
+        return;
+      }
+
+      /* ================= REGIONAL LIVING MAP (CLEAN, ZERO DASHED-LINE CLUTTER) ================= */
+      drawCoverImage(regionImgRef.current, w, h);
+
+      const regDef = REGIONS.find((r) => r.id === st.activeRegionId);
+      if (regDef) {
+        ctx.fillStyle = regDef.tintColor;
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      if (st.timeOfDay === 'gece') {
+        ctx.fillStyle = 'rgba(12, 22, 46, 0.42)';
+        ctx.fillRect(0, 0, w, h);
+      } else if (st.timeOfDay === 'aksam') {
+        ctx.fillStyle = 'rgba(220, 105, 38, 0.15)';
+        ctx.fillRect(0, 0, w, h);
+      } else if (st.season === 'kis') {
+        ctx.fillStyle = 'rgba(205, 228, 250, 0.24)';
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      const mapTop = Math.round(h * (st.pipMode ? 0.30 : 0.21));
+      const mapHeight = h - mapTop - 22;
+      const toScreen = (nx: number, ny: number) => ({
+        sx: nx * (w - 48) + 24,
+        sy: mapTop + ny * mapHeight,
+      });
+
+      const regionNodes = st.nodes.filter((n) => n.regionId === st.activeRegionId);
+      const curNode = regionNodes.find((n) => n.id === st.currentNodeId);
+
+      // Draw ONLY a single clean curved route when a destination is selected OR actively marching!
+      if (march) {
+        const p1 = toScreen(march.fromX, march.fromY);
+        const p2 = toScreen(march.toX, march.toY);
+        const prog = Math.min(1, (performance.now() - march.startTime) / march.durationMs);
+        drawSmoothRoute(p1.sx, p1.sy, p2.sx, p2.sy, prog, false);
+      } else if (selId && curNode && selId !== curNode.id) {
+        const targetNode = regionNodes.find((n) => n.id === selId);
+        if (targetNode) {
+          const p1 = toScreen(curNode.x, curNode.y);
+          const p2 = toScreen(targetNode.x, targetNode.y);
+          drawSmoothRoute(p1.sx, p1.sy, p2.sx, p2.sy, 1, targetNode.controlledBy === 'enemy');
+        }
+      }
+
+      // Draw Settlements
+      const totalObaLv = getTotalObaLevel(st);
+      for (const n of regionNodes) {
+        const p = toScreen(n.x, n.y);
+        const isCurrent = n.id === st.currentNodeId && !march;
+        const isSelected = n.id === selId;
+        const isObj = objectiveNode?.id === n.id;
+
+        if (isObj) {
+          const pulse = 1 + Math.sin(t * 4.5) * 0.14;
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, 29 * pulse, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        if (isSelected || isCurrent) {
+          ctx.fillStyle = isCurrent ? 'rgba(250, 204, 21, 0.26)' : 'rgba(255,255,255,0.22)';
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, 27, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        if (n.type === 'oba') {
+          if (st.buildings.sur >= 2 || totalObaLv >= 7) {
+            drawFortressIcon(p.sx, p.sy, '#dc2626', t);
+          } else {
+            drawYurtCluster(p.sx, p.sy, '#dc2626', totalObaLv >= 3 ? 3 : totalObaLv >= 1 ? 2 : 1, t);
+          }
+        } else if (n.type === 'city' || n.type === 'caravanserai') {
+          drawCityIcon(p.sx, p.sy, t);
+        } else if (n.type === 'tribe') {
+          const col = n.tribeId ? st.tribes[n.tribeId].bannerColor : '#d97706';
+          drawYurtCluster(p.sx, p.sy, col, 3, t);
+        } else if (n.type === 'fortress') {
+          drawFortressIcon(p.sx, p.sy, n.controlledBy === 'player' ? '#dc2626' : '#7c3aed', t);
+        } else if (n.type === 'mongol') {
+          drawYurtCluster(p.sx, p.sy, n.controlledBy === 'player' ? '#dc2626' : '#111827', 3, t);
+        } else if (n.type === 'bandit') {
+          drawYurtCluster(p.sx, p.sy, n.controlledBy === 'player' ? '#dc2626' : '#7f1d1d', 2, t);
+        } else if (n.type === 'mine') {
+          ctx.fillStyle = 'rgba(28, 25, 23, 0.85)';
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, 17, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = n.controlledBy === 'player' ? '#4ade80' : '#f87171';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.font = '15px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('⛏️', p.sx, p.sy + 5);
+        } else {
+          ctx.fillStyle = 'rgba(22, 65, 34, 0.88)';
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, 17, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#86efac';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          ctx.font = '15px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('🌲', p.sx, p.sy + 5);
+        }
+
+        const hasNpcQuest = st.quests.some(
+          (q) =>
+            q.category === 'npc' &&
+            !q.claimed &&
+            ((!q.accepted && q.giverNodeId === n.id) ||
+              (q.accepted && q.completed && (q.giverNodeId === n.id || q.targetNodeId === n.id)))
+        );
+
+        if (n.controlledBy === 'enemy') {
+          ctx.fillStyle = '#b91c1c';
+          ctx.beginPath();
+          ctx.arc(p.sx + 18, p.sy - 14, 9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fef2f2';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.fillStyle = '#fff';
+          ctx.font = 'bold 10px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('⚔', p.sx + 18, p.sy - 10.5);
+        } else if (hasNpcQuest) {
+          ctx.fillStyle = '#f59e0b';
+          ctx.beginPath();
+          ctx.arc(p.sx + 18, p.sy - 14, 9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fffbeb';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.fillStyle = '#1c1917';
+          ctx.font = '800 11px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('!', p.sx + 18, p.sy - 10);
+        }
+
+        ctx.font = '700 11px Inter, sans-serif';
+        const tw = ctx.measureText(n.name).width;
+        const pw = tw + 14;
+        ctx.fillStyle = isCurrent
+          ? 'rgba(146, 64, 14, 0.95)'
+          : n.controlledBy === 'enemy'
+            ? 'rgba(85, 16, 16, 0.9)'
+            : 'rgba(20, 16, 13, 0.88)';
+        ctx.beginPath();
+        ctx.roundRect(p.sx - pw / 2, p.sy + 18, pw, 17, 6);
+        ctx.fill();
+        ctx.strokeStyle = isObj ? '#fde047' : isCurrent ? '#fbbf24' : 'rgba(255,255,255,0.22)';
+        ctx.lineWidth = isObj ? 1.5 : 1;
+        ctx.stroke();
+        ctx.fillStyle = '#fff8ec';
+        ctx.textAlign = 'center';
+        ctx.fillText(n.name, p.sx, p.sy + 30);
+      }
+
+      // Animated Warband Marching OR Standing Guard at Current Location!
+      if (march) {
+        const p1 = toScreen(march.fromX, march.fromY);
+        const p2 = toScreen(march.toX, march.toY);
+        const prog = Math.min(1, (performance.now() - march.startTime) / march.durationMs);
+        const pos = evalQuad(p1.sx, p1.sy, p2.sx, p2.sy, prog);
+        const facing: 1 | -1 = p2.sx >= p1.sx ? 1 : -1;
+
+        // Kick up hoof dust clouds!
+        if (Math.random() < 0.45) {
+          dustRef.current.push({
+            x: pos.x - facing * 10 + (Math.random() - 0.5) * 6,
+            y: pos.y + 4 + (Math.random() - 0.5) * 4,
+            life: 0.55,
+            size: 3.5 + Math.random() * 3,
+          });
+        }
+
+        // Draw companion rider slightly behind hero if squad >= 2
+        if (st.soldiers.length >= 2) {
+          const trailPos = evalQuad(p1.sx, p1.sy, p2.sx, p2.sy, Math.max(0, prog - 0.08));
+          drawAnimatedWarrior(ctx, {
+            x: trailPos.x,
+            y: trailPos.y + 3,
+            scale: 0.72,
+            facing,
+            mounted: true,
+            isHero: false,
+            primaryColor: '#7c2d12',
+            trimColor: '#e7cba0',
+            walkPhase: t * 18 + 1.4,
+            attackSwing: 0,
+            hitFlash: 0,
+          });
+        }
+
+        // Hero Bannerman galloping in front!
+        drawAnimatedWarrior(ctx, {
+          x: pos.x,
+          y: pos.y,
+          scale: 0.9,
+          facing,
+          mounted: true,
+          isHero: true,
+          primaryColor: '#b91c1c',
+          trimColor: '#fde047',
+          walkPhase: t * 18,
+          attackSwing: 0,
+          hitFlash: 0,
+          hasBanner: true,
+        });
+      } else if (curNode) {
+        const rp = toScreen(curNode.x, curNode.y);
+        drawAnimatedWarrior(ctx, {
+          x: rp.sx - 22,
+          y: rp.sy + 3,
+          scale: 0.84,
+          facing: 1,
+          mounted: true,
+          isHero: true,
+          primaryColor: '#b91c1c',
+          trimColor: '#fde047',
+          walkPhase: t * 2.2,
+          attackSwing: 0,
+          hitFlash: 0,
+          hasBanner: true,
+        });
+      }
+
+      // Render hoof dust clouds
+      dustRef.current = dustRef.current.filter((d) => {
+        d.life -= 0.018;
+        d.size += 0.12;
+        if (d.life <= 0) return false;
+        ctx.fillStyle = `rgba(225, 206, 172, ${d.life * 0.55})`;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
+        ctx.fill();
+        return true;
+      });
+
+      // Live climate atmosphere (rain, snowstorm, fog, heat, night!)
+      drawClimateAtmosphere(ctx, w, h, t, st.season, st.timeOfDay, st.weather);
+
+      raf = requestAnimationFrame(render);
+    };
+
+    raf = requestAnimationFrame(render);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, []);
+
+  const handleTap = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (activeMarch) return; // Don't interrupt active march
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const cx = e.clientX - rect.left;
+    const cy = e.clientY - rect.top;
+    const w = rect.width;
+    const h = rect.height;
+
+    if (mapView === 'anatolia') {
+      const topOffset = h * (state.pipMode ? 0.24 : 0.14);
+      let best: RegionId | null = null;
+      let bestD = 58;
+      for (const r of REGIONS) {
+        const sx = r.x * w;
+        const sy = topOffset + r.y * h * 0.76;
+        const d = Math.hypot(cx - sx, cy - sy);
+        if (d < bestD) {
+          bestD = d;
+          best = r.id;
+        }
+      }
+      if (best) onSelectRegion(best);
+      return;
+    }
+
+    const mapTop = Math.round(h * (state.pipMode ? 0.30 : 0.21));
+    const mapHeight = h - mapTop - 22;
+    const regionNodes = state.nodes.filter((n) => n.regionId === state.activeRegionId);
+
+    let closest: MapNode | null = null;
+    let bestDist = 42;
+    for (const n of regionNodes) {
+      const sx = n.x * (w - 48) + 24;
+      const sy = mapTop + n.y * mapHeight;
+      const d = Math.hypot(cx - sx, cy - sy);
+      if (d < bestDist) {
+        bestDist = d;
+        closest = n;
+      }
+    }
+    if (closest) onSelectNode(closest);
+  };
+
+  return <canvas ref={canvasRef} onClick={handleTap} className="world-canvas" />;
+};

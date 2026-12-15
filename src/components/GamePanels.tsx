@@ -1,0 +1,790 @@
+import React, { useState } from 'react';
+import {
+  BUILDINGS,
+  EQUIPMENT_CATALOG,
+  PORTRAIT_PATHS,
+  RANKS,
+  SOLDIER_ROLES,
+  TRADE_GOODS,
+} from '../data/worldData';
+import {
+  getDailyPassiveIncome,
+  getDailyUpkeep,
+  getObaStageName,
+  getRelationLabel,
+  getSquadCap,
+} from '../engine/gameLogic';
+import {
+  BuildingId,
+  DialogueChoice,
+  EquipmentItem,
+  GameState,
+  MapNode,
+  SoldierRole,
+  TradeGoodId,
+  TribeId,
+} from '../types/game';
+import { X, Check, Shield, Swords, Coins, Sparkles, Handshake, ArrowUpCircle } from 'lucide-react';
+
+/* ---------- 1. CHARACTER DIALOGUE MODAL ---------- */
+export const DialogueModal: React.FC<{
+  state: GameState;
+  onChoice: (choice: DialogueChoice) => void;
+}> = ({ state, onChoice }) => {
+  const dlg = state.activeDialogue;
+  if (!dlg) return null;
+
+  return (
+    <div className="modal-backdrop">
+      <div className="sheet-card dialogue-card">
+        <div className="dlg-top">
+          <img src={PORTRAIT_PATHS[dlg.portrait]} alt={dlg.speakerName} className="dlg-portrait" />
+          <div className="dlg-meta">
+            <div className="eyebrow">{dlg.title}</div>
+            <h3>{dlg.speakerName}</h3>
+            <span className="dlg-role">{dlg.speakerRole}</span>
+          </div>
+        </div>
+        <p className="dlg-text">{dlg.text}</p>
+        <div className="dlg-choices">
+          {dlg.choices.map((c) => (
+            <button
+              key={c.id}
+              disabled={c.disabled}
+              className={`choice-btn tone-${c.tone || 'neutral'}`}
+              onClick={() => onChoice(c)}
+            >
+              <span className="choice-label">{c.label}</span>
+              {c.hint && <span className="choice-hint">{c.hint}</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 2. BATTLE RESULT MODAL ---------- */
+export const BattleResultModal: React.FC<{
+  state: GameState;
+  onClose: () => void;
+}> = ({ state, onClose }) => {
+  const res = state.lastBattleResult;
+  if (!res) return null;
+
+  const isWin = res.outcome === 'victory';
+  const isRetreat = res.outcome === 'retreat';
+
+  return (
+    <div className="modal-backdrop">
+      <div className="sheet-card result-card">
+        <div className={`result-banner ${res.outcome}`}>
+          <h2>{isWin ? 'ZAFER!' : isRetreat ? 'TAKTİK RİCAT' : 'BOZGUN VE YENİLGİ'}</h2>
+          <p>{res.nodeName}</p>
+        </div>
+
+        <div className="result-body">
+          {res.capturedNode && (
+            <div className="res-highlight good">🚩 {res.nodeName} artık senin sancağını taşıyor!</div>
+          )}
+          {res.allyHelped && (
+            <div className="res-highlight info">🤝 {res.allyHelped} savaşçıları yanında çarpıştı!</div>
+          )}
+
+          <div className="res-grid">
+            {res.akceDelta !== 0 && (
+              <div className={`res-stat ${res.akceDelta > 0 ? 'pos' : 'neg'}`}>
+                <span>Akçe</span>
+                <strong>{res.akceDelta > 0 ? `+${res.akceDelta}` : res.akceDelta}</strong>
+              </div>
+            )}
+            {res.azikDelta !== 0 && (
+              <div className={`res-stat ${res.azikDelta > 0 ? 'pos' : 'neg'}`}>
+                <span>Azık</span>
+                <strong>{res.azikDelta > 0 ? `+${res.azikDelta}` : res.azikDelta}</strong>
+              </div>
+            )}
+            {res.demirDelta > 0 && (
+              <div className="res-stat pos">
+                <span>Demir</span>
+                <strong>+{res.demirDelta}</strong>
+              </div>
+            )}
+            {res.namDelta !== 0 && (
+              <div className={`res-stat ${res.namDelta > 0 ? 'pos' : 'neg'}`}>
+                <span>Nam</span>
+                <strong>{res.namDelta > 0 ? `+${res.namDelta}` : res.namDelta}</strong>
+              </div>
+            )}
+          </div>
+
+          {res.lootedItem && (
+            <div className="res-highlight good">
+              🎁 Ganimet Ekipman: <strong>{res.lootedItem.name}</strong>
+            </div>
+          )}
+          {res.lostCargoCount > 0 && (
+            <div className="res-highlight neg">
+              📦 Yağmalanan Ticaret Yükü: <strong>{res.lostCargoCount} parça</strong>
+            </div>
+          )}
+          {res.killedNames.length > 0 && (
+            <div className="res-highlight neg">
+              ☠️ Şehit Düşenler: <strong>{res.killedNames.join(', ')}</strong>
+            </div>
+          )}
+          {res.woundedNames.length > 0 && (
+            <div className="res-highlight warn">
+              🩹 Ağır Yaralılar: <strong>{res.woundedNames.join(', ')}</strong>
+            </div>
+          )}
+        </div>
+
+        <button className="btn-primary full" onClick={onClose}>
+          Sefere Devam Et
+        </button>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 3. OBA & HİSAR SHEET ---------- */
+export const ObaSheet: React.FC<{
+  state: GameState;
+  onUpgrade: (id: BuildingId) => void;
+  onClose: () => void;
+}> = ({ state, onUpgrade, onClose }) => {
+  const income = getDailyPassiveIncome(state);
+  const upkeep = getDailyUpkeep(state);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-header">
+          <div>
+            <div className="eyebrow">KALICI ÜS İNŞASI</div>
+            <h2>{getObaStageName(state)}</h2>
+          </div>
+          <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+        </div>
+
+        <div className="economy-strip">
+          <div>
+            <span>Günlük Gelir</span>
+            <strong className="pos">+{income.akce} Akçe • +{income.azik} Azık • +{income.demir} Demir</strong>
+          </div>
+          <div>
+            <span>Günlük Gider</span>
+            <strong className="neg">-{upkeep.akce} Akçe • -{upkeep.azik} Azık</strong>
+          </div>
+        </div>
+
+        <div className="scroll-list">
+          {(Object.keys(BUILDINGS) as BuildingId[]).map((bid) => {
+            const def = BUILDINGS[bid];
+            const lv = state.buildings[bid];
+            const isMax = lv >= def.maxLevel;
+            const nextSpec = !isMax ? def.levels[lv] : null;
+            const canAfford =
+              !!nextSpec &&
+              state.akce >= nextSpec.costAkce &&
+              state.kereste >= nextSpec.costKereste &&
+              state.demir >= nextSpec.costDemir;
+
+            return (
+              <div key={bid} className="item-card">
+                <div className="item-head">
+                  <div className="item-title">
+                    <span className="emoji">{def.icon}</span>
+                    <div>
+                      <strong>{def.name}</strong>
+                      <small>{lv > 0 ? def.levels[lv - 1].title : 'Henüz kurulmadı'}</small>
+                    </div>
+                  </div>
+                  <span className="lv-pill">Sv. {lv}/{def.maxLevel}</span>
+                </div>
+                {nextSpec ? (
+                  <>
+                    <p className="item-desc">Sonraki: <strong>{nextSpec.title}</strong> — {nextSpec.desc}</p>
+                    <div className="item-foot">
+                      <div className="cost-row">
+                        <span className={state.akce < nextSpec.costAkce ? 'lack' : ''}>🪙 {nextSpec.costAkce}</span>
+                        <span className={state.kereste < nextSpec.costKereste ? 'lack' : ''}>🪵 {nextSpec.costKereste}</span>
+                        <span className={state.demir < nextSpec.costDemir ? 'lack' : ''}>⛓️ {nextSpec.costDemir}</span>
+                      </div>
+                      <button className="btn-sm primary" disabled={!canAfford} onClick={() => onUpgrade(bid)}>
+                        {lv === 0 ? 'İnşa Et' : 'Yükselt'}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="item-desc done-text"><Check size={14} /> Azami seviyede!</p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 4. SQUAD & EQUIPMENT SHEET ---------- */
+export const SquadSheet: React.FC<{
+  state: GameState;
+  onPromote: (soldierId: string, role: SoldierRole) => void;
+  onEquip: (itemId: string) => void;
+  onClose: () => void;
+}> = ({ state, onPromote, onEquip, onClose }) => {
+  const [tab, setTab] = useState<'troops' | 'gear'>('troops');
+  const cap = getSquadCap(state);
+  const rankIdx = RANKS.findIndex((r) => r.id === state.rank);
+  const curRank = RANKS[rankIdx] || RANKS[0];
+  const nextRank = RANKS[rankIdx + 1];
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-header">
+          <div className="hero-header-row">
+            <img src={PORTRAIT_PATHS.hero} alt="Bey" className="mini-avatar" />
+            <div>
+              <div className="eyebrow">{curRank.title.toUpperCase()} • {state.soldiers.length}/{cap} ASKER</div>
+              <h2>{state.playerName} Bölüğü</h2>
+            </div>
+          </div>
+          <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+        </div>
+
+        <div className="rank-bar-box">
+          <div className="rank-row">
+            <span>Nam: <strong>{state.nam}</strong></span>
+            <span>{nextRank ? `Sonraki: ${nextRank.title} (${nextRank.minNam} Nam)` : 'Uç Beyi!'}</span>
+          </div>
+          <div className="xp-track">
+            <div
+              className="xp-fill"
+              style={{
+                width: nextRank
+                  ? `${Math.min(100, ((state.nam - curRank.minNam) / (nextRank.minNam - curRank.minNam)) * 100)}%`
+                  : '100%',
+              }}
+            />
+          </div>
+        </div>
+
+        <div className="tab-strip">
+          <button className={tab === 'troops' ? 'active' : ''} onClick={() => setTab('troops')}>
+            <Swords size={14} /> Askerler ({state.soldiers.length})
+          </button>
+          <button className={tab === 'gear' ? 'active' : ''} onClick={() => setTab('gear')}>
+            <Shield size={14} /> Ekipman ({state.inventory.length})
+          </button>
+        </div>
+
+        {tab === 'troops' ? (
+          <div className="scroll-list">
+            {state.soldiers.map((s) => {
+              const roleDef = SOLDIER_ROLES[s.role];
+              const canPromo = s.xp >= s.maxXp && roleDef.promotesTo.length > 0;
+              return (
+                <div key={s.id} className={`item-card ${s.isHero ? 'hero-card' : ''}`}>
+                  <div className="item-head">
+                    <div>
+                      <strong>{s.name}</strong>
+                      <small>{roleDef.name} • Ulufe: {s.upkeepAkce} Akçe/gün</small>
+                    </div>
+                    <div className="stat-chips">
+                      <span>⚔ {s.atk}</span>
+                      <span>🛡 {s.def}</span>
+                      {s.woundedDays > 0 && <span className="wounded-tag">🩹 {s.woundedDays}g</span>}
+                    </div>
+                  </div>
+                  <div className="bars-row">
+                    <div className="mini-bar">
+                      <span>Can {s.hp}/{s.maxHp}</span>
+                      <div className="bar-track"><div className="bar-fill hp" style={{ width: `${(s.hp / s.maxHp) * 100}%` }} /></div>
+                    </div>
+                    {!s.isHero && roleDef.promotesTo.length > 0 && (
+                      <div className="mini-bar">
+                        <span>XP {s.xp}/{s.maxXp}</span>
+                        <div className="bar-track"><div className="bar-fill xp" style={{ width: `${Math.min(100, (s.xp / s.maxXp) * 100)}%` }} /></div>
+                      </div>
+                    )}
+                  </div>
+                  {canPromo && (
+                    <div className="promo-row">
+                      {roleDef.promotesTo.map((targetRole) => {
+                        const td = SOLDIER_ROLES[targetRole];
+                        const cost = Math.round(td.recruitCost * 0.45);
+                        const locked =
+                          !!td.requiresBuilding &&
+                          state.buildings[td.requiresBuilding.id] < td.requiresBuilding.level;
+                        return (
+                          <button
+                            key={targetRole}
+                            className="btn-sm primary"
+                            disabled={locked || state.akce < cost}
+                            onClick={() => onPromote(s.id, targetRole)}
+                          >
+                            <ArrowUpCircle size={13} />{' '}
+                            {locked
+                              ? `${td.name} (${BUILDINGS[td.requiresBuilding!.id].name} gerek)`
+                              : `${td.name} (${cost}🪙)`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="scroll-list">
+            <div className="equipped-grid">
+              {(['weapon', 'armor', 'mount'] as const).map((slot) => {
+                const it = state.equipped[slot];
+                const slotLabel = slot === 'weapon' ? 'Silah' : slot === 'armor' ? 'Zırh' : 'Binek Atı';
+                return (
+                  <div key={slot} className="eq-slot">
+                    <small>{slotLabel}</small>
+                    <strong>{it ? it.name : 'Boş'}</strong>
+                    {it && <span className="eq-bonus">+{it.atkBonus}⚔ +{it.defBonus}🛡</span>}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="section-label">Heybendeki Ekipmanlar</div>
+            {state.inventory.length === 0 ? (
+              <p className="empty-msg">Heybende yedek ekipman yok. Şehir çarşılarından alabilir veya görev/savaşlardan kazanabilirsin.</p>
+            ) : (
+              state.inventory.map((item, idx) => (
+                <div key={`${item.id}_${idx}`} className="item-card">
+                  <div className="item-head">
+                    <div>
+                      <strong>{item.name}</strong>
+                      <small>{item.description}</small>
+                    </div>
+                    <button className="btn-sm primary" onClick={() => onEquip(item.id)}>Kuşan</button>
+                  </div>
+                  <div className="stat-chips">
+                    <span>+{item.atkBonus} Saldırı</span>
+                    <span>+{item.defBonus} Zırh</span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 5. MARKET, TRADE & RECRUIT SHEET ---------- */
+export const MarketSheet: React.FC<{
+  state: GameState;
+  node: MapNode;
+  onBuySupply: (kind: 'azik' | 'demir' | 'kereste', amount: number, cost: number) => void;
+  onBuyGood: (id: TradeGoodId, price: number) => void;
+  onSellGood: (id: TradeGoodId, price: number) => void;
+  onRecruit: (role: SoldierRole) => void;
+  onBuyEquip: (item: EquipmentItem, discount: number) => void;
+  onClose: () => void;
+}> = ({
+  state,
+  node,
+  onBuySupply,
+  onBuyGood,
+  onSellGood,
+  onRecruit,
+  onBuyEquip,
+  onClose,
+}) => {
+  const [tab, setTab] = useState<'trade' | 'recruit' | 'gear'>('trade');
+  const tribe = node.tribeId ? state.tribes[node.tribeId] : null;
+  const discount = tribe?.tradePact ? 0.82 : 1.0;
+  const cap = getSquadCap(state);
+
+  const recruitableRoles: SoldierRole[] =
+    node.type === 'oba'
+      ? ['acemi', 'alp', 'kemankes']
+      : node.tribeId === 'bozok'
+        ? ['acemi', 'alp', 'akinci', 'sipahi']
+        : ['acemi', 'alp', 'kemankes', 'bolukbasi'];
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-header">
+          <div>
+            <div className="eyebrow">ÇARŞI & TEDARİK {tribe?.tradePact ? '• ANLAŞMA İNDİRİMİ' : ''}</div>
+            <h2>{node.name}</h2>
+          </div>
+          <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+        </div>
+
+        <div className="tab-strip">
+          <button className={tab === 'trade' ? 'active' : ''} onClick={() => setTab('trade')}>
+            <Coins size={14} /> Pazar
+          </button>
+          <button className={tab === 'recruit' ? 'active' : ''} onClick={() => setTab('recruit')}>
+            <Swords size={14} /> Asker Al
+          </button>
+          <button className={tab === 'gear' ? 'active' : ''} onClick={() => setTab('gear')}>
+            <Sparkles size={14} /> Silah & Zırh
+          </button>
+        </div>
+
+        {tab === 'trade' && (
+          <div className="scroll-list">
+            <div className="section-label">Temel İhtiyaçlar</div>
+            <div className="supply-row">
+              <button
+                className="supply-btn"
+                disabled={state.akce < Math.round(20 * discount)}
+                onClick={() => onBuySupply('azik', 10, Math.round(20 * discount))}
+              >
+                <span>🍞 +10 Azık</span>
+                <strong>{Math.round(20 * discount)} 🪙</strong>
+              </button>
+              <button
+                className="supply-btn"
+                disabled={state.akce < Math.round(26 * discount)}
+                onClick={() => onBuySupply('kereste', 5, Math.round(26 * discount))}
+              >
+                <span>🪵 +5 Kereste</span>
+                <strong>{Math.round(26 * discount)} 🪙</strong>
+              </button>
+              <button
+                className="supply-btn"
+                disabled={state.akce < Math.round(32 * discount)}
+                onClick={() => onBuySupply('demir', 4, Math.round(32 * discount))}
+              >
+                <span>⛓️ +4 Demir</span>
+                <strong>{Math.round(32 * discount)} 🪙</strong>
+              </button>
+            </div>
+
+            {node.marketPrices && (
+              <>
+                <div className="section-label">Ticaret Malları (Ucuza Al, Şehirde/Obada Kârla Sat)</div>
+                {(Object.keys(TRADE_GOODS) as TradeGoodId[]).map((gid) => {
+                  const def = TRADE_GOODS[gid];
+                  const rawPrice = node.marketPrices?.[gid] || def.basePrice;
+                  const buyPrice = Math.round(rawPrice * discount);
+                  const sellPrice = Math.round(rawPrice * 0.94);
+                  const owned = state.cargo[gid];
+                  const tag =
+                    rawPrice <= def.basePrice * 0.8
+                      ? { txt: 'UCUZ 🔥', cls: 'cheap' }
+                      : rawPrice >= def.basePrice * 1.2
+                        ? { txt: 'PAHALI 💰', cls: 'rich' }
+                        : { txt: 'NORMAL', cls: 'norm' };
+
+                  return (
+                    <div key={gid} className="item-card compact">
+                      <div className="item-head">
+                        <div className="item-title">
+                          <span className="emoji">{def.icon}</span>
+                          <div>
+                            <strong>{def.name}</strong>
+                            <small>Sende: {owned} • <span className={`price-tag ${tag.cls}`}>{tag.txt}</span></small>
+                          </div>
+                        </div>
+                        <div className="trade-btns">
+                          <button className="btn-sm primary" disabled={state.akce < buyPrice} onClick={() => onBuyGood(gid, buyPrice)}>
+                            Al {buyPrice}🪙
+                          </button>
+                          <button className="btn-sm secondary" disabled={owned <= 0} onClick={() => onSellGood(gid, sellPrice)}>
+                            Sat {sellPrice}🪙
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </>
+            )}
+          </div>
+        )}
+
+        {tab === 'recruit' && (
+          <div className="scroll-list">
+            <div className="info-note">Bölük Kapasitesi: <strong>{state.soldiers.length} / {cap}</strong></div>
+            {recruitableRoles.map((rid) => {
+              const def = SOLDIER_ROLES[rid];
+              const locked =
+                !!def.requiresBuilding && state.buildings[def.requiresBuilding.id] < def.requiresBuilding.level;
+              const full = state.soldiers.length >= cap;
+              return (
+                <div key={rid} className="item-card">
+                  <div className="item-head">
+                    <div>
+                      <strong>{def.name}</strong>
+                      <small>⚔ {def.atk} • 🛡 {def.def} • ❤️ {def.maxHp} • {def.upkeepAkce}🪙/gün</small>
+                    </div>
+                    <button
+                      className="btn-sm primary"
+                      disabled={full || locked || state.akce < def.recruitCost}
+                      onClick={() => onRecruit(rid)}
+                    >
+                      {locked ? `${BUILDINGS[def.requiresBuilding!.id].name} gerek` : full ? 'Dolu' : `${def.recruitCost} 🪙`}
+                    </button>
+                  </div>
+                  <p className="item-desc">{def.description}</p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {tab === 'gear' && (
+          <div className="scroll-list">
+            {EQUIPMENT_CATALOG.filter((e) => e.rarity !== 'efsanevi').map((item) => {
+              const price = Math.round(item.value * discount);
+              return (
+                <div key={item.id} className="item-card">
+                  <div className="item-head">
+                    <div>
+                      <strong>{item.name}</strong>
+                      <small>+{item.atkBonus} Saldırı • +{item.defBonus} Zırh</small>
+                    </div>
+                    <button className="btn-sm primary" disabled={state.akce < price} onClick={() => onBuyEquip(item, discount)}>
+                      Al {price}🪙
+                    </button>
+                  </div>
+                  <p className="item-desc">{item.description}</p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 6. DIPLOMACY SHEET ---------- */
+export const DiplomacySheet: React.FC<{
+  state: GameState;
+  onAction: (tribeId: TribeId, action: 'gift' | 'pact' | 'feast') => void;
+  onClose: () => void;
+}> = ({ state, onAction, onClose }) => {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-header">
+          <div>
+            <div className="eyebrow">KOMŞU OBALAR & İTTİFAKLAR</div>
+            <h2>Sınır Boyu Diplomasisi</h2>
+          </div>
+          <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+        </div>
+
+        <div className="info-note">
+          🤝 <strong>Dost (25+)</strong> olunca Ticaret Anlaşması imzala, <strong>Müttefik (60+)</strong> olunca kuşatmalarda askerlerini yanına çağır!
+        </div>
+
+        <div className="scroll-list">
+          {(Object.keys(state.tribes) as TribeId[]).map((tid) => {
+            const t = state.tribes[tid];
+            const rel = getRelationLabel(t.relation);
+            return (
+              <div key={tid} className="item-card">
+                <div className="item-head">
+                  <div className="item-title">
+                    <span className="banner-dot" style={{ background: t.bannerColor }} />
+                    <div>
+                      <strong>{t.name}</strong>
+                      <small>{t.beyName} • {t.specialty}</small>
+                    </div>
+                  </div>
+                  <span className="pill-badge" style={{ borderColor: rel.color, color: rel.color }}>
+                    {rel.label} ({t.relation})
+                  </span>
+                </div>
+                <p className="item-desc">{t.description}</p>
+
+                <div className="tribe-badges">
+                  {t.tradePact && <span className="mini-tag good"><Handshake size={12} /> Ticaret Anlaşması Aktif</span>}
+                  {t.relation >= 60 && (
+                    <span className="mini-tag ally">
+                      ⚔ Savaş Desteği: {t.allyCooldownDays > 0 ? `${t.allyCooldownDays}g sonra` : `Hazır (+${t.allyBonusPower} Güç)`}
+                    </span>
+                  )}
+                </div>
+
+                <div className="promo-row">
+                  <button className="btn-sm secondary" disabled={state.akce < 45} onClick={() => onAction(tid, 'gift')}>
+                    🎁 Hediye (45🪙)
+                  </button>
+                  <button className="btn-sm secondary" disabled={state.azik < 12} onClick={() => onAction(tid, 'feast')}>
+                    🔥 Toy Kur (12🍞)
+                  </button>
+                  {!t.tradePact && (
+                    <button
+                      className="btn-sm primary"
+                      disabled={t.relation < 25 || state.akce < 60}
+                      onClick={() => onAction(tid, 'pact')}
+                    >
+                      📜 Anlaşma (60🪙)
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 7. DUAL QUEST SHEET (1: ANA SEFER, 2: KARAKTER/M&B GÖREVLERİ) ---------- */
+export const QuestSheet: React.FC<{
+  state: GameState;
+  onClaim: (questId: string) => void;
+  onResetGame: () => void;
+  onClose: () => void;
+}> = ({ state, onClaim, onResetGame, onClose }) => {
+  const [tab, setTab] = useState<'main' | 'npc' | 'log'>('main');
+
+  const mainQuests = state.quests.filter((q) => q.category === 'main');
+  const acceptedNpcQuests = state.quests.filter((q) => q.category === 'npc' && q.accepted);
+  const availableNpcLeads = state.quests.filter((q) => q.category === 'npc' && !q.accepted && !q.claimed);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-header">
+          <div>
+            <div className="eyebrow">HİKAYE & KARAKTER FERMANLARI</div>
+            <h2>Görevler ve İlerleme</h2>
+          </div>
+          <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+        </div>
+
+        <div className="tab-strip">
+          <button className={tab === 'main' ? 'active' : ''} onClick={() => setTab('main')}>
+            👑 Ana Sefer
+          </button>
+          <button className={tab === 'npc' ? 'active' : ''} onClick={() => setTab('npc')}>
+            🤝 Karakter ({acceptedNpcQuests.filter((q) => !q.claimed).length})
+          </button>
+          <button className={tab === 'log' ? 'active' : ''} onClick={() => setTab('log')}>
+            📖 Günlük
+          </button>
+        </div>
+
+        {tab === 'main' && (
+          <div className="scroll-list">
+            <div className="info-note">
+              Ana Sefer görevleri adsız bir alpten <strong>Uç Beyi</strong> olmaya giden yolunu gösterir.
+            </div>
+            {mainQuests.map((q) => (
+              <div key={q.id} className={`item-card ${q.completed && !q.claimed ? 'ready-card' : ''}`}>
+                <div className="item-head">
+                  <div className="item-title">
+                    <img src={PORTRAIT_PATHS[q.portrait]} alt={q.giverName} className="quest-avatar" />
+                    <div>
+                      <strong>{q.title}</strong>
+                      <small>{q.shortObjective}</small>
+                    </div>
+                  </div>
+                  <span className="lv-pill">{q.claimed ? 'Tamam ✓' : `${q.progress}/${q.targetCount}`}</span>
+                </div>
+                <p className="item-desc">{q.description}</p>
+                <div className="item-foot">
+                  <span className="reward-txt">+{q.rewardAkce}🪙 • +{q.rewardNam} Nam {q.rewardItemId ? '• 🎁 Ekipman' : ''}</span>
+                  {q.completed && !q.claimed && (
+                    <button className="btn-sm primary" onClick={() => onClaim(q.id)}>Ödülü Al!</button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === 'npc' && (
+          <div className="scroll-list">
+            <div className="info-note">
+              Şehir ve Obaların <strong>içine girip</strong> Beylerle konuşarak yeni özel görevler alabilirsin!
+            </div>
+
+            {acceptedNpcQuests.length > 0 && (
+              <>
+                <div className="section-label">Aldığın Karakter Görevleri</div>
+                {acceptedNpcQuests.map((q) => (
+                  <div key={q.id} className={`item-card ${q.completed && !q.claimed ? 'ready-card' : ''}`}>
+                    <div className="item-head">
+                      <div className="item-title">
+                        <img src={PORTRAIT_PATHS[q.portrait]} alt={q.giverName} className="quest-avatar" />
+                        <div>
+                          <strong>{q.title}</strong>
+                          <small>{q.giverName} ({q.giverRole})</small>
+                        </div>
+                      </div>
+                      <span className="lv-pill">{q.claimed ? 'Tamam ✓' : `${q.progress}/${q.targetCount}`}</span>
+                    </div>
+                    <p className="item-desc">{q.shortObjective}</p>
+                    <div className="item-foot">
+                      <span className="reward-txt">+{q.rewardAkce}🪙 • +{q.rewardNam} Nam {q.rewardItemId ? '• 🎁 Ekipman' : ''}</span>
+                      {q.completed && !q.claimed && (
+                        <button className="btn-sm primary" onClick={() => onClaim(q.id)}>Ödülü Al!</button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+
+            {availableNpcLeads.length > 0 && (
+              <>
+                <div className="section-label">Görev Veren Büyükler (İçeri Girip Konuş)</div>
+                {availableNpcLeads.map((q) => {
+                  const giverNode = state.nodes.find((n) => n.id === q.giverNodeId);
+                  return (
+                    <div key={q.id} className="item-card compact">
+                      <div className="item-head">
+                        <div className="item-title">
+                          <img src={PORTRAIT_PATHS[q.portrait]} alt={q.giverName} className="quest-avatar" />
+                          <div>
+                            <strong>{q.giverName}</strong>
+                            <small>📍 {giverNode?.name} — İçeri girip yanına yürü</small>
+                          </div>
+                        </div>
+                        <span className="lv-pill">! Yeni</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </>
+            )}
+          </div>
+        )}
+
+        {tab === 'log' && (
+          <div className="scroll-list">
+            <div className="stats-summary">
+              <span>Zafer: <strong>{state.battlesWon}</strong></span>
+              <span>Yenilgi: <strong>{state.battlesLost}</strong></span>
+              <span>Şehit: <strong>{state.totalFallen}</strong></span>
+            </div>
+            {state.logs.map((l) => (
+              <div key={l.id} className={`log-line ${l.kind}`}>
+                <span className="log-day">Gün {l.day}</span>
+                <span>{l.text}</span>
+              </div>
+            ))}
+            <button className="btn-danger-outline" onClick={onResetGame}>
+              Yeni Sefer Başlat (Kaydı Sıfırla)
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

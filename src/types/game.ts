@@ -1,0 +1,284 @@
+export type Season = 'ilkbahar' | 'yaz' | 'sonbahar' | 'kis';
+export type TimeOfDay = 'sabah' | 'ogle' | 'aksam' | 'gece';
+export type WeatherType = 'acik' | 'yagmur' | 'sis' | 'kar' | 'tipi' | 'sicak';
+
+export type RegionId = 'bati_uc' | 'ic_bozkir' | 'kuzey_sinir';
+
+export type RankId =
+  | 'adsiz_alp'
+  | 'bolukbasi'
+  | 'akinci_beyi'
+  | 'sancak_beyi'
+  | 'uc_beyi';
+
+export type SoldierRole =
+  | 'bey'
+  | 'acemi'
+  | 'alp'
+  | 'kemankes'
+  | 'akinci'
+  | 'sipahi'
+  | 'bolukbasi';
+
+export interface Soldier {
+  id: string;
+  name: string;
+  role: SoldierRole;
+  hp: number;
+  maxHp: number;
+  atk: number;
+  def: number;
+  xp: number;
+  maxXp: number;
+  woundedDays: number;
+  upkeepAkce: number;
+  kills: number;
+  isHero?: boolean;
+}
+
+export type TradeGoodId = 'tuz' | 'kurk' | 'hali' | 'baharat' | 'demir_kulce';
+
+export interface EquipmentItem {
+  id: string;
+  name: string;
+  slot: 'weapon' | 'armor' | 'mount';
+  atkBonus: number;
+  defBonus: number;
+  moraleBonus: number;
+  value: number;
+  rarity: 'siradan' | 'usta' | 'efsanevi';
+  description: string;
+}
+
+export type BuildingId = 'otag' | 'demirci' | 'ahir' | 'sifahane' | 'ambar' | 'sur';
+export type TribeId = 'bozok' | 'kizilkaya' | 'yaylaci';
+
+export interface TribeState {
+  id: TribeId;
+  name: string;
+  beyName: string;
+  nodeId: string;
+  regionId: RegionId;
+  specialty: string;
+  description: string;
+  bannerColor: string;
+  relation: number;
+  tradePact: boolean;
+  allyCooldownDays: number;
+  allyBonusPower: number;
+  allyUnitName: string;
+}
+
+export type NodeType =
+  | 'oba'
+  | 'city'
+  | 'tribe'
+  | 'caravanserai'
+  | 'forest'
+  | 'mine'
+  | 'bandit'
+  | 'fortress'
+  | 'mongol';
+
+export type TerrainType = 'bozkir' | 'orman' | 'dag' | 'kale';
+
+export interface RegionDef {
+  id: RegionId;
+  name: string;
+  subtitle: string;
+  description: string;
+  x: number; // Position on Anatolia map (0..1)
+  y: number;
+  entryNodeId: string;
+  tintColor: string;
+  difficulty: string;
+}
+
+export interface MapNode {
+  id: string;
+  regionId: RegionId;
+  name: string;
+  subtitle: string;
+  type: NodeType;
+  terrain: TerrainType;
+  x: number; // 0..1 on its Region Map
+  y: number;
+  connections: string[]; // intra-region connections
+  discovered: boolean;
+  controlledBy: 'player' | 'enemy' | 'neutral' | 'tribe';
+  walkable?: boolean;
+  tribeId?: TribeId;
+  lordName?: string;
+  lordTitle?: string;
+  enemyPower?: number;
+  enemyCount?: number;
+  enemyTitle?: string;
+  enemyLeaderName?: string;
+  isBoss?: boolean;
+  marketPrices?: Partial<Record<TradeGoodId, number>>;
+  dailyIncome?: {
+    akce?: number;
+    azik?: number;
+    demir?: number;
+    kereste?: number;
+  };
+  captureReward?: {
+    akce: number;
+    azik: number;
+    demir: number;
+    kereste: number;
+    nam: number;
+  };
+  description: string;
+}
+
+export type PortraitKey = 'hero' | 'bilge' | 'komutan' | 'elci';
+
+export interface Quest {
+  id: string;
+  category: 'main' | 'npc'; // 1: Main Story Progression, 2: M&B NPC Talk-to-Accept Quests
+  title: string;
+  giverName: string;
+  giverRole: string;
+  giverNodeId: string;
+  portrait: PortraitKey;
+  description: string;
+  shortObjective: string;
+  kind: 'visit_node' | 'capture_node' | 'trade_pact' | 'build_oba' | 'deliver_letter' | 'supply_azik';
+  targetNodeId?: string;
+  targetCount: number;
+  progress: number;
+  rewardAkce: number;
+  rewardNam: number;
+  rewardTribeId?: TribeId;
+  rewardRelation?: number;
+  rewardItemId?: string;
+  accepted: boolean; // Main quests auto-accepted; NPC quests must be accepted by talking to the NPC!
+  completed: boolean;
+  claimed: boolean;
+}
+
+export interface DialogueChoice {
+  id: string;
+  label: string;
+  hint?: string;
+  tone?: 'neutral' | 'bold' | 'diplomatic' | 'danger';
+  disabled?: boolean;
+  action:
+    | 'close'
+    | 'start_battle'
+    | 'pay_toll'
+    | 'intimidate'
+    | 'duel'
+    | 'accept_quest'
+    | 'claim_quest'
+    | 'event_effect';
+  questId?: string;
+  effect?: {
+    akce?: number;
+    azik?: number;
+    demir?: number;
+    kereste?: number;
+    moral?: number;
+    nam?: number;
+    relationTribeId?: TribeId;
+    relationDelta?: number;
+    healAll?: boolean;
+    revealRegion?: RegionId;
+    addRecruit?: boolean;
+    giveItemId?: string;
+    damageSquad?: number;
+    logText: string;
+  };
+}
+
+export interface DialogueEvent {
+  id: string;
+  title: string;
+  speakerName: string;
+  speakerRole: string;
+  portrait: PortraitKey;
+  text: string;
+  choices: DialogueChoice[];
+  battleNodeId?: string;
+}
+
+export type BattleFormation = 'hilal' | 'kalkan' | 'hucum' | 'pusu';
+
+export interface BattleResultSummary {
+  outcome: 'victory' | 'defeat' | 'retreat';
+  nodeId: string;
+  nodeName: string;
+  killedNames: string[];
+  woundedNames: string[];
+  akceDelta: number;
+  azikDelta: number;
+  demirDelta: number;
+  keresteDelta: number;
+  namDelta: number;
+  lostCargoCount: number;
+  lootedItem?: EquipmentItem;
+  capturedNode: boolean;
+  allyHelped?: string;
+}
+
+export interface LogEntry {
+  id: string;
+  day: number;
+  text: string;
+  kind: 'info' | 'good' | 'warn' | 'battle';
+}
+
+export interface GameState {
+  started: boolean;
+  day: number;
+  season: Season;
+  timeOfDay: TimeOfDay;
+  weather: WeatherType;
+  playerName: string;
+  rank: RankId;
+
+  // Resources
+  akce: number;
+  azik: number;
+  demir: number;
+  kereste: number;
+  moral: number;
+  nam: number;
+
+  // Economy & Gear
+  cargo: Record<TradeGoodId, number>;
+  equipped: {
+    weapon: EquipmentItem | null;
+    armor: EquipmentItem | null;
+    mount: EquipmentItem | null;
+  };
+  inventory: EquipmentItem[];
+
+  // 2-Layer Map & Location
+  activeRegionId: RegionId;
+  currentNodeId: string;
+  previousNodeId: string;
+  insideNodeId: string | null; // When walking inside a City, Your Oba, or Neighboring Oba!
+  nodes: MapNode[];
+  soldiers: Soldier[];
+  buildings: Record<BuildingId, number>;
+  tribes: Record<TribeId, TribeState>;
+  quests: Quest[];
+
+  // Stats
+  battlesWon: number;
+  battlesLost: number;
+  totalFallen: number;
+  campaignWon: boolean;
+
+  // Active overlays
+  activeDialogue: DialogueEvent | null;
+  activeBattleNodeId: string | null;
+  lastBattleResult: BattleResultSummary | null;
+  logs: LogEntry[];
+
+  // Settings
+  muted: boolean;
+  pipMode: boolean;
+}

@@ -1,0 +1,156 @@
+import { GameState } from '../types/game';
+import { RANKS, SEASON_INFO } from '../data/worldData';
+import { rollWeatherForSeason } from './gameLogic';
+
+export type SaveSlotId = 1 | 2 | 3;
+
+export interface SaveSlotSummary {
+  slotId: SaveSlotId;
+  playerName: string;
+  rankTitle: string;
+  day: number;
+  seasonIcon: string;
+  seasonName: string;
+  locationName: string;
+  akce: number;
+  soldierCount: number;
+  savedAt: number; // epoch ms
+  autoSaved: boolean;
+}
+
+interface StoredSlot {
+  summary: SaveSlotSummary;
+  state: GameState;
+}
+
+const SLOT_PREFIX = 'uc_beyi_slot_v2_';
+const LAST_SLOT_KEY = 'uc_beyi_last_slot_v2';
+const LEGACY_KEY = 'uc_beyi_save_v2';
+
+export function buildSlotSummary(
+  slotId: SaveSlotId,
+  state: GameState,
+  autoSaved: boolean
+): SaveSlotSummary {
+  const rankDef = RANKS.find((r) => r.id === state.rank) || RANKS[0];
+  const seasonDef = SEASON_INFO[state.season] || SEASON_INFO.ilkbahar;
+  const curNode = state.nodes.find((n) => n.id === state.currentNodeId);
+  return {
+    slotId,
+    playerName: state.playerName || 'Alptekin',
+    rankTitle: rankDef.title,
+    day: state.day,
+    seasonIcon: seasonDef.icon,
+    seasonName: seasonDef.name,
+    locationName: curNode?.name || 'Senin Oban',
+    akce: state.akce,
+    soldierCount: state.soldiers.length,
+    savedAt: Date.now(),
+    autoSaved,
+  };
+}
+
+/** Migrates any existing single-save v2 session into Slot 1 automatically so player loses nothing */
+export function migrateLegacySaveIfNeeded() {
+  try {
+    if (localStorage.getItem(`${SLOT_PREFIX}1`)) return;
+    const legacyRaw = localStorage.getItem(LEGACY_KEY);
+    if (!legacyRaw) return;
+    const parsed = JSON.parse(legacyRaw) as GameState;
+    if (!parsed || !Array.isArray(parsed.nodes) || !parsed.activeRegionId) return;
+    if (!parsed.weather) parsed.weather = rollWeatherForSeason(parsed.season || 'ilkbahar');
+    saveToSlot(1, parsed, true);
+    localStorage.removeItem(LEGACY_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function saveToSlot(slotId: SaveSlotId, state: GameState, autoSaved = true): SaveSlotSummary | null {
+  try {
+    // Save clean state (don't trap user inside an ephemeral battle modal on reload)
+    const cleanState: GameState = {
+      ...state,
+      started: true,
+      activeBattleNodeId: null,
+    };
+    const summary = buildSlotSummary(slotId, cleanState, autoSaved);
+    const payload: StoredSlot = { summary, state: cleanState };
+    localStorage.setItem(`${SLOT_PREFIX}${slotId}`, JSON.stringify(payload));
+    localStorage.setItem(LAST_SLOT_KEY, String(slotId));
+    return summary;
+  } catch {
+    return null;
+  }
+}
+
+export function loadFromSlot(slotId: SaveSlotId): GameState | null {
+  try {
+    const raw = localStorage.getItem(`${SLOT_PREFIX}${slotId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredSlot;
+    if (!parsed?.state || !Array.isArray(parsed.state.nodes)) return null;
+    if (!parsed.state.weather) {
+      parsed.state.weather = rollWeatherForSeason(parsed.state.season || 'ilkbahar');
+    }
+    localStorage.setItem(LAST_SLOT_KEY, String(slotId));
+    return { ...parsed.state, started: true };
+  } catch {
+    return null;
+  }
+}
+
+export function deleteSlot(slotId: SaveSlotId) {
+  try {
+    localStorage.removeItem(`${SLOT_PREFIX}${slotId}`);
+    if (localStorage.getItem(LAST_SLOT_KEY) === String(slotId)) {
+      localStorage.removeItem(LAST_SLOT_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function listSaveSlots(): Record<SaveSlotId, SaveSlotSummary | null> {
+  migrateLegacySaveIfNeeded();
+  const result: Record<SaveSlotId, SaveSlotSummary | null> = { 1: null, 2: null, 3: null };
+  ([1, 2, 3] as SaveSlotId[]).forEach((id) => {
+    try {
+      const raw = localStorage.getItem(`${SLOT_PREFIX}${id}`);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as StoredSlot;
+      if (parsed?.summary) result[id] = parsed.summary;
+    } catch {
+      result[id] = null;
+    }
+  });
+  return result;
+}
+
+export function getLastUsedSlotId(): SaveSlotId | null {
+  try {
+    const raw = localStorage.getItem(LAST_SLOT_KEY);
+    if (raw === '1' || raw === '2' || raw === '3') {
+      const id = Number(raw) as SaveSlotId;
+      if (localStorage.getItem(`${SLOT_PREFIX}${id}`)) return id;
+    }
+    const slots = listSaveSlots();
+    const occupied = ([1, 2, 3] as SaveSlotId[])
+      .map((id) => slots[id])
+      .filter((s): s is SaveSlotSummary => s !== null)
+      .sort((a, b) => b.savedAt - a.savedAt);
+    return occupied[0]?.slotId || null;
+  } catch {
+    return null;
+  }
+}
+
+export function formatSavedTime(ts: number): string {
+  const diffSec = Math.floor((Date.now() - ts) / 1000);
+  if (diffSec < 45) return 'Az önce';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} dk önce`;
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}

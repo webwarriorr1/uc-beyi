@@ -1,0 +1,1096 @@
+import {
+  BUILDINGS,
+  DAYS_PER_SEASON,
+  EQUIPMENT_CATALOG,
+  INITIAL_NODES,
+  INITIAL_QUESTS,
+  INITIAL_TRIBES,
+  RANKS,
+  REGIONS,
+  SEASON_INFO,
+  SOLDIER_ROLES,
+  TIME_INFO,
+  TRADE_GOODS,
+  TURKMEN_NAMES,
+  WEATHER_INFO,
+} from '../data/worldData';
+import { buildPreBattleParley, computeQuickSquadPower, rollRoadEvent } from '../data/events';
+import {
+  BattleResultSummary,
+  BuildingId,
+  DialogueChoice,
+  EquipmentItem,
+  GameState,
+  LogEntry,
+  Quest,
+  RankId,
+  RegionId,
+  Season,
+  Soldier,
+  SoldierRole,
+  TimeOfDay,
+  TradeGoodId,
+  TribeId,
+  WeatherType,
+} from '../types/game';
+
+const SAVE_KEY = 'uc_beyi_save_v2';
+const SEASONS: Season[] = ['ilkbahar', 'yaz', 'sonbahar', 'kis'];
+const TIMES: TimeOfDay[] = ['sabah', 'ogle', 'aksam', 'gece'];
+
+export function createSoldier(role: SoldierRole, customName?: string, isHero = false): Soldier {
+  const def = SOLDIER_ROLES[role];
+  const name =
+    customName || TURKMEN_NAMES[Math.floor(Math.random() * TURKMEN_NAMES.length)];
+  return {
+    id: `sol_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    name,
+    role,
+    hp: def.maxHp,
+    maxHp: def.maxHp,
+    atk: def.atk,
+    def: def.def,
+    xp: 0,
+    maxXp: 50,
+    woundedDays: 0,
+    upkeepAkce: def.upkeepAkce,
+    kills: 0,
+    isHero,
+  };
+}
+
+export function rollWeatherForSeason(season: Season): WeatherType {
+  const r = Math.random();
+  if (season === 'kis') {
+    if (r < 0.45) return 'kar';
+    if (r < 0.8) return 'tipi';
+    return 'sis';
+  }
+  if (season === 'sonbahar') {
+    if (r < 0.42) return 'yagmur';
+    if (r < 0.7) return 'sis';
+    return 'acik';
+  }
+  if (season === 'yaz') {
+    if (r < 0.58) return 'acik';
+    if (r < 0.88) return 'sicak';
+    return 'yagmur';
+  }
+  // ilkbahar
+  if (r < 0.55) return 'acik';
+  if (r < 0.85) return 'yagmur';
+  return 'sis';
+}
+
+export function getTravelDetails(state: GameState): { days: number; durationMs: number; label: string } {
+  const w = WEATHER_INFO[state.weather || 'acik'];
+  const t = TIME_INFO[state.timeOfDay || 'ogle'];
+  const ahirSpeed = state.buildings.ahir >= 2 ? 0.88 : 1.0;
+  const days = w.travelDays;
+  const durationMs = Math.round((1050 / w.marchSpeedMult) * t.travelDelayMult * ahirSpeed);
+  const label = days > 1 ? `${days} Gün (${w.name})` : state.timeOfDay === 'gece' ? '1 Gün (Gece Yavaş)' : '1 Gün';
+  return { days, durationMs, label };
+}
+
+export function createInitialState(): GameState {
+  const starterSword = EQUIPMENT_CATALOG.find((e) => e.id === 'pasli_kilic') || null;
+  return {
+    started: false,
+    day: 1,
+    season: 'ilkbahar',
+    timeOfDay: 'ogle',
+    weather: 'acik',
+    playerName: 'Alptekin',
+    rank: 'adsiz_alp',
+
+    akce: 75,
+    azik: 18,
+    demir: 2,
+    kereste: 6,
+    moral: 80,
+    nam: 5,
+
+    cargo: { tuz: 0, kurk: 0, hali: 0, baharat: 0, demir_kulce: 0 },
+    equipped: { weapon: starterSword, armor: null, mount: null },
+    inventory: [],
+
+    activeRegionId: 'bati_uc',
+    currentNodeId: 'player_oba',
+    previousNodeId: 'player_oba',
+    insideNodeId: null,
+    nodes: INITIAL_NODES.map((n) => ({ ...n, connections: [...n.connections] })),
+    soldiers: [
+      createSoldier('bey', 'Alptekin (Sen)', true),
+      createSoldier('acemi', 'Turgut', false),
+    ],
+    buildings: { otag: 0, demirci: 0, ahir: 0, sifahane: 0, ambar: 0, sur: 0 },
+    tribes: JSON.parse(JSON.stringify(INITIAL_TRIBES)),
+    quests: INITIAL_QUESTS.map((q) => ({ ...q })),
+
+    battlesWon: 0,
+    battlesLost: 0,
+    totalFallen: 0,
+    campaignWon: false,
+
+    activeDialogue: null,
+    activeBattleNodeId: null,
+    lastBattleResult: null,
+    logs: [
+      {
+        id: 'log_0',
+        day: 1,
+        text: 'Batı Uç Boyunda ilk ateşini yaktın. İlk hedefin: Söğüt Şehrine git ve içeri gir!',
+        kind: 'info',
+      },
+    ],
+
+    muted: false,
+    pipMode: false,
+  };
+}
+
+export function saveGame(state: GameState) {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadGame(): GameState | null {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as GameState;
+    if (!parsed || !Array.isArray(parsed.nodes) || !parsed.activeRegionId) return null;
+    if (!parsed.weather) parsed.weather = rollWeatherForSeason(parsed.season || 'ilkbahar');
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearSave() {
+  try {
+    localStorage.removeItem(SAVE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function getActiveMainQuest(state: GameState): Quest | null {
+  return state.quests.find((q) => q.category === 'main' && !q.claimed) || null;
+}
+
+export function getSquadCap(state: GameState): number {
+  const rankDef = RANKS.find((r) => r.id === state.rank) || RANKS[0];
+  const otagBonus =
+    state.buildings.otag === 1 ? 2 : state.buildings.otag === 2 ? 4 : state.buildings.otag >= 3 ? 7 : 0;
+  return rankDef.baseCap + otagBonus;
+}
+
+export function getDailyUpkeep(state: GameState): { akce: number; azik: number; kereste: number } {
+  const akce = state.soldiers.reduce((acc, s) => acc + s.upkeepAkce, 0);
+  const seasonMult = SEASON_INFO[state.season].foodMult;
+  const weatherMult = WEATHER_INFO[state.weather || 'acik'].foodMult;
+  const ahirDiscount = state.buildings.ahir >= 3 ? 0.65 : state.buildings.ahir === 2 ? 0.8 : 1.0;
+  const ambarWinterShield = state.season === 'kis' && state.buildings.ambar >= 3 ? 0.78 : 1.0;
+  const rawFood = Math.max(
+    1,
+    state.soldiers.length * 1.05 * seasonMult * (0.7 + weatherMult * 0.3) * ahirDiscount * ambarWinterShield
+  );
+  const kereste = state.season === 'kis' || state.weather === 'tipi' ? 1 : 0;
+  return { akce, azik: Math.ceil(rawFood), kereste };
+}
+
+export function getDailyPassiveIncome(state: GameState): {
+  akce: number;
+  azik: number;
+  demir: number;
+  kereste: number;
+  nam: number;
+} {
+  let akce = 0;
+  let azik = 0;
+  let demir = 0;
+  let kereste = 0;
+  let nam = 0;
+
+  if (state.buildings.otag === 1) nam += 1;
+  else if (state.buildings.otag === 2) nam += 2;
+  else if (state.buildings.otag >= 3) nam += 4;
+
+  if (state.buildings.ambar === 1) azik += 4;
+  else if (state.buildings.ambar === 2) {
+    azik += 9;
+    kereste += 1;
+  } else if (state.buildings.ambar >= 3) {
+    azik += 16;
+    kereste += 1;
+  }
+
+  if (state.buildings.sur === 1) akce += 10;
+  else if (state.buildings.sur === 2) akce += 22;
+  else if (state.buildings.sur >= 3) akce += 45;
+
+  for (const n of state.nodes) {
+    if (n.controlledBy === 'player' && n.dailyIncome) {
+      akce += n.dailyIncome.akce || 0;
+      azik += n.dailyIncome.azik || 0;
+      demir += n.dailyIncome.demir || 0;
+      kereste += n.dailyIncome.kereste || 0;
+    }
+  }
+
+  if (state.tribes.bozok.tradePact) akce += 14;
+  if (state.tribes.kizilkaya.tradePact) {
+    akce += 8;
+    demir += 1;
+  }
+  if (state.tribes.yaylaci.tradePact) {
+    akce += 8;
+    azik += 4;
+  }
+
+  return { akce, azik, demir, kereste, nam };
+}
+
+export function getTotalObaLevel(state: GameState): number {
+  return Object.values(state.buildings).reduce((a, b) => a + b, 0);
+}
+
+export function getObaStageName(state: GameState): string {
+  const total = getTotalObaLevel(state);
+  if (state.buildings.sur >= 3) return 'Uç Beyliği Hisarı';
+  if (state.buildings.sur >= 2 || total >= 8) return 'Taş Kale & Oba';
+  if (total >= 3) return 'Sancaklı Türkmen Obası';
+  if (total >= 1) return 'Küçük Sınır Obası';
+  return 'Senin Oban';
+}
+
+export function getRelationLabel(rel: number): { label: string; color: string } {
+  if (rel >= 60) return { label: 'Müttefik', color: '#34d399' };
+  if (rel >= 25) return { label: 'Dost', color: '#60a5fa' };
+  if (rel >= -15) return { label: 'Mesafeli', color: '#d1d5db' };
+  return { label: 'Düşman', color: '#f87171' };
+}
+
+export function addLog(state: GameState, text: string, kind: LogEntry['kind'] = 'info'): LogEntry[] {
+  const entry: LogEntry = {
+    id: `l_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    day: state.day,
+    text,
+    kind,
+  };
+  return [entry, ...state.logs].slice(0, 30);
+}
+
+export function syncRankAndQuests(state: GameState): GameState {
+  let next = { ...state };
+
+  // Rank check
+  let newRank: RankId = 'adsiz_alp';
+  for (const r of RANKS) {
+    if (next.nam >= r.minNam) newRank = r.id;
+  }
+  if (newRank !== next.rank) {
+    const rDef = RANKS.find((r) => r.id === newRank)!;
+    next.rank = newRank;
+    next.moral = Math.min(100, next.moral + 10);
+    next.logs = addLog(next, `Yeni Unvan Kazandın: ${rDef.title}! (+10 Moral)`, 'good');
+  }
+
+  // Update Oba name dynamically
+  const obaName = getObaStageName(next);
+  next.nodes = next.nodes.map((n) => (n.id === 'player_oba' ? { ...n, name: obaName } : n));
+
+  const totalBuildings = getTotalObaLevel(next);
+
+  next.quests = next.quests.map((q) => {
+    if (!q.accepted || q.completed) return q;
+    let progress = q.progress;
+    if (q.kind === 'capture_node' && q.targetNodeId) {
+      const target = next.nodes.find((n) => n.id === q.targetNodeId);
+      progress = target?.controlledBy === 'player' ? 1 : 0;
+    } else if (q.kind === 'build_oba') {
+      progress = Math.min(q.targetCount, totalBuildings);
+    } else if (q.kind === 'trade_pact') {
+      if (q.targetNodeId === 'yaylaci_oba') {
+        progress = next.tribes.yaylaci.tradePact ? 1 : 0;
+      } else {
+        progress = Object.values(next.tribes).some((t) => t.tradePact) ? 1 : 0;
+      }
+    } else if ((q.kind === 'visit_node' || q.kind === 'deliver_letter') && q.targetNodeId) {
+      if (next.insideNodeId === q.targetNodeId || next.currentNodeId === q.targetNodeId) {
+        progress = 1;
+      }
+    }
+    const completed = progress >= q.targetCount;
+    return { ...q, progress, completed };
+  });
+
+  const mogol = next.nodes.find((n) => n.id === 'mogol_karargah');
+  if (mogol?.controlledBy === 'player' && !next.campaignWon) {
+    next.campaignWon = true;
+    next.logs = addLog(next, 'ZAFER! Kızıl Bozkır Ordugâhı düştü — Anadolu’nun Uç Beyi sensin!', 'good');
+  }
+
+  return next;
+}
+
+export function advanceDay(state: GameState, steps = 1): GameState {
+  let next = { ...state };
+  const timeIdx = TIMES.indexOf(next.timeOfDay);
+  next.timeOfDay = TIMES[(timeIdx + 1) % TIMES.length];
+
+  for (let i = 0; i < steps; i++) {
+    next.day += 1;
+    const seasonIdx = Math.floor((next.day - 1) / DAYS_PER_SEASON) % SEASONS.length;
+    const newSeason = SEASONS[seasonIdx];
+    if (newSeason !== next.season) {
+      next.season = newSeason;
+      next.weather = rollWeatherForSeason(newSeason);
+      next.logs = addLog(
+        next,
+        `Mevsim değişti: ${SEASON_INFO[newSeason].icon} ${SEASON_INFO[newSeason].name} (${WEATHER_INFO[next.weather].name})!`,
+        newSeason === 'kis' ? 'warn' : 'info'
+      );
+    } else if (Math.random() < 0.48) {
+      const nextWeather = rollWeatherForSeason(next.season);
+      if (nextWeather !== next.weather) {
+        next.weather = nextWeather;
+        next.logs = addLog(
+          next,
+          `Hava değişti: ${WEATHER_INFO[nextWeather].icon} ${WEATHER_INFO[nextWeather].name} — ${WEATHER_INFO[nextWeather].travelTip}`,
+          nextWeather === 'tipi' || nextWeather === 'kar' ? 'warn' : 'info'
+        );
+      }
+    }
+
+    const inc = getDailyPassiveIncome(next);
+    next.akce += inc.akce;
+    next.azik += inc.azik;
+    next.demir += inc.demir;
+    next.kereste += inc.kereste;
+    next.nam += inc.nam;
+
+    const up = getDailyUpkeep(next);
+    if (next.akce >= up.akce) {
+      next.akce -= up.akce;
+    } else {
+      next.akce = 0;
+      next.moral = Math.max(5, next.moral - 7);
+      next.logs = addLog(next, 'Ulufe ödenemedi! Askerler huzursuz (-7 Moral).', 'warn');
+    }
+
+    if (up.kereste > 0) {
+      if (next.kereste >= up.kereste) {
+        next.kereste -= up.kereste;
+      } else {
+        next.moral = Math.max(5, next.moral - 6);
+        next.logs = addLog(next, 'Kış soğuğunda yakacak odun yok! Askerler üşüyor (-6 Dirlik).', 'warn');
+      }
+    }
+
+    if (next.azik >= up.azik) {
+      next.azik -= up.azik;
+    } else {
+      next.azik = 0;
+      next.moral = Math.max(5, next.moral - 12);
+      next.soldiers = next.soldiers.map((s) => ({
+        ...s,
+        hp: Math.max(Math.round(s.maxHp * 0.25), s.hp - 8),
+      }));
+      next.logs = addLog(next, 'Azık tükendi! Birlik açlık çekiyor (-12 Moral).', 'warn');
+    }
+
+    const healRate = next.buildings.sifahane >= 1 ? 2 : 1;
+    const atOba = next.currentNodeId === 'player_oba';
+    next.soldiers = next.soldiers.map((s) => {
+      const woundedDays = Math.max(0, s.woundedDays - (atOba ? healRate : 1));
+      const hpGain = atOba && next.buildings.sifahane >= 2 ? s.maxHp : atOba ? 14 : 6;
+      return {
+        ...s,
+        woundedDays,
+        hp: Math.min(s.maxHp, s.hp + hpGain),
+      };
+    });
+
+    if (next.buildings.sifahane >= 3) {
+      next.moral = Math.min(100, next.moral + 2);
+    }
+
+    const updatedTribes = { ...next.tribes };
+    (Object.keys(updatedTribes) as TribeId[]).forEach((tid) => {
+      if (updatedTribes[tid].allyCooldownDays > 0) {
+        updatedTribes[tid] = {
+          ...updatedTribes[tid],
+          allyCooldownDays: updatedTribes[tid].allyCooldownDays - 1,
+        };
+      }
+    });
+    next.tribes = updatedTribes;
+  }
+
+  return syncRankAndQuests(next);
+}
+
+export function travelToRegion(state: GameState, regionId: RegionId): GameState {
+  if (regionId === state.activeRegionId) return state;
+  const reg = REGIONS.find((r) => r.id === regionId);
+  if (!reg) return state;
+
+  let next: GameState = {
+    ...state,
+    activeRegionId: regionId,
+    previousNodeId: state.currentNodeId,
+    currentNodeId: reg.entryNodeId,
+    insideNodeId: null,
+    lastBattleResult: null,
+  };
+  const travel = getTravelDetails(next);
+  next = advanceDay(next, travel.days);
+  next.logs = addLog(
+    next,
+    `${reg.name} bölgesine ${travel.days} günde ulaşıldı (${WEATHER_INFO[next.weather].name}).`,
+    'info'
+  );
+  return syncRankAndQuests(next);
+}
+
+export function travelToNode(state: GameState, targetNodeId: string): GameState {
+  if (targetNodeId === state.currentNodeId) return state;
+  const target = state.nodes.find((n) => n.id === targetNodeId);
+  if (!target) return state;
+
+  let next: GameState = {
+    ...state,
+    activeRegionId: target.regionId,
+    previousNodeId: state.currentNodeId,
+    currentNodeId: targetNodeId,
+    insideNodeId: null,
+    lastBattleResult: null,
+  };
+
+  const travel = getTravelDetails(next);
+  next = advanceDay(next, travel.days);
+  next.logs = addLog(
+    next,
+    `${target.name} konumuna ${travel.days > 1 ? `karda zorlukla (${travel.days} gün)` : 'ulaşıldı'}.`,
+    travel.days > 1 ? 'warn' : 'info'
+  );
+
+  if (target.controlledBy === 'enemy') {
+    next.activeDialogue = buildPreBattleParley(next, target);
+    return next;
+  }
+
+  const evt = rollRoadEvent(next);
+  if (evt) {
+    next.activeDialogue = evt;
+  }
+
+  return syncRankAndQuests(next);
+}
+
+export function enterSettlement(state: GameState, nodeId: string): GameState {
+  const node = state.nodes.find((n) => n.id === nodeId);
+  if (!node || !node.walkable) return state;
+  let next: GameState = {
+    ...state,
+    insideNodeId: nodeId,
+  };
+  next = syncRankAndQuests(next);
+  return next;
+}
+
+export function leaveSettlement(state: GameState): GameState {
+  return {
+    ...state,
+    insideNodeId: null,
+  };
+}
+
+export function performCampAction(
+  state: GameState,
+  action: 'rest' | 'hunt' | 'train'
+): GameState {
+  let next = { ...state };
+  const node = next.nodes.find((n) => n.id === next.currentNodeId);
+
+  if (action === 'rest') {
+    const healBonus = next.currentNodeId === 'player_oba' ? 42 : 26;
+    next.soldiers = next.soldiers.map((s) => ({
+      ...s,
+      hp: Math.min(s.maxHp, s.hp + healBonus + next.buildings.sifahane * 12),
+      woundedDays: Math.max(0, s.woundedDays - (next.buildings.sifahane >= 2 ? 3 : 2)),
+    }));
+    next.moral = Math.min(100, next.moral + 10);
+    next = advanceDay(next, 1);
+    next.logs = addLog(next, 'Kamp ateşi yakıldı; birlik dinlendi (+10 Moral).', 'good');
+  } else if (action === 'hunt') {
+    const isForest = node?.terrain === 'orman';
+    const baseFood = isForest ? 13 : 7;
+    const bonusFood = Math.floor(Math.random() * (isForest ? 7 : 5));
+    const winterPenalty = next.season === 'kis' ? 0.65 : 1;
+    const foodFound = Math.max(3, Math.round((baseFood + bonusFood) * winterPenalty));
+    const woodFound = isForest ? 3 + Math.floor(Math.random() * 3) : 1;
+    next.azik += foodFound;
+    next.kereste += woodFound;
+    next = advanceDay(next, 1);
+    next.logs = addLog(next, `Av başarılı: +${foodFound} Azık, +${woodFound} Kereste.`, 'good');
+  } else if (action === 'train') {
+    next.soldiers = next.soldiers.map((s) => ({
+      ...s,
+      xp: Math.min(s.maxXp, s.xp + 24),
+    }));
+    next.moral = Math.min(100, next.moral + 4);
+    next = advanceDay(next, 1);
+    next.logs = addLog(next, 'Talim yapıldı; tüm askerler +24 Tecrübe kazandı.', 'good');
+  }
+
+  return next;
+}
+
+export function resolveDialogueChoice(state: GameState, choice: DialogueChoice): GameState {
+  const dialogue = state.activeDialogue;
+  if (!dialogue) return state;
+
+  let next: GameState = { ...state, activeDialogue: null };
+
+  if (choice.action === 'close') {
+    if (dialogue.battleNodeId) {
+      next.currentNodeId = next.previousNodeId;
+      next.logs = addLog(next, 'Çatışmaya girmeden geri çekildin.', 'info');
+    }
+    return next;
+  }
+
+  if (choice.action === 'accept_quest' && choice.questId) {
+    const q = next.quests.find((x) => x.id === choice.questId);
+    if (q) {
+      next.quests = next.quests.map((x) =>
+        x.id === choice.questId ? { ...x, accepted: true } : x
+      );
+      next.logs = addLog(next, `Yeni Görev Alındı: ${q.title} (${q.giverName})`, 'good');
+    }
+    return syncRankAndQuests(next);
+  }
+
+  if (choice.action === 'claim_quest' && choice.questId) {
+    return claimQuestReward(next, choice.questId);
+  }
+
+  if (choice.action === 'start_battle' && dialogue.battleNodeId) {
+    next.activeBattleNodeId = dialogue.battleNodeId;
+    return next;
+  }
+
+  if (choice.action === 'pay_toll' && dialogue.battleNodeId) {
+    const node = next.nodes.find((n) => n.id === dialogue.battleNodeId);
+    const toll = Math.max(25, Math.round((node?.enemyPower || 45) * 0.65));
+    next.akce = Math.max(0, next.akce - toll);
+    next.moral = Math.max(10, next.moral - 5);
+    next.currentNodeId = next.previousNodeId;
+    next.logs = addLog(next, `${toll} Akçe haraç verip çekildin (-5 Moral).`, 'warn');
+    return next;
+  }
+
+  if (choice.action === 'intimidate' && dialogue.battleNodeId) {
+    const node = next.nodes.find((n) => n.id === dialogue.battleNodeId);
+    if (node) {
+      next.nodes = next.nodes.map((n) =>
+        n.id === node.id ? { ...n, controlledBy: 'player' } : n
+      );
+      const reward = node.captureReward || { akce: 45, azik: 6, demir: 2, kereste: 2, nam: 18 };
+      next.akce += Math.round(reward.akce * 0.6);
+      next.nam += Math.round(reward.nam * 0.8);
+      next.moral = Math.min(100, next.moral + 8);
+      next.logs = addLog(next, `Namından ürken düşman dağıldı! ${node.name} senin sancağına geçti.`, 'good');
+    }
+    return syncRankAndQuests(next);
+  }
+
+  if (choice.action === 'duel' && dialogue.battleNodeId) {
+    const node = next.nodes.find((n) => n.id === dialogue.battleNodeId);
+    const hero = next.soldiers.find((s) => s.isHero);
+    if (node && hero) {
+      const heroScore =
+        hero.atk +
+        (next.equipped.weapon?.atkBonus || 0) +
+        (next.equipped.armor?.defBonus || 0) * 0.6 +
+        next.buildings.demirci * 3 +
+        Math.random() * 14;
+      const enemyBossScore = (node.enemyPower || 45) * 0.42 + Math.random() * 12;
+
+      if (heroScore >= enemyBossScore) {
+        next.nodes = next.nodes.map((n) =>
+          n.id === node.id ? { ...n, controlledBy: 'player' } : n
+        );
+        const reward = node.captureReward || { akce: 60, azik: 8, demir: 3, kereste: 3, nam: 30 };
+        next.akce += reward.akce;
+        next.azik += reward.azik;
+        next.demir += reward.demir;
+        next.nam += reward.nam + 12;
+        next.moral = Math.min(100, next.moral + 14);
+        next.battlesWon += 1;
+        next.soldiers = next.soldiers.map((s) =>
+          s.isHero ? { ...s, hp: Math.max(20, s.hp - 18), kills: s.kills + 1, xp: s.xp + 30 } : s
+        );
+        next.logs = addLog(next, `TEKE TEK ZAFER! ${node.enemyLeaderName} devrildi; ${node.name} ele geçirildi!`, 'good');
+      } else {
+        const lostAkce = Math.round(next.akce * 0.22);
+        next.akce = Math.max(0, next.akce - lostAkce);
+        next.moral = Math.max(10, next.moral - 14);
+        next.currentNodeId = next.previousNodeId;
+        next.soldiers = next.soldiers.map((s) =>
+          s.isHero ? { ...s, hp: 18, woundedDays: 3 } : s
+        );
+        next.logs = addLog(next, `Teke tek dövüşü kaybettin! Yaralanıp ${lostAkce} Akçe bırakarak çekildin.`, 'warn');
+      }
+    }
+    return syncRankAndQuests(next);
+  }
+
+  if (choice.action === 'event_effect' && choice.effect) {
+    const e = choice.effect;
+    if (e.akce) next.akce = Math.max(0, next.akce + e.akce);
+    if (e.azik) next.azik = Math.max(0, next.azik + e.azik);
+    if (e.demir) next.demir = Math.max(0, next.demir + e.demir);
+    if (e.kereste) next.kereste = Math.max(0, next.kereste + e.kereste);
+    if (e.moral) next.moral = Math.max(5, Math.min(100, next.moral + e.moral));
+    if (e.nam) next.nam = Math.max(0, next.nam + e.nam);
+
+    if (e.relationTribeId && e.relationDelta) {
+      const t = next.tribes[e.relationTribeId];
+      next.tribes = {
+        ...next.tribes,
+        [e.relationTribeId]: {
+          ...t,
+          relation: Math.max(-100, Math.min(100, t.relation + e.relationDelta)),
+        },
+      };
+    }
+
+    if (e.healAll) {
+      next.soldiers = next.soldiers.map((s) => ({ ...s, hp: s.maxHp, woundedDays: 0 }));
+    }
+
+    if (e.addRecruit) {
+      if (next.soldiers.length < getSquadCap(next)) {
+        next.soldiers = [...next.soldiers, createSoldier('acemi')];
+      } else {
+        next.akce += 25;
+      }
+    }
+
+    if (e.damageSquad) {
+      next.soldiers = next.soldiers.map((s) => ({
+        ...s,
+        hp: Math.max(12, s.hp - e.damageSquad!),
+      }));
+    }
+
+    if (e.giveItemId) {
+      const item = EQUIPMENT_CATALOG.find((it) => it.id === e.giveItemId);
+      if (item) next.inventory = [...next.inventory, { ...item }];
+    }
+
+    next.logs = addLog(next, e.logText, (e.moral || 0) < 0 ? 'warn' : 'good');
+  }
+
+  return syncRankAndQuests(next);
+}
+
+export function resolveBattleOutcome(
+  state: GameState,
+  outcome: 'victory' | 'defeat' | 'retreat',
+  allyTribeId: TribeId | null,
+  playerHpRemainingRatio: number
+): GameState {
+  const nodeId = state.activeBattleNodeId;
+  const node = state.nodes.find((n) => n.id === nodeId);
+  if (!node) return { ...state, activeBattleNodeId: null };
+
+  let next: GameState = { ...state, activeBattleNodeId: null };
+
+  let allyHelped: string | undefined;
+  if (allyTribeId) {
+    const tr = next.tribes[allyTribeId];
+    allyHelped = tr.name;
+    next.tribes = {
+      ...next.tribes,
+      [allyTribeId]: { ...tr, allyCooldownDays: 6 },
+    };
+  }
+
+  const killedNames: string[] = [];
+  const woundedNames: string[] = [];
+  let akceDelta = 0;
+  let azikDelta = 0;
+  let demirDelta = 0;
+  let keresteDelta = 0;
+  let namDelta = 0;
+  let lostCargoCount = 0;
+  let lootedItem: EquipmentItem | undefined;
+  let capturedNode = false;
+
+  const deathReduction =
+    next.buildings.sifahane === 1 ? 0.08 : next.buildings.sifahane === 2 ? 0.15 : next.buildings.sifahane >= 3 ? 0.22 : 0;
+
+  if (outcome === 'victory') {
+    next.battlesWon += 1;
+    capturedNode = true;
+    next.nodes = next.nodes.map((n) =>
+      n.id === node.id ? { ...n, controlledBy: 'player' } : n
+    );
+
+    const rew = node.captureReward || { akce: 80, azik: 10, demir: 3, kereste: 4, nam: 28 };
+    akceDelta = rew.akce;
+    azikDelta = rew.azik;
+    demirDelta = rew.demir;
+    keresteDelta = rew.kereste;
+    namDelta = rew.nam;
+
+    next.akce += akceDelta;
+    next.azik += azikDelta;
+    next.demir += demirDelta;
+    next.kereste += keresteDelta;
+    next.nam += namDelta;
+    next.moral = Math.min(100, next.moral + 12);
+
+    const intensity = Math.max(0.08, 1 - playerHpRemainingRatio);
+    const survivors: Soldier[] = [];
+    for (const s of next.soldiers) {
+      if (s.woundedDays > 0 && !s.isHero) {
+        survivors.push(s);
+        continue;
+      }
+      const dmg = Math.round(s.maxHp * intensity * (0.55 + Math.random() * 0.55));
+      const newHp = Math.max(0, s.hp - dmg);
+      if (newHp <= 0 && !s.isHero) {
+        const deathChance = Math.max(0.12, 0.34 - deathReduction);
+        if (Math.random() < deathChance) {
+          killedNames.push(s.name);
+          next.totalFallen += 1;
+          continue;
+        } else {
+          woundedNames.push(s.name);
+          survivors.push({ ...s, hp: 12, woundedDays: 3, xp: s.xp + 24 });
+          continue;
+        }
+      }
+      const gainedXp = 26 + Math.round((node.enemyPower || 45) * 0.16);
+      survivors.push({
+        ...s,
+        hp: Math.max(14, newHp),
+        xp: s.xp + gainedXp,
+        kills: s.kills + (Math.random() < 0.6 ? 1 : 0),
+      });
+    }
+    next.soldiers = survivors;
+
+    if (node.isBoss || Math.random() < 0.35) {
+      const tier = node.isBoss ? ['usta', 'efsanevi'] : ['siradan', 'usta'];
+      const candidates = EQUIPMENT_CATALOG.filter((e) => tier.includes(e.rarity));
+      if (candidates.length > 0) {
+        lootedItem = { ...candidates[Math.floor(Math.random() * candidates.length)] };
+        next.inventory = [...next.inventory, lootedItem];
+      }
+    }
+
+    next.logs = addLog(next, `ZAFER! ${node.name} fethedildi (+${akceDelta} Akçe, +${namDelta} Nam).`, 'battle');
+  } else if (outcome === 'retreat') {
+    azikDelta = -Math.min(next.azik, 4);
+    next.azik += azikDelta;
+    next.moral = Math.max(10, next.moral - 10);
+    next.currentNodeId = next.previousNodeId;
+    next.soldiers = next.soldiers.map((s) => ({ ...s, hp: Math.max(15, Math.round(s.hp * 0.8)) }));
+    next.logs = addLog(next, `Taktik Ricat! ${node.name} önünden düzenli çekildin.`, 'warn');
+  } else {
+    next.battlesLost += 1;
+    akceDelta = -Math.round(next.akce * 0.32);
+    azikDelta = -Math.min(next.azik, Math.max(4, Math.round(next.azik * 0.25)));
+    next.akce = Math.max(0, next.akce + akceDelta);
+    next.azik = Math.max(0, next.azik + azikDelta);
+    next.moral = Math.max(5, next.moral - 18);
+    namDelta = -Math.min(next.nam, 10);
+    next.nam += namDelta;
+
+    const newCargo = { ...next.cargo };
+    (Object.keys(newCargo) as TradeGoodId[]).forEach((g) => {
+      if (newCargo[g] > 0) {
+        const lost = Math.ceil(newCargo[g] * 0.5);
+        newCargo[g] -= lost;
+        lostCargoCount += lost;
+      }
+    });
+    next.cargo = newCargo;
+
+    const survivors: Soldier[] = [];
+    for (const s of next.soldiers) {
+      if (s.isHero) {
+        woundedNames.push(s.name);
+        survivors.push({ ...s, hp: Math.round(s.maxHp * 0.22), woundedDays: 3 });
+        continue;
+      }
+      if (s.woundedDays > 0) {
+        survivors.push(s);
+        continue;
+      }
+      const deathChance = Math.max(0.18, 0.42 - deathReduction);
+      if (Math.random() < deathChance) {
+        killedNames.push(s.name);
+        next.totalFallen += 1;
+      } else {
+        woundedNames.push(s.name);
+        survivors.push({ ...s, hp: Math.round(s.maxHp * 0.2), woundedDays: 4 });
+      }
+    }
+    next.soldiers = survivors;
+    next.activeRegionId = 'bati_uc';
+    next.currentNodeId = 'player_oba';
+
+    next.logs = addLog(
+      next,
+      `YENİLGİ! ${node.name}’da bozguna uğradın: ${killedNames.length} şehit, ${Math.abs(akceDelta)} Akçe kayıp!`,
+      'warn'
+    );
+  }
+
+  const summary: BattleResultSummary = {
+    outcome,
+    nodeId: node.id,
+    nodeName: node.name,
+    killedNames,
+    woundedNames,
+    akceDelta,
+    azikDelta,
+    demirDelta,
+    keresteDelta,
+    namDelta,
+    lostCargoCount,
+    lootedItem,
+    capturedNode,
+    allyHelped,
+  };
+
+  next.lastBattleResult = summary;
+  return syncRankAndQuests(next);
+}
+
+export function upgradeBuilding(state: GameState, id: BuildingId): GameState {
+  const def = BUILDINGS[id];
+  const curLv = state.buildings[id];
+  if (curLv >= def.maxLevel) return state;
+  const spec = def.levels[curLv];
+  if (state.akce < spec.costAkce || state.kereste < spec.costKereste || state.demir < spec.costDemir) {
+    return state;
+  }
+
+  const next: GameState = {
+    ...state,
+    akce: state.akce - spec.costAkce,
+    kereste: state.kereste - spec.costKereste,
+    demir: state.demir - spec.costDemir,
+    buildings: { ...state.buildings, [id]: curLv + 1 },
+    nam: state.nam + 12,
+    moral: Math.min(100, state.moral + 4),
+    logs: addLog(state, `${def.name} yükseltildi: ${spec.title}! (+12 Nam)`, 'good'),
+  };
+
+  return syncRankAndQuests(next);
+}
+
+export function recruitSoldier(state: GameState, role: SoldierRole): GameState {
+  const def = SOLDIER_ROLES[role];
+  if (state.soldiers.length >= getSquadCap(state)) return state;
+  if (state.akce < def.recruitCost) return state;
+  if (def.requiresBuilding && state.buildings[def.requiresBuilding.id] < def.requiresBuilding.level) {
+    return state;
+  }
+  const sol = createSoldier(role);
+  return {
+    ...state,
+    akce: state.akce - def.recruitCost,
+    soldiers: [...state.soldiers, sol],
+    logs: addLog(state, `${sol.name} (${def.name}) bölüğüne katıldı (-${def.recruitCost} Akçe).`, 'good'),
+  };
+}
+
+export function promoteSoldier(state: GameState, soldierId: string, targetRole: SoldierRole): GameState {
+  const targetDef = SOLDIER_ROLES[targetRole];
+  const promoCost = Math.round(targetDef.recruitCost * 0.45);
+  if (state.akce < promoCost) return state;
+  if (
+    targetDef.requiresBuilding &&
+    state.buildings[targetDef.requiresBuilding.id] < targetDef.requiresBuilding.level
+  ) {
+    return state;
+  }
+
+  let promotedName = '';
+  const soldiers = state.soldiers.map((s) => {
+    if (s.id !== soldierId || s.xp < s.maxXp) return s;
+    promotedName = s.name;
+    return {
+      ...s,
+      role: targetRole,
+      maxHp: targetDef.maxHp,
+      hp: targetDef.maxHp,
+      atk: targetDef.atk,
+      def: targetDef.def,
+      upkeepAkce: targetDef.upkeepAkce,
+      xp: 0,
+      maxXp: 90,
+    };
+  });
+  if (!promotedName) return state;
+
+  return {
+    ...state,
+    akce: state.akce - promoCost,
+    soldiers,
+    nam: state.nam + 6,
+    logs: addLog(state, `${promotedName}, ${targetDef.name} rütbesine terfi etti!`, 'good'),
+  };
+}
+
+export function buyTradeGood(state: GameState, goodId: TradeGoodId, price: number): GameState {
+  if (state.akce < price) return state;
+  return {
+    ...state,
+    akce: state.akce - price,
+    cargo: { ...state.cargo, [goodId]: state.cargo[goodId] + 1 },
+    logs: addLog(state, `1 ${TRADE_GOODS[goodId].name} alındı (-${price} Akçe).`, 'info'),
+  };
+}
+
+export function sellTradeGood(state: GameState, goodId: TradeGoodId, price: number): GameState {
+  if (state.cargo[goodId] <= 0) return state;
+  return {
+    ...state,
+    akce: state.akce + price,
+    cargo: { ...state.cargo, [goodId]: state.cargo[goodId] - 1 },
+    logs: addLog(state, `1 ${TRADE_GOODS[goodId].name} satıldı (+${price} Akçe).`, 'good'),
+  };
+}
+
+export function buySupply(
+  state: GameState,
+  kind: 'azik' | 'demir' | 'kereste',
+  amount: number,
+  cost: number
+): GameState {
+  if (state.akce < cost) return state;
+  return {
+    ...state,
+    akce: state.akce - cost,
+    [kind]: state[kind] + amount,
+    logs: addLog(state, `+${amount} ${kind === 'azik' ? 'Azık' : kind === 'demir' ? 'Demir' : 'Kereste'} alındı.`, 'info'),
+  };
+}
+
+export function equipItem(state: GameState, itemId: string): GameState {
+  const idx = state.inventory.findIndex((i) => i.id === itemId);
+  if (idx === -1) return state;
+  const item = state.inventory[idx];
+  const prev = state.equipped[item.slot];
+  const newInv = [...state.inventory];
+  newInv.splice(idx, 1);
+  if (prev) newInv.push(prev);
+  return {
+    ...state,
+    equipped: { ...state.equipped, [item.slot]: item },
+    inventory: newInv,
+    logs: addLog(state, `${item.name} kuşandın!`, 'good'),
+  };
+}
+
+export function buyEquipment(state: GameState, item: EquipmentItem, discount = 1): GameState {
+  const price = Math.round(item.value * discount);
+  if (state.akce < price) return state;
+  return {
+    ...state,
+    akce: state.akce - price,
+    inventory: [...state.inventory, { ...item }],
+    logs: addLog(state, `${item.name} satın alındı (-${price} Akçe).`, 'good'),
+  };
+}
+
+export function tribeDiplomacyAction(
+  state: GameState,
+  tribeId: TribeId,
+  action: 'gift' | 'pact' | 'feast'
+): GameState {
+  const tribe = state.tribes[tribeId];
+  if (!tribe) return state;
+  let next = { ...state };
+
+  if (action === 'gift') {
+    if (next.akce < 45) return state;
+    next.akce -= 45;
+    next.tribes = {
+      ...next.tribes,
+      [tribeId]: { ...tribe, relation: Math.min(100, tribe.relation + 18) },
+    };
+    next.logs = addLog(next, `${tribe.name}’na hediyeler sundun (+18 İlişki).`, 'good');
+  } else if (action === 'feast') {
+    if (next.azik < 12) return state;
+    next.azik -= 12;
+    next.moral = Math.min(100, next.moral + 6);
+    next.tribes = {
+      ...next.tribes,
+      [tribeId]: { ...tribe, relation: Math.min(100, tribe.relation + 22) },
+    };
+    next.logs = addLog(next, `${tribe.name} ile ortak toy kuruldu (+22 İlişki).`, 'good');
+  } else if (action === 'pact') {
+    if (tribe.relation < 25 || tribe.tradePact || next.akce < 60) return state;
+    next.akce -= 60;
+    next.nam += 18;
+    next.tribes = {
+      ...next.tribes,
+      [tribeId]: { ...tribe, tradePact: true, relation: Math.min(100, tribe.relation + 15) },
+    };
+    next.logs = addLog(next, `${tribe.name} ile Ticaret Anlaşması imzalandı!`, 'good');
+  }
+  return syncRankAndQuests(next);
+}
+
+export function claimQuestReward(state: GameState, questId: string): GameState {
+  const q = state.quests.find((item) => item.id === questId);
+  if (!q || !q.completed || q.claimed) return state;
+
+  let next: GameState = {
+    ...state,
+    akce: state.akce + q.rewardAkce,
+    nam: state.nam + q.rewardNam,
+    moral: Math.min(100, nextMoral(state.moral, 8)),
+    quests: state.quests.map((item) => (item.id === questId ? { ...item, claimed: true } : item)),
+  };
+
+  if (q.rewardItemId) {
+    const item = EQUIPMENT_CATALOG.find((e) => e.id === q.rewardItemId);
+    if (item) next.inventory = [...next.inventory, { ...item }];
+  }
+
+  if (q.rewardTribeId && q.rewardRelation) {
+    const t = next.tribes[q.rewardTribeId];
+    next.tribes = {
+      ...next.tribes,
+      [q.rewardTribeId]: {
+        ...t,
+        relation: Math.min(100, t.relation + q.rewardRelation),
+      },
+    };
+  }
+
+  next.logs = addLog(next, `Görev Ödülü Alındı: ${q.title} (+${q.rewardAkce} Akçe, +${q.rewardNam} Nam)!`, 'good');
+  return syncRankAndQuests(next);
+}
+
+function nextMoral(cur: number, delta: number) {
+  return Math.max(5, Math.min(100, cur + delta));
+}
+
+export { computeQuickSquadPower };

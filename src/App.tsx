@@ -1,0 +1,859 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  buyEquipment,
+  buySupply,
+  buyTradeGood,
+  claimQuestReward,
+  computeQuickSquadPower,
+  createInitialState,
+  enterSettlement,
+  equipItem,
+  getActiveMainQuest,
+  getDailyPassiveIncome,
+  getDailyUpkeep,
+  getSquadCap,
+  getTravelDetails,
+  leaveSettlement,
+  performCampAction,
+  promoteSoldier,
+  recruitSoldier,
+  resolveBattleOutcome,
+  resolveDialogueChoice,
+  sellTradeGood,
+  travelToNode,
+  travelToRegion,
+  tribeDiplomacyAction,
+  upgradeBuilding,
+} from './engine/gameLogic';
+import {
+  deleteSlot,
+  getLastUsedSlotId,
+  listSaveSlots,
+  loadFromSlot,
+  SaveSlotId,
+  SaveSlotSummary,
+  saveToSlot,
+} from './engine/saveManager';
+import { buildSettlementNpcDialogue } from './data/events';
+import { DAYS_PER_SEASON, RANKS, REGIONS, SEASON_INFO, TIME_INFO, WEATHER_INFO } from './data/worldData';
+import { sound } from './engine/sound';
+import {
+  BuildingId,
+  DialogueChoice,
+  EquipmentItem,
+  GameState,
+  MapNode,
+  RegionId,
+  SoldierRole,
+  TradeGoodId,
+  TribeId,
+} from './types/game';
+import { ActiveMarch, WorldCanvas } from './components/WorldCanvas';
+import { BattleArena } from './components/BattleArena';
+import { InteriorAction, WalkableScene } from './components/WalkableScene';
+import { InGameMenuModal, MainMenuScreen } from './components/SaveMenuScreens';
+import {
+  BattleResultModal,
+  DialogueModal,
+  DiplomacySheet,
+  MarketSheet,
+  ObaSheet,
+  QuestSheet,
+  SquadSheet,
+} from './components/GamePanels';
+import {
+  Compass,
+  DoorOpen,
+  Flame,
+  Globe2,
+  Map as MapIcon,
+  Menu,
+  PictureInPicture2,
+  ScrollText,
+  Shield,
+  Swords,
+  Target,
+  Tent,
+  Trees,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+
+type ActiveSheet = null | 'oba' | 'squad' | 'market' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu';
+
+const TIME_LABELS: Record<GameState['timeOfDay'], string> = {
+  sabah: 'Sabah',
+  ogle: 'Gündüz',
+  aksam: 'Akşam',
+  gece: 'Gece',
+};
+
+export function App() {
+  const [inMenu, setInMenu] = useState(true);
+  const [activeSlot, setActiveSlot] = useState<SaveSlotId>(() => getLastUsedSlotId() || 1);
+  const [slots, setSlots] = useState<Record<SaveSlotId, SaveSlotSummary | null>>(() => listSaveSlots());
+  const [saveToast, setSaveToast] = useState<string | null>(null);
+
+  const [state, setState] = useState<GameState>(() => createInitialState());
+  const [mapView, setMapView] = useState<'region' | 'anatolia'>('region');
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<ActiveSheet>(null);
+  const [activeMarch, setActiveMarch] = useState<ActiveMarch | null>(null);
+
+  const stateRef = React.useRef(state);
+  const inMenuRef = React.useRef(inMenu);
+  const slotRef = React.useRef(activeSlot);
+  stateRef.current = state;
+  inMenuRef.current = inMenu;
+  slotRef.current = activeSlot;
+
+  const flashSaveToast = (msg: string) => {
+    setSaveToast(msg);
+    setTimeout(() => {
+      setSaveToast((cur) => (cur === msg ? null : cur));
+    }, 1800);
+  };
+
+  const persistSlot = (slotId: SaveSlotId, targetState: GameState, autoSaved: boolean, showToast = false) => {
+    saveToSlot(slotId, targetState, autoSaved);
+    setSlots(listSaveSlots());
+    if (showToast) {
+      flashSaveToast(autoSaved ? `💾 Otomatik kaydedildi (Yuva ${slotId})` : `✓ Yuva ${slotId}’e kaydedildi`);
+    }
+  };
+
+  // Keep sound muted synced
+  useEffect(() => {
+    sound.muted = state.muted;
+  }, [state.muted]);
+
+  // Auto-save whenever day, battles, quests, buildings, or location meaningfully changes!
+  useEffect(() => {
+    if (inMenu || !state.started) return;
+    persistSlot(activeSlot, state, true, false);
+  }, [
+    inMenu,
+    activeSlot,
+    state.started,
+    state.day,
+    state.currentNodeId,
+    state.battlesWon,
+    state.battlesLost,
+    state.buildings,
+    state.akce,
+    state.soldiers.length,
+  ]);
+
+  // Periodic background auto-save every 30s + Auto-save on page hide / tab close / app minimize!
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (!inMenuRef.current && stateRef.current.started) {
+        persistSlot(slotRef.current, stateRef.current, true, true);
+      }
+    }, 30000);
+
+    const handleExitSave = () => {
+      if (!inMenuRef.current && stateRef.current.started) {
+        saveToSlot(slotRef.current, stateRef.current, true);
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        handleExitSave();
+      }
+    };
+
+    window.addEventListener('beforeunload', handleExitSave);
+    window.addEventListener('pagehide', handleExitSave);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('beforeunload', handleExitSave);
+      window.removeEventListener('pagehide', handleExitSave);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  const currentNode = useMemo(
+    () => state.nodes.find((n) => n.id === state.currentNodeId) || state.nodes[0],
+    [state.nodes, state.currentNodeId]
+  );
+
+  const insideNode = useMemo(
+    () => (state.insideNodeId ? state.nodes.find((n) => n.id === state.insideNodeId) || null : null),
+    [state.nodes, state.insideNodeId]
+  );
+
+  const selectedNode = useMemo(
+    () => (selectedNodeId ? state.nodes.find((n) => n.id === selectedNodeId) || null : null),
+    [state.nodes, selectedNodeId]
+  );
+
+  const activeRegion = REGIONS.find((r) => r.id === state.activeRegionId) || REGIONS[0];
+  const activeMainQuest = getActiveMainQuest(state);
+  const rankDef = RANKS.find((r) => r.id === state.rank) || RANKS[0];
+  const seasonDef = SEASON_INFO[state.season];
+  const weatherDef = WEATHER_INFO[state.weather || 'acik'];
+  const timeDef = TIME_INFO[state.timeOfDay || 'ogle'];
+  const travelMeta = getTravelDetails(state);
+  const dayInSeason = ((state.day - 1) % DAYS_PER_SEASON) + 1;
+  const squadPower = computeQuickSquadPower(state);
+  const readyQuestsCount = state.quests.filter((q) => q.accepted && q.completed && !q.claimed).length;
+  const upkeep = getDailyUpkeep(state);
+  const income = getDailyPassiveIncome(state);
+
+  const activeBattleNode = state.activeBattleNodeId
+    ? state.nodes.find((n) => n.id === state.activeBattleNodeId) || null
+    : null;
+
+  const handleSelectRegion = (regionId: RegionId) => {
+    if (activeMarch) return;
+    if (regionId === state.activeRegionId) {
+      sound.playClick();
+      setSelectedNodeId(null);
+      setMapView('region');
+      return;
+    }
+    const fromReg = REGIONS.find((r) => r.id === state.activeRegionId) || REGIONS[0];
+    const toReg = REGIONS.find((r) => r.id === regionId);
+    if (!toReg) return;
+
+    sound.playMarch();
+    setSelectedNodeId(null);
+    const durationMs = travelMeta.durationMs;
+    setActiveMarch({
+      fromX: fromReg.x,
+      fromY: fromReg.y,
+      toX: toReg.x,
+      toY: toReg.y,
+      targetName: toReg.name,
+      startTime: performance.now(),
+      durationMs,
+    });
+
+    setTimeout(() => {
+      setActiveMarch(null);
+      setState((s) => travelToRegion(s, regionId));
+      setMapView('region');
+    }, durationMs);
+  };
+
+  const handleSelectNode = (node: MapNode) => {
+    if (activeMarch) return;
+    sound.playClick();
+    setSelectedNodeId(node.id);
+  };
+
+  const handleTravel = (targetId: string) => {
+    if (activeMarch) return;
+    const target = state.nodes.find((n) => n.id === targetId);
+    if (!target) return;
+
+    sound.playMarch();
+    setSelectedNodeId(null);
+    const durationMs = travelMeta.durationMs;
+    setActiveMarch({
+      fromX: currentNode.x,
+      fromY: currentNode.y,
+      toX: target.x,
+      toY: target.y,
+      targetName: target.name,
+      startTime: performance.now(),
+      durationMs,
+    });
+
+    setTimeout(() => {
+      setActiveMarch(null);
+      setState((s) => travelToNode(s, targetId));
+    }, durationMs);
+  };
+
+  const handleEnterNode = (nodeId: string) => {
+    sound.playClick();
+    setSelectedNodeId(null);
+    setState((s) => enterSettlement(s, nodeId));
+  };
+
+  const handleInteriorAction = (action: InteriorAction) => {
+    if (!insideNode) return;
+    if (action === 'open_oba') setSheet('oba');
+    else if (action === 'open_market') setSheet('market');
+    else if (action === 'open_camp') setSheet('camp');
+    else if (action === 'open_diplomacy') setSheet('diplomacy');
+    else if (action === 'open_squad') setSheet('squad');
+    else if (action === 'talk_lord') {
+      setState((s) => ({ ...s, activeDialogue: buildSettlementNpcDialogue(s, insideNode, 'lord') }));
+    } else if (action === 'talk_bilge') {
+      setState((s) => ({ ...s, activeDialogue: buildSettlementNpcDialogue(s, insideNode, 'bilge') }));
+    } else if (action === 'talk_turgut') {
+      setState((s) => ({ ...s, activeDialogue: buildSettlementNpcDialogue(s, insideNode, 'turgut') }));
+    } else if (action === 'talk_crier') {
+      setState((s) => ({ ...s, activeDialogue: buildSettlementNpcDialogue(s, insideNode, 'crier') }));
+    }
+  };
+
+  const handleCampAction = (action: 'rest' | 'hunt' | 'train') => {
+    sound.playCamp();
+    setState((s) => performCampAction(s, action));
+    setSheet(null);
+  };
+
+  const handleDialogueChoice = (choice: DialogueChoice) => {
+    sound.playClick();
+    setState((s) => resolveDialogueChoice(s, choice));
+  };
+
+  const handleBattleFinish = (
+    outcome: 'victory' | 'defeat' | 'retreat',
+    allyTribeId: TribeId | null,
+    playerHpRemainingRatio: number
+  ) => {
+    setState((s) => resolveBattleOutcome(s, outcome, allyTribeId, playerHpRemainingRatio));
+  };
+
+  const handleContinueSlot = (slotId: SaveSlotId) => {
+    const loaded = loadFromSlot(slotId);
+    if (!loaded) return;
+    setActiveSlot(slotId);
+    setState(loaded);
+    sound.muted = loaded.muted;
+    setSheet(null);
+    setSelectedNodeId(null);
+    setMapView('region');
+    setInMenu(false);
+  };
+
+  const handleStartNewInSlot = (slotId: SaveSlotId, playerName: string) => {
+    const fresh: GameState = {
+      ...createInitialState(),
+      started: true,
+      playerName,
+      soldiers: createInitialState().soldiers.map((s) =>
+        s.isHero ? { ...s, name: `${playerName} (Sen)` } : s
+      ),
+    };
+    setActiveSlot(slotId);
+    setState(fresh);
+    persistSlot(slotId, fresh, false, false);
+    setSheet(null);
+    setSelectedNodeId(null);
+    setMapView('region');
+    setInMenu(false);
+  };
+
+  const handleDeleteSlot = (slotId: SaveSlotId) => {
+    deleteSlot(slotId);
+    setSlots(listSaveSlots());
+  };
+
+  const handleSaveAndExit = () => {
+    persistSlot(activeSlot, state, true, false);
+    setSheet(null);
+    setSelectedNodeId(null);
+    setInMenu(true);
+  };
+
+  const handleResetGame = () => {
+    handleStartNewInSlot(activeSlot, state.playerName);
+  };
+
+  /* ================= MAIN MENU WITH 3 SAVE SLOTS ================= */
+  if (inMenu) {
+    return (
+      <MainMenuScreen
+        slots={slots}
+        lastSlotId={getLastUsedSlotId()}
+        onContinue={handleContinueSlot}
+        onStartNew={handleStartNewInSlot}
+        onDeleteSlot={handleDeleteSlot}
+      />
+    );
+  }
+
+  return (
+    <div className="app-viewport">
+      <div className={`phone-shell ${state.pipMode ? 'pip-on' : ''}`}>
+        {/* MAIN VISUAL STAGE: WALKABLE INTERIOR OR LIVE 2-TIER MAP */}
+        <div className="world-stage">
+          {insideNode ? (
+            <WalkableScene
+              state={state}
+              node={insideNode}
+              onAction={handleInteriorAction}
+              onExit={() => {
+                sound.playClick();
+                setState((s) => leaveSettlement(s));
+              }}
+            />
+          ) : (
+            <>
+              <WorldCanvas
+                state={state}
+                mapView={mapView}
+                selectedNodeId={selectedNodeId}
+                activeMarch={activeMarch}
+                onSelectNode={handleSelectNode}
+                onSelectRegion={handleSelectRegion}
+              />
+
+              {activeMarch && (
+                <div className="march-banner">
+                  🐎 <strong>{activeMarch.targetName}</strong> yönüne sefer ediliyor...
+                </div>
+              )}
+
+              {/* CLEAN TOP BAR (Tap pill to inspect Climate & Time cycle!) */}
+              <div className={`top-overlay ${state.pipMode ? 'shifted-for-pip' : ''}`}>
+                <button
+                  className="top-pill"
+                  onClick={() => {
+                    sound.playClick();
+                    setSheet('climate');
+                  }}
+                >
+                  <span className="rank-dot" style={{ background: rankDef.badgeColor }} />
+                  <div className="top-title-stack">
+                    <strong>{mapView === 'anatolia' ? 'Anadolu Haritası' : activeRegion.name}</strong>
+                    <small>
+                      Gün {state.day} • {seasonDef.icon} {seasonDef.name} • {weatherDef.icon} {weatherDef.name} • {TIME_LABELS[state.timeOfDay]}
+                    </small>
+                  </div>
+                </button>
+
+                <div className="top-actions">
+                  <button
+                    className={`icon-pill ${state.pipMode ? 'active' : ''}`}
+                    title="PiP Video Alanı"
+                    onClick={() => {
+                      sound.playClick();
+                      setState((s) => ({ ...s, pipMode: !s.pipMode }));
+                    }}
+                  >
+                    <PictureInPicture2 size={15} />
+                  </button>
+                  <button
+                    className={`icon-pill ${state.muted ? 'muted' : ''}`}
+                    title={state.muted ? 'Sesi Aç' : 'Sessiz Mod'}
+                    onClick={() => setState((s) => ({ ...s, muted: !s.muted }))}
+                  >
+                    {state.muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                  </button>
+                  <button
+                    className="icon-pill"
+                    title="Menü & Kayıt"
+                    onClick={() => {
+                      sound.playClick();
+                      setSlots(listSaveSlots());
+                      setSheet('menu');
+                    }}
+                  >
+                    <Menu size={15} />
+                  </button>
+                </div>
+              </div>
+
+              {saveToast && <div className="save-toast">{saveToast}</div>}
+
+              {/* CRYSTAL-CLEAR SINGLE ACTIVE OBJECTIVE BAR */}
+              {activeMainQuest && !selectedNode && (
+                <button
+                  className={`objective-banner ${state.pipMode ? 'shifted-for-pip' : ''}`}
+                  onClick={() => {
+                    sound.playClick();
+                    setSheet('quests');
+                  }}
+                >
+                  <Target size={14} className="obj-icon" />
+                  <span className="obj-text">
+                    {activeMainQuest.completed
+                      ? `✅ Ödül Hazır: ${activeMainQuest.title} (Dokun)`
+                      : `Hedef: ${activeMainQuest.shortObjective}`}
+                  </span>
+                </button>
+              )}
+
+              {/* CONTEXTUAL NODE POPOVER WHEN USER TAPS A SETTLEMENT */}
+              {selectedNode && mapView === 'region' && (
+                <div className="node-popover">
+                  <div className="pop-head">
+                    <div>
+                      <div className="eyebrow">
+                        {selectedNode.subtitle}
+                        {selectedNode.controlledBy === 'player' && selectedNode.type !== 'oba'
+                          ? ' • SENİN SANCAĞIN'
+                          : ''}
+                      </div>
+                      <h3>{selectedNode.name}</h3>
+                    </div>
+                    <button className="icon-btn-xs" onClick={() => setSelectedNodeId(null)}>✕</button>
+                  </div>
+                  <p className="pop-desc">{selectedNode.description}</p>
+
+                  {selectedNode.controlledBy === 'enemy' && (
+                    <div className="pop-threat">
+                      ⚔ Düşman Gücü: <strong>{selectedNode.enemyPower}</strong> • Senin Gücün: <strong>{squadPower}</strong>
+                    </div>
+                  )}
+
+                  <div className="pop-actions">
+                    {selectedNode.id === currentNode.id ? (
+                      <>
+                        {selectedNode.walkable && (
+                          <button
+                            className="btn-primary full"
+                            onClick={() => handleEnterNode(selectedNode.id)}
+                          >
+                            <DoorOpen size={15} /> {selectedNode.name} İçine Gir & Gez
+                          </button>
+                        )}
+                        {!selectedNode.walkable && (
+                          <button
+                            className="btn-primary full"
+                            onClick={() => {
+                              sound.playClick();
+                              setSelectedNodeId(null);
+                              setSheet(selectedNode.type === 'caravanserai' ? 'market' : 'camp');
+                            }}
+                          >
+                            <Flame size={15} />{' '}
+                            {selectedNode.type === 'caravanserai' ? 'Kervansaray Pazarı' : 'Kamp Kur / Avlan'}
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button
+                        className={`btn-primary full ${selectedNode.controlledBy === 'enemy' ? 'danger-btn' : ''}`}
+                        onClick={() => handleTravel(selectedNode.id)}
+                      >
+                        <Compass size={15} />{' '}
+                        {selectedNode.controlledBy === 'enemy'
+                          ? `Sefere Çık (${travelMeta.label} • Savaş!)`
+                          : `Buraya Git (${travelMeta.label})`}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* CLEAN, UNCLUTTERED BOTTOM THUMB HUD */}
+        <div className="bottom-hud">
+          {/* 4 Clear Labeled Resources */}
+          <div className="res-bar-4">
+            <div className="res-tile">
+              <small>AKÇE</small>
+              <strong>🪙 {state.akce}</strong>
+            </div>
+            <div className={`res-tile ${state.azik <= upkeep.azik * 2 ? 'low' : ''}`}>
+              <small>AZIK</small>
+              <strong>🍞 {state.azik}</strong>
+            </div>
+            <div className="res-tile">
+              <small>GÜÇ</small>
+              <strong>⚔️ {squadPower}</strong>
+            </div>
+            <div className={`res-tile ${state.moral < 40 ? 'low' : ''}`}>
+              <small>DİRLİK</small>
+              <strong>🔥 {state.moral}</strong>
+            </div>
+          </div>
+
+          {/* Primary Location Action Button (only on map) */}
+          {!insideNode && mapView === 'region' && (
+            <div className="primary-loc-bar">
+              {currentNode.walkable ? (
+                <button
+                  className="btn-enter-place"
+                  onClick={() => handleEnterNode(currentNode.id)}
+                >
+                  <DoorOpen size={16} />
+                  <span>{currentNode.name} İçine Gir & Gez</span>
+                </button>
+              ) : (
+                <button
+                  className="btn-enter-place"
+                  onClick={() => {
+                    sound.playClick();
+                    setSheet(currentNode.type === 'caravanserai' ? 'market' : 'camp');
+                  }}
+                >
+                  <Flame size={16} />
+                  <span>
+                    {currentNode.name} — {currentNode.type === 'caravanserai' ? 'Pazar & Asker Al' : 'Kamp Kur & Avlan'}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Simple 3-Button Navigation Dock */}
+          <div className="nav-dock-3">
+            <button
+              className={`dock-btn ${mapView === 'anatolia' && !insideNode ? 'active' : ''}`}
+              onClick={() => {
+                sound.playClick();
+                if (insideNode) {
+                  setState((s) => leaveSettlement(s));
+                  setMapView('anatolia');
+                } else {
+                  setSelectedNodeId(null);
+                  setMapView((v) => (v === 'region' ? 'anatolia' : 'region'));
+                }
+              }}
+            >
+              {mapView === 'region' ? <Globe2 size={18} /> : <MapIcon size={18} />}
+              <span>{mapView === 'region' ? 'Anadolu' : 'Bölgeye Dön'}</span>
+            </button>
+
+            <button
+              className={`dock-btn ${sheet === 'squad' ? 'active' : ''}`}
+              onClick={() => {
+                sound.playClick();
+                setSheet('squad');
+              }}
+            >
+              <Shield size={18} />
+              <span>Bölük ({state.soldiers.length}/{getSquadCap(state)})</span>
+            </button>
+
+            <button
+              className={`dock-btn ${sheet === 'quests' ? 'active' : ''}`}
+              onClick={() => {
+                sound.playClick();
+                setSheet('quests');
+              }}
+            >
+              <div className="badge-wrap">
+                <ScrollText size={18} />
+                {readyQuestsCount > 0 && <span className="red-dot">{readyQuestsCount}</span>}
+              </div>
+              <span>Görevler</span>
+            </button>
+          </div>
+        </div>
+
+        {/* CAMP ACTION SHEET */}
+        {sheet === 'camp' && (
+          <div className="modal-backdrop" onClick={() => setSheet(null)}>
+            <div className="sheet-card" onClick={(e) => e.stopPropagation()}>
+              <div className="sheet-header">
+                <div>
+                  <div className="eyebrow">HAYATTA KALMA & DİNLENME</div>
+                  <h2>Kamp — {currentNode.name}</h2>
+                </div>
+                <button className="icon-btn-sm" onClick={() => setSheet(null)}>✕</button>
+              </div>
+              <p className="item-desc">
+                1 gün ilerler • Gider: -{upkeep.akce}🪙 -{upkeep.azik}🍞{upkeep.kereste > 0 ? ` -${upkeep.kereste}🪵` : ''} • Gelir: +{income.akce}🪙 +{income.azik}🍞
+              </p>
+              <div className="camp-grid">
+                <button className="camp-card" onClick={() => handleCampAction('rest')}>
+                  <Tent size={20} />
+                  <strong>Dinlen & Yaraları Sar</strong>
+                  <small>Asker canı yenilenir, yaralılar iyileşir, +10 Dirlik</small>
+                </button>
+                <button className="camp-card" onClick={() => handleCampAction('hunt')}>
+                  <Trees size={20} />
+                  <strong>Avlan & Odun Topla</strong>
+                  <small>{currentNode.terrain === 'orman' ? 'Ormanda çok bereketli!' : 'Azık ve kereste topla'}</small>
+                </button>
+                <button className="camp-card" onClick={() => handleCampAction('train')}>
+                  <Swords size={20} />
+                  <strong>Kılıç & Yay Talimi</strong>
+                  <small>Tüm askerlere +24 Tecrübe (Terfi için)</small>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* IN-GAME SAVE & MENU MODAL */}
+        {sheet === 'menu' && (
+          <InGameMenuModal
+            activeSlot={activeSlot}
+            slots={slots}
+            muted={state.muted}
+            pipMode={state.pipMode}
+            onManualSave={(sid) => {
+              setActiveSlot(sid);
+              persistSlot(sid, state, false, true);
+            }}
+            onLoadSlot={(sid) => handleContinueSlot(sid)}
+            onDeleteSlot={handleDeleteSlot}
+            onToggleMute={() => setState((s) => ({ ...s, muted: !s.muted }))}
+            onTogglePip={() => setState((s) => ({ ...s, pipMode: !s.pipMode }))}
+            onSaveAndExit={handleSaveAndExit}
+            onClose={() => setSheet(null)}
+          />
+        )}
+
+        {/* CLIMATE & TIME CYCLE MODAL */}
+        {sheet === 'climate' && (
+          <div className="modal-backdrop" onClick={() => setSheet(null)}>
+            <div className="sheet-card" onClick={(e) => e.stopPropagation()}>
+              <div className="sheet-header">
+                <div>
+                  <div className="eyebrow">ZAMAN DÖNGÜSÜ & İKLİM ŞARTLARI</div>
+                  <h2>
+                    {seasonDef.icon} {seasonDef.name} — {dayInSeason}/{DAYS_PER_SEASON}. Gün
+                  </h2>
+                </div>
+                <button className="icon-btn-sm" onClick={() => setSheet(null)}>✕</button>
+              </div>
+
+              <div className="rank-bar-box">
+                <div className="rank-row">
+                  <span>Mevsim İlerlemesi</span>
+                  <span>
+                    {state.season === 'kis'
+                      ? `Bahara ${DAYS_PER_SEASON - dayInSeason + 1} gün`
+                      : `Sonraki mevsime ${DAYS_PER_SEASON - dayInSeason + 1} gün`}
+                  </span>
+                </div>
+                <div className="xp-track">
+                  <div className="xp-fill" style={{ width: `${(dayInSeason / DAYS_PER_SEASON) * 100}%` }} />
+                </div>
+              </div>
+
+              <div className="climate-grid">
+                <div className="climate-box">
+                  <small>ANLIK HAVA DURUMU</small>
+                  <strong>{weatherDef.icon} {weatherDef.name}</strong>
+                  <p>{weatherDef.travelTip}</p>
+                </div>
+                <div className="climate-box">
+                  <small>GÜNÜN VAKTİ</small>
+                  <strong>{timeDef.icon} {timeDef.name}</strong>
+                  <p>{timeDef.effect}</p>
+                </div>
+              </div>
+
+              <div className="climate-battle-note">
+                <strong>⚔️ Savaş Etkisi:</strong> {weatherDef.battleTip}
+              </div>
+
+              <div className="economy-strip">
+                <div>
+                  <span>Günlük Erzak & Isınma</span>
+                  <strong className="neg">
+                    -{upkeep.azik} Azık{upkeep.kereste > 0 ? ` • -${upkeep.kereste} Kereste (Isınma)` : ''}
+                  </strong>
+                </div>
+                <div>
+                  <span>Sefer Süresi</span>
+                  <strong>{travelMeta.label}</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SHEETS */}
+        {sheet === 'oba' && (
+          <ObaSheet
+            state={state}
+            onUpgrade={(bid: BuildingId) => {
+              sound.playBuild();
+              setState((s) => upgradeBuilding(s, bid));
+            }}
+            onClose={() => setSheet(null)}
+          />
+        )}
+
+        {sheet === 'squad' && (
+          <SquadSheet
+            state={state}
+            onPromote={(sid, role) => {
+              sound.playVictory();
+              setState((s) => promoteSoldier(s, sid, role));
+            }}
+            onEquip={(itemId) => {
+              sound.playClick();
+              setState((s) => equipItem(s, itemId));
+            }}
+            onClose={() => setSheet(null)}
+          />
+        )}
+
+        {sheet === 'market' && (
+          <MarketSheet
+            state={state}
+            node={insideNode || currentNode}
+            onBuySupply={(k, amt, cost) => {
+              sound.playCoin();
+              setState((s) => buySupply(s, k, amt, cost));
+            }}
+            onBuyGood={(id: TradeGoodId, price: number) => {
+              sound.playCoin();
+              setState((s) => buyTradeGood(s, id, price));
+            }}
+            onSellGood={(id: TradeGoodId, price: number) => {
+              sound.playCoin();
+              setState((s) => sellTradeGood(s, id, price));
+            }}
+            onRecruit={(role: SoldierRole) => {
+              sound.playBuild();
+              setState((s) => recruitSoldier(s, role));
+            }}
+            onBuyEquip={(item: EquipmentItem, discount: number) => {
+              sound.playCoin();
+              setState((s) => buyEquipment(s, item, discount));
+            }}
+            onClose={() => setSheet(null)}
+          />
+        )}
+
+        {sheet === 'diplomacy' && (
+          <DiplomacySheet
+            state={state}
+            onAction={(tid, act) => {
+              sound.playCoin();
+              setState((s) => tribeDiplomacyAction(s, tid, act));
+            }}
+            onClose={() => setSheet(null)}
+          />
+        )}
+
+        {sheet === 'quests' && (
+          <QuestSheet
+            state={state}
+            onClaim={(qid) => {
+              sound.playVictory();
+              setState((s) => claimQuestReward(s, qid));
+            }}
+            onResetGame={handleResetGame}
+            onClose={() => setSheet(null)}
+          />
+        )}
+
+        {/* LIVE CINEMATIC BATTLE */}
+        {activeBattleNode && (
+          <BattleArena
+            state={state}
+            node={activeBattleNode}
+            onFinish={handleBattleFinish}
+          />
+        )}
+
+        {/* DIALOGUES (NPC Quest Givers, Bilge, Enemy Parley, Road Events) */}
+        {state.activeDialogue && !activeBattleNode && (
+          <DialogueModal state={state} onChoice={handleDialogueChoice} />
+        )}
+
+        {/* BATTLE REPORT */}
+        {state.lastBattleResult && !activeBattleNode && !state.activeDialogue && (
+          <BattleResultModal
+            state={state}
+            onClose={() => setState((s) => ({ ...s, lastBattleResult: null }))}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default App;
