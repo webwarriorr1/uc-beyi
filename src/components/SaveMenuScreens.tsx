@@ -44,7 +44,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
     e.preventDefault();
     if (!creatingSlot) return;
     const cleanName = nameInput.trim() || 'Alptekin';
-    sound.playHorn();
+    sound.playSave();
     onStartNew(creatingSlot, cleanName);
     setCreatingSlot(null);
   };
@@ -69,7 +69,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
             <button
               className="btn-primary continue-btn"
               onClick={() => {
-                sound.playHorn();
+                sound.playSave();
                 onContinue(lastSlot.slotId);
               }}
             >
@@ -252,7 +252,7 @@ export const InGameMenuModal: React.FC<InGameMenuModalProps> = ({
   const [confirmDel, setConfirmDel] = useState<SaveSlotId | null>(null);
 
   const triggerSave = (slotId: SaveSlotId) => {
-    sound.playBuild();
+    sound.playSave();
     onManualSave(slotId);
     setJustSavedSlot(slotId);
     setTimeout(() => setJustSavedSlot(null), 1600);

@@ -148,11 +148,21 @@ export function App() {
     }
   };
 
-  // Keep sound muted & live weather/steppe ambience synced
+  // Keep sound muted & live scene/weather ambience synced
   useEffect(() => {
     sound.muted = state.muted;
-    sound.syncAmbience(state.weather || 'acik', !inMenu && state.started);
-  }, [state.muted, state.weather, inMenu, state.started]);
+    const activeInside = state.insideNodeId
+      ? state.nodes.find((n) => n.id === state.insideNodeId) || null
+      : null;
+    const currentScene = state.activeBattleNodeId
+      ? 'battle'
+      : activeInside
+        ? activeInside.type === 'city'
+          ? 'city'
+          : 'oba'
+        : 'map';
+    sound.syncAmbience(state.weather || 'acik', !inMenu && state.started, currentScene);
+  }, [state.muted, state.weather, state.activeBattleNodeId, state.insideNodeId, state.nodes, inMenu, state.started]);
 
   // Auto-save whenever day, battles, quests, buildings, or location meaningfully changes!
   useEffect(() => {
@@ -585,7 +595,6 @@ export function App() {
                     <button
                       className="btn-sm primary"
                       onClick={() => {
-                        sound.playHorn();
                         if (squadPower >= (state.activeRaid?.enemyPower || 50) * 0.85) {
                           sound.playVictory();
                           setState((s) => resolveRaidDefenseVictory(s));
@@ -1033,7 +1042,7 @@ export function App() {
               setState((s) => promoteSoldier(s, sid, role));
             }}
             onEquip={(itemId) => {
-              sound.playClick();
+              sound.playEquip();
               setState((s) => equipItem(s, itemId));
             }}
             onRecruitCompanion={(cid) => {
@@ -1054,7 +1063,7 @@ export function App() {
               currentNode.type === 'oba'
             }
             onEquip={(itemId) => {
-              sound.playClick();
+              sound.playEquip();
               setState((s) => equipItem(s, itemId));
             }}
             onUnequip={(slot) => {
@@ -1098,7 +1107,7 @@ export function App() {
               setState((s) => sellTradeGood(s, id, price));
             }}
             onRecruit={(role: SoldierRole) => {
-              sound.playBuild();
+              sound.playEquip();
               setState((s) => recruitSoldier(s, role));
             }}
             onBuyEquip={(item: EquipmentItem, discount: number) => {
@@ -1113,7 +1122,8 @@ export function App() {
           <DiplomacySheet
             state={state}
             onAction={(tid, act) => {
-              sound.playCoin();
+              if (act === 'gift') sound.playCoin();
+              else sound.playSave();
               setState((s) => tribeDiplomacyAction(s, tid, act));
             }}
             onClose={() => setSheet(null)}

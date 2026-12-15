@@ -367,7 +367,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, onFinish 
         floatsRef.current.push({ x: e.x, y: e.y - 0.06, text: `-${dmg}`, color: '#fde047', life: 0.9 });
       });
     } else if (order === 'shield') {
-      sound.playBuild();
+      sound.playShieldBlock();
       shieldRef.current = 5.0;
       setShieldActive(5.0);
       setBannerMsg('KALKAN KALDIR! Birliğin 5 sn yüksek koruma altında.');

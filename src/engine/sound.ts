@@ -1,17 +1,30 @@
-// Rich Offline Web Audio API Engine — procedural SFX + gentle weather/campfire/steppe ambience
-// Respects muted (PiP Quiet Mode) immediately and starts cleanly on first user interaction.
+// Refined Offline Web Audio API Engine — warm, musical, context-aware ambience & crisp SFX
+// ZERO constant white-noise hiss! Adapts gently to Map, Oba, City, Battle, Rain, and Winter.
 
 import { WeatherType } from '../types/game';
 
+export type AmbienceScene = 'menu' | 'map' | 'oba' | 'city' | 'battle';
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
-  private noiseBuf: AudioBuffer | null = null;
-  private ambientGain: GainNode | null = null;
-  private ambientSrc: AudioBufferSourceNode | null = null;
-  private ambientFilter: BiquadFilterNode | null = null;
-  private drumTimer: number | null = null;
-  private currentWeather: WeatherType = 'acik';
+  private loopTimer: number | null = null;
+  private scene: AmbienceScene = 'menu';
+  private weather: WeatherType = 'acik';
   private _muted = false;
+  private unlockBound = false;
+
+  constructor() {
+    if (typeof window !== 'undefined' && !this.unlockBound) {
+      this.unlockBound = true;
+      const unlock = () => {
+        if (!this._muted && this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      };
+      window.addEventListener('pointerdown', unlock, { passive: true });
+      window.addEventListener('touchstart', unlock, { passive: true });
+    }
+  }
 
   public get muted() {
     return this._muted;
@@ -19,17 +32,15 @@ class SoundEngine {
 
   public set muted(val: boolean) {
     this._muted = val;
-    if (this.ambientGain && this.ctx) {
-      this.ambientGain.gain.setTargetAtTime(val ? 0 : 0.035, this.ctx.currentTime, 0.15);
-    }
     if (val) {
-      this.stopDrumPulse();
+      this.stopAmbienceLoop();
+    } else if (this.scene !== 'menu') {
+      this.startAmbienceLoop();
     }
   }
 
   private ensureContext(): AudioContext | null {
-    if (this._muted) return null;
-    if (typeof window === 'undefined') return null;
+    if (this._muted || typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -40,220 +51,224 @@ class SoundEngine {
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
-    if (!this.noiseBuf && this.ctx) {
-      const len = this.ctx.sampleRate * 2;
-      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) {
-        data[i] = Math.random() * 2 - 1;
-      }
-      this.noiseBuf = buf;
-    }
     return this.ctx;
   }
 
-  public syncAmbience(weather: WeatherType, inGame: boolean) {
-    this.currentWeather = weather;
-    if (!inGame || this._muted) {
-      if (this.ambientGain && this.ctx) {
-        this.ambientGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2);
-      }
-      this.stopDrumPulse();
-      return;
-    }
-
-    const ctx = this.ensureContext();
-    if (!ctx || !this.noiseBuf) return;
-
-    if (!this.ambientSrc) {
-      const src = ctx.createBufferSource();
-      src.buffer = this.noiseBuf;
-      src.loop = true;
-
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = 340;
-      filter.Q.value = 0.8;
-
-      const gain = ctx.createGain();
-      gain.gain.value = 0.0;
-
-      src.connect(filter);
-      filter.connect(gain);
-      gain.connect(ctx.destination);
-      src.start();
-
-      this.ambientSrc = src;
-      this.ambientFilter = filter;
-      this.ambientGain = gain;
-    }
-
-    if (this.ambientFilter && this.ambientGain) {
-      const freq =
-        weather === 'tipi'
-          ? 520
-          : weather === 'yagmur'
-            ? 1100
-            : weather === 'kar'
-              ? 380
-              : 240;
-      const vol =
-        weather === 'tipi'
-          ? 0.055
-          : weather === 'yagmur'
-            ? 0.045
-            : weather === 'kar'
-              ? 0.032
-              : 0.016;
-      this.ambientFilter.frequency.setTargetAtTime(freq, ctx.currentTime, 0.4);
-      this.ambientGain.gain.setTargetAtTime(vol, ctx.currentTime, 0.4);
-    }
-
-    this.startGentleSteppePulse();
-  }
-
-  private startGentleSteppePulse() {
-    if (this.drumTimer !== null || this._muted) return;
-    // Soft meditative steppe frame-drum pulse every ~3.4s
-    this.drumTimer = window.setInterval(() => {
-      if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
-      this.tone(82, 0.24, 'sine', 0.028, 48);
-      if (this.currentWeather === 'acik' && Math.random() < 0.35) {
-        // Distant soft pentatonic kopuz pluck
-        const notes = [220, 247, 293.6, 329.6, 392];
-        const n = notes[Math.floor(Math.random() * notes.length)];
-        setTimeout(() => this.tone(n, 0.45, 'triangle', 0.018, n * 0.995), 280);
-      }
-    }, 3400);
-  }
-
-  private stopDrumPulse() {
-    if (this.drumTimer !== null) {
-      clearInterval(this.drumTimer);
-      this.drumTimer = null;
-    }
-  }
-
-  private tone(
+  /** Soft low-pass filtered musical tone — never harsh or buzzy on phone speakers */
+  private softTone(
     freq: number,
     duration: number,
-    type: OscillatorType = 'triangle',
-    volume = 0.08,
-    endFreq?: number
+    type: OscillatorType = 'sine',
+    volume = 0.06,
+    endFreq?: number,
+    cutoff = 1800
   ) {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+
     const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
+
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
     if (endFreq) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(24, endFreq), now + duration);
     }
-    gain.gain.setValueAtTime(volume, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + duration);
-  }
 
-  private noiseBurst(duration: number, freq: number, q: number, volume: number) {
-    const ctx = this.ensureContext();
-    if (!ctx || !this.noiseBuf) return;
-    const now = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuf;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(freq, now);
-    filter.Q.value = q;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(volume, now);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(cutoff, now);
+
+    // Gentle attack (8ms) prevents digital clicks/pops
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    src.connect(filter);
+
+    osc.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
-    src.start(now);
-    src.stop(now + duration);
+
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
   }
 
+  /** Short crisp acoustic tick (e.g. campfire wood crackle or raindrop) */
+  private microClick(freq: number, volume = 0.025, duration = 0.028) {
+    this.softTone(freq, duration, 'triangle', volume, freq * 0.5, 1400);
+  }
+
+  public syncAmbience(weather: WeatherType, inGame: boolean, scene: AmbienceScene = 'map') {
+    this.weather = weather;
+    this.scene = inGame ? scene : 'menu';
+
+    if (!inGame || this._muted) {
+      this.stopAmbienceLoop();
+      return;
+    }
+    this.startAmbienceLoop();
+  }
+
+  private startAmbienceLoop() {
+    if (this.loopTimer !== null || this._muted) return;
+
+    // Gentle, sparse, environment-specific ambient events every ~1.4s — NO continuous water hiss!
+    this.loopTimer = window.setInterval(() => {
+      if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
+      const r = Math.random();
+
+      // 1. Weather-specific subtle touches (discrete & natural, zero static!)
+      if (this.weather === 'yagmur' && r < 0.55) {
+        // Gentle individual raindrop plinks
+        const dropFreq = 580 + Math.random() * 520;
+        this.softTone(dropFreq, 0.045, 'sine', 0.014, dropFreq * 0.65, 1200);
+      } else if ((this.weather === 'tipi' || this.weather === 'kar') && r < 0.28) {
+        // Soft hollow winter wind sigh (pure low sine swell)
+        this.softTone(165 + Math.random() * 35, 1.1, 'sine', 0.016, 130, 420);
+      }
+
+      // 2. Scene-specific living ambience
+      if (this.scene === 'oba') {
+        // Warm crackling campfire wood pops & occasional quiet kopuz note
+        if (r < 0.48) {
+          this.microClick(480 + Math.random() * 340, 0.018, 0.022);
+          if (Math.random() < 0.4) {
+            setTimeout(() => this.microClick(620 + Math.random() * 280, 0.014, 0.018), 90);
+          }
+        } else if (r > 0.84) {
+          const kopuz = [220, 247, 293.6, 329.6];
+          const note = kopuz[Math.floor(Math.random() * kopuz.length)];
+          this.softTone(note, 0.75, 'triangle', 0.02, note * 0.996, 900);
+        }
+      } else if (this.scene === 'city') {
+        // Lively distant city details: occasional soft blacksmith ring or bazaar ud pluck
+        if (r < 0.16) {
+          // Distant soft anvil chime
+          this.softTone(1180, 0.22, 'sine', 0.014, 1140, 1600);
+        } else if (r > 0.8) {
+          const ud = [261.6, 293.6, 329.6, 392, 440];
+          const note = ud[Math.floor(Math.random() * ud.length)];
+          this.softTone(note, 0.6, 'triangle', 0.018, note * 0.995, 1050);
+        }
+      } else if (this.scene === 'battle') {
+        // Distant deep rhythmic war drum pulse during battle
+        if (r < 0.42) {
+          this.softTone(86, 0.24, 'sine', 0.04, 48, 220);
+        }
+      } else if (this.scene === 'map') {
+        // Peaceful Anatolian steppe: occasional warm pentatonic melody note + soft frame drum
+        if (r < 0.18) {
+          this.softTone(82, 0.26, 'sine', 0.024, 50, 200);
+        } else if (r > 0.82) {
+          const steppe = [196, 220, 261.6, 293.6, 329.6];
+          const note = steppe[Math.floor(Math.random() * steppe.length)];
+          this.softTone(note, 0.85, 'triangle', 0.017, note * 0.996, 850);
+        }
+      }
+    }, 1450);
+  }
+
+  private stopAmbienceLoop() {
+    if (this.loopTimer !== null) {
+      clearInterval(this.loopTimer);
+      this.loopTimer = null;
+    }
+  }
+
+  /* ================= CLEAN, WARM, REALISTIC SFX ================= */
+
   playClick() {
-    this.tone(440, 0.055, 'triangle', 0.055, 310);
+    // Crisp soft wooden tap
+    this.softTone(310, 0.042, 'sine', 0.04, 190, 900);
+  }
+
+  playSave() {
+    // Soft warm parchment/confirmation chime
+    this.softTone(523.2, 0.09, 'sine', 0.035, 523.2, 1600);
+    setTimeout(() => this.softTone(659.2, 0.14, 'sine', 0.032, 659.2, 1800), 65);
+  }
+
+  playEquip() {
+    // Tactile leather-and-steel buckle clink
+    this.softTone(240, 0.06, 'triangle', 0.045, 140, 620);
+    setTimeout(() => this.softTone(980, 0.075, 'sine', 0.028, 760, 1800), 35);
   }
 
   playCoin() {
-    this.tone(1046, 0.08, 'sine', 0.065, 1396);
-    setTimeout(() => this.tone(1396, 0.14, 'sine', 0.055, 1864), 60);
+    // Clean silvery-gold coin clink
+    this.softTone(1568, 0.09, 'sine', 0.045, 1620, 2600);
+    setTimeout(() => this.softTone(2093, 0.14, 'sine', 0.038, 2060, 2800), 55);
   }
 
   playMarch() {
-    // Rhythmic Anatolian horse gallop
-    [0, 120, 260, 380].forEach((delay, idx) => {
+    // Warm earthy double-beat horse hooves (no harsh static)
+    [0, 130, 270, 400].forEach((delay, idx) => {
       setTimeout(() => {
-        this.tone(idx % 2 === 0 ? 115 : 95, 0.075, 'triangle', 0.085, 55);
-        this.noiseBurst(0.05, 420, 1.5, 0.04);
+        this.softTone(idx % 2 === 0 ? 118 : 96, 0.085, 'triangle', 0.075, 48, 320);
       }, delay);
     });
   }
 
   playSword() {
-    // Crisp steel clash + ring
-    this.noiseBurst(0.11, 2600, 3.2, 0.08);
-    this.tone(920, 0.12, 'sawtooth', 0.045, 290);
-    setTimeout(() => this.tone(1480, 0.09, 'triangle', 0.03, 980), 25);
+    // Clean steel blade ring + dull impact (no buzzing sawtooth!)
+    this.softTone(1240, 0.14, 'triangle', 0.035, 860, 2400);
+    this.softTone(1860, 0.09, 'sine', 0.028, 1420, 2800);
+    this.softTone(190, 0.07, 'sine', 0.045, 95, 450);
   }
 
   playShieldBlock() {
-    this.tone(160, 0.14, 'square', 0.07, 75);
-    this.noiseBurst(0.09, 950, 2.0, 0.06);
+    // Solid wooden shield knock
+    this.softTone(145, 0.13, 'triangle', 0.075, 62, 360);
+    setTimeout(() => this.softTone(420, 0.06, 'sine', 0.025, 220, 800), 15);
   }
 
   playBow() {
-    this.tone(520, 0.12, 'triangle', 0.065, 175);
-    setTimeout(() => this.noiseBurst(0.16, 1800, 1.8, 0.05), 40);
+    // Authentic taut bowstring twang
+    this.softTone(340, 0.13, 'triangle', 0.055, 135, 950);
   }
 
   playHorn() {
-    this.tone(185, 0.45, 'sawtooth', 0.065, 207);
-    setTimeout(() => this.tone(246, 0.6, 'sawtooth', 0.065, 277), 190);
+    // Mellow warm low-passed Turkish war horn (boru)
+    this.softTone(146.8, 0.42, 'triangle', 0.06, 152, 520);
+    setTimeout(() => this.softTone(220, 0.55, 'triangle', 0.06, 224, 620), 160);
   }
 
   playAlert() {
-    this.tone(330, 0.22, 'sawtooth', 0.065, 310);
-    setTimeout(() => this.tone(247, 0.32, 'sawtooth', 0.07, 220), 220);
+    this.softTone(293.6, 0.22, 'triangle', 0.055, 277, 720);
+    setTimeout(() => this.softTone(220, 0.34, 'triangle', 0.06, 196, 650), 210);
   }
 
   playCrowdCheer() {
-    this.noiseBurst(0.55, 880, 1.1, 0.07);
     this.playVictory();
   }
 
   playVictory() {
-    const notes = [294, 370, 440, 587];
+    // Warm Anatolian victory chord
+    const notes = [293.6, 369.9, 440, 587.3];
     notes.forEach((n, i) => {
-      setTimeout(() => this.tone(n, 0.3, 'triangle', 0.075), i * 105);
+      setTimeout(() => this.softTone(n, 0.32, 'triangle', 0.055, n, 1400), i * 100);
     });
   }
 
   playDefeat() {
-    const notes = [260, 230, 196, 146];
+    // Somber soft descending motif
+    const notes = [293.6, 261.6, 220, 174.6];
     notes.forEach((n, i) => {
-      setTimeout(() => this.tone(n, 0.32, 'sawtooth', 0.055), i * 130);
+      setTimeout(() => this.softTone(n, 0.34, 'triangle', 0.05, n * 0.98, 700), i * 135);
     });
   }
 
   playBuild() {
-    this.tone(180, 0.11, 'square', 0.055, 110);
-    this.noiseBurst(0.08, 600, 1.4, 0.05);
-    setTimeout(() => this.tone(280, 0.14, 'triangle', 0.065, 360), 110);
+    // Crisp wooden construction hammer tap + warm confirmation chime
+    this.softTone(195, 0.09, 'triangle', 0.065, 95, 420);
+    setTimeout(() => this.softTone(220, 0.09, 'triangle', 0.055, 110, 440), 105);
+    setTimeout(() => this.softTone(440, 0.18, 'sine', 0.04, 523.2, 1200), 210);
   }
 
   playCamp() {
-    this.noiseBurst(0.35, 950, 0.9, 0.035);
-    this.tone(240, 0.28, 'sine', 0.05, 185);
-    setTimeout(() => this.tone(320, 0.32, 'sine', 0.045, 245), 140);
+    // Cozy warm campfire chord
+    this.softTone(220, 0.36, 'sine', 0.045, 220, 900);
+    setTimeout(() => this.softTone(329.6, 0.42, 'sine', 0.04, 329.6, 1000), 120);
   }
 }
 
