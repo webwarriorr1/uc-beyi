@@ -642,17 +642,19 @@ button:disabled {
   pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   text-align: left;
+  min-width: 0;
+  flex: 1;
   background: rgba(18, 14, 11, 0.9);
   border: 1px solid var(--border-subtle);
   border-radius: 13px;
-  padding: 6px 11px;
+  padding: 6px 10px;
 }
 
 .rank-dot {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   flex-shrink: 0;
 }
@@ -660,18 +662,25 @@ button:disabled {
 .top-title-stack {
   display: flex;
   flex-direction: column;
-  line-height: 1.15;
+  min-width: 0;
+  line-height: 1.18;
 }
 
 .top-title-stack strong {
   font-family: 'Cinzel', serif;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--gold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .top-title-stack small {
-  font-size: 10.5px;
+  font-size: 9.8px;
   color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .top-actions {

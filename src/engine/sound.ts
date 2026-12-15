@@ -1,10 +1,10 @@
-// Distinct Medieval Anatolian Audio Engine for UÇ BEYİ (v0.9.7)
-// 4 unmistakably different environments (NO hiss, NO electronic hum):
-//   - Map: Open Anatolian valley — melodic mountain birdsong, gentle Ney flute breaths (raindrops when raining)
-//   - Oba: Cozy Turkmen campfire — warm slow Uşşak Kopuz strums + dry crackling wood ember snaps
-//   - City: Lively Seljuk Bazaar — upbeat bright Hicaz Oud & Darbuka groove + distant anvil & Şadırvan fountain drops
-//   - Battle: Epic Mehter — heavy Köş war drums, brass war horn swells & fierce rhythm
-// Plus synced walking footsteps (stone vs dirt) and continuous galloping horse march loop!
+// Rich Multi-Track Medieval Anatolian Audio Engine for UÇ BEYİ (v0.9.9)
+// 3 unique, authentic soundscapes for EACH of the 4 environments (12 total tracks!):
+//   - Map (3):   [0] Bozkır Ney & Vadi Kuşları, [1] Kervan Yolu Çanları & Yayla Ney, [2] Çoban Kavalı & Irmak Şırıltısı
+//   - Oba (3):   [0] Ocak Başı Uşşak Kopuz & Ateş, [1] Gece Nöbeti Bozlak Bağlama, [2] Oba Sabahı Dombra & Kuşlar
+//   - City (3):  [0] Selçuklu Çarşısı Hicaz Ud & Darbuka, [1] Kervansaray Kanun & Şadırvan, [2] Demirci Çarşısı Aksak 9/8
+//   - Battle (3):[0] Mehter Köş & Savaş Borusu, [1] Akıncı Hücumu Hızlı Davul & Bağlama, [2] Kale Kuşatması Ağır Köş & Borazan
+// Tracks rotate smoothly every ~24s and vary whenever you re-enter an environment!
 
 import { WeatherType } from '../types/game';
 
@@ -14,7 +14,7 @@ const SR = 22050;
 
 /* ================= PHYSICAL MODELING DSP PRIMITIVES ================= */
 
-/** Karplus-Strong plucked wooden string (Bağlama / Kopuz / Oud) */
+/** Karplus-Strong plucked wooden string (Bağlama / Kopuz / Oud / Kanun) */
 function addPluck(
   out: Float32Array,
   startSec: number,
@@ -43,7 +43,7 @@ function addPluck(
 
   let idx = 0;
   let lp = 0;
-  const bodyAlpha = Math.min(0.68, Math.max(0.18, freq / 1050));
+  const bodyAlpha = Math.min(0.72, Math.max(0.18, freq / 1000));
   const fadeOutLen = Math.min(Math.floor(SR * 0.08), Math.floor(numSamples * 0.25));
 
   for (let n = 0; n < numSamples; n++) {
@@ -93,7 +93,6 @@ function addFrameDrum(
       f2 = 540 + 120 * Math.exp(-t * 72);
       decay = 28;
     } else {
-      // Crisp high darbuka 'ka'
       f1 = 340 + 130 * Math.exp(-t * 70);
       f2 = 760 + 150 * Math.exp(-t * 90);
       decay = 38;
@@ -107,13 +106,14 @@ function addFrameDrum(
   }
 }
 
-/** Soft breathy wooden Ney flute note (smooth slow attack + subtle vibrato, zero harshness) */
-function addNeyNote(
+/** Soft breathy wooden Ney / Kaval flute note */
+function addFluteNote(
   out: Float32Array,
   startSec: number,
   freq: number,
   durSec: number,
-  gain: number
+  gain: number,
+  warmth: 'ney' | 'kaval' = 'ney'
 ) {
   const total = out.length;
   const startIdx = Math.floor(startSec * SR);
@@ -121,20 +121,21 @@ function addNeyNote(
   let phase = 0;
   for (let n = 0; n < len; n++) {
     const t = n / SR;
-    const vib = 1 + Math.sin(2 * Math.PI * 4.8 * t) * 0.008 * Math.min(1, t / 0.35);
+    const vibHz = warmth === 'ney' ? 4.6 : 5.4;
+    const vib = 1 + Math.sin(2 * Math.PI * vibHz * t) * 0.008 * Math.min(1, t / 0.3);
     phase += (2 * Math.PI * freq * vib) / SR;
-    const atk = Math.min(1, t / 0.28);
-    const rel = Math.min(1, (durSec - t) / 0.38);
+    const atk = Math.min(1, t / (warmth === 'ney' ? 0.28 : 0.16));
+    const rel = Math.min(1, (durSec - t) / 0.34);
     const env = atk * rel;
     const tone =
-      Math.sin(phase) * 0.78 +
-      Math.sin(phase * 2) * 0.17 +
-      Math.sin(phase * 3) * 0.05;
+      warmth === 'ney'
+        ? Math.sin(phase) * 0.78 + Math.sin(phase * 2) * 0.17 + Math.sin(phase * 3) * 0.05
+        : Math.sin(phase) * 0.68 + Math.sin(phase * 2) * 0.24 + Math.sin(phase * 3) * 0.08;
     out[(startIdx + n) % total] += tone * gain * env;
   }
 }
 
-/** Delicate valley birdsong trill (clean melodic chirp, zero hiss) */
+/** Delicate valley birdsong trill */
 function addBirdChirp(
   out: Float32Array,
   startSec: number,
@@ -145,8 +146,7 @@ function addBirdChirp(
   const total = out.length;
   for (let k = 0; k < notes; k++) {
     const noteStart = Math.floor((startSec + k * 0.13) * SR);
-    const dur = 0.085;
-    const len = Math.floor(dur * SR);
+    const len = Math.floor(0.085 * SR);
     let phase = 0;
     const fStart = baseFreq * (k % 2 === 0 ? 1.0 : 1.18);
     const fEnd = fStart * (k % 2 === 0 ? 1.28 : 0.9);
@@ -154,29 +154,42 @@ function addBirdChirp(
       const u = n / len;
       const f = fStart + (fEnd - fStart) * Math.sin(u * Math.PI * 0.85);
       phase += (2 * Math.PI * f) / SR;
-      const env = Math.sin(u * Math.PI);
-      out[(noteStart + n) % total] += Math.sin(phase) * env * gain;
+      out[(noteStart + n) % total] += Math.sin(phase) * Math.sin(u * Math.PI) * gain;
     }
   }
 }
 
-/** Soft natural water droplet / raindrop plink (upward resonant bubble chirp) */
+/** Distant warm bronze caravan camel bell (Anatolian Silk Road atmosphere) */
+function addCaravanBell(out: Float32Array, startSec: number, baseFreq: number, gain: number) {
+  const total = out.length;
+  const startIdx = Math.floor(startSec * SR);
+  const len = Math.floor(0.95 * SR);
+  for (let n = 0; n < len; n++) {
+    const t = n / SR;
+    const atk = n < 24 ? n / 24 : 1;
+    const s =
+      Math.sin(2 * Math.PI * baseFreq * t) * 0.55 * Math.exp(-t * 3.8) +
+      Math.sin(2 * Math.PI * baseFreq * 2.02 * t) * 0.28 * Math.exp(-t * 6.5) +
+      Math.sin(2 * Math.PI * baseFreq * 3.11 * t) * 0.15 * Math.exp(-t * 10.5);
+    out[(startIdx + n) % total] += s * atk * gain;
+  }
+}
+
+/** Soft water droplet / brook ripple */
 function addWaterDrop(out: Float32Array, startSec: number, baseFreq: number, gain: number) {
   const total = out.length;
   const startIdx = Math.floor(startSec * SR);
-  const dur = 0.055;
-  const len = Math.floor(dur * SR);
+  const len = Math.floor(0.055 * SR);
   let phase = 0;
   for (let n = 0; n < len; n++) {
     const u = n / len;
     const f = baseFreq * (1 + u * 0.55);
     phase += (2 * Math.PI * f) / SR;
-    const env = Math.sin(u * Math.PI) * Math.exp(-u * 4.5);
-    out[(startIdx + n) % total] += Math.sin(phase) * env * gain;
+    out[(startIdx + n) % total] += Math.sin(phase) * Math.sin(u * Math.PI) * Math.exp(-u * 4.5) * gain;
   }
 }
 
-/** Dry crisp wood campfire snap (ultra-short woody pop, ZERO continuous static) */
+/** Dry crisp wood campfire snap */
 function addWoodCrackle(out: Float32Array, startSec: number, gain: number) {
   const total = out.length;
   const startIdx = Math.floor(startSec * SR);
@@ -184,14 +197,12 @@ function addWoodCrackle(out: Float32Array, startSec: number, gain: number) {
   for (let n = 0; n < len; n++) {
     const t = n / SR;
     const env = Math.exp(-t * 320);
-    const snap =
-      Math.sin(2 * Math.PI * 880 * t) * 0.55 +
-      Math.sin(2 * Math.PI * 1940 * t) * 0.45;
+    const snap = Math.sin(2 * Math.PI * 880 * t) * 0.55 + Math.sin(2 * Math.PI * 1940 * t) * 0.45;
     out[(startIdx + n) % total] += snap * env * gain;
   }
 }
 
-/** Distant warm blacksmith hammer tap on iron anvil (for City Bazaar) */
+/** Distant warm blacksmith hammer on iron anvil */
 function addDistantAnvil(out: Float32Array, startSec: number, gain: number) {
   const total = out.length;
   const startIdx = Math.floor(startSec * SR);
@@ -207,7 +218,7 @@ function addDistantAnvil(out: Float32Array, startSec: number, gain: number) {
   }
 }
 
-/** Warm brass war horn swell (for Battle) */
+/** Warm brass war horn swell */
 function addWarHorn(out: Float32Array, startSec: number, freq: number, durSec: number, gain: number) {
   const total = out.length;
   const startIdx = Math.floor(startSec * SR);
@@ -224,7 +235,7 @@ function addWarHorn(out: Float32Array, startSec: number, freq: number, durSec: n
   }
 }
 
-/** Seamless warm hall/valley reverb wrapped across loop boundaries */
+/** Seamless warm hall/valley reverb */
 function applyWrapReverb(buf: Float32Array, wet = 0.28) {
   const len = buf.length;
   const taps = [
@@ -252,151 +263,304 @@ function applyWrapReverb(buf: Float32Array, wet = 0.28) {
   for (let i = 0; i < len; i++) buf[i] *= scale;
 }
 
-/* ================= 4 COMPLETELY DISTINCT ENVIRONMENT SOUNDSCAPES ================= */
+/* ================= 12 DISTINCT ENVIRONMENT TRACKS (3 PER SCENE) ================= */
 
-function renderSceneSoundscape(scene: AmbienceScene, weather: WeatherType): Float32Array {
-  const D2 = 73.42, G2 = 98.0, A2 = 110.0, C3 = 130.81;
+function renderSceneVariant(scene: AmbienceScene, variant: 0 | 1 | 2, weather: WeatherType): Float32Array {
+  const D2 = 73.42, E2 = 82.41, G2 = 98.0, A2 = 110.0, Bb2 = 116.54, C3 = 130.81;
   const D3 = 146.83, Eb3 = 155.56, E3 = 164.81, F3 = 174.61, Fs3 = 185.0;
-  const G3 = 196.0, A3 = 220.0, Bb3 = 233.08, C4 = 261.63;
+  const G3 = 196.0, A3 = 220.0, Bb3 = 233.08, B3 = 246.94, C4 = 261.63;
   const D4 = 293.66, Eb4 = 311.13, E4 = 329.63, F4 = 349.23, Fs4 = 369.99, G4 = 392.0, A4 = 440.0;
 
+  // ==================== 1. HARİTA (3 FARKLI DOĞA & BOZKIR AMBİYANSI) ====================
   if (scene === 'map') {
-    // 1. HARİTA — Open Anatolian Valley: Serene Ney Flute & Valley Birdsong (NO heavy Oud/Drums!)
     const total = Math.floor(14.0 * SR);
     const out = new Float32Array(total);
 
-    // Spacious, contemplative distant Ney flute phrases (totally distinct from Oba/City!)
-    addNeyNote(out, 0.5, D4, 2.4, 0.14);
-    addNeyNote(out, 2.7, E4, 1.5, 0.12);
-    addNeyNote(out, 4.1, F4, 2.2, 0.13);
-    addNeyNote(out, 6.2, E4, 1.4, 0.11);
-    addNeyNote(out, 7.5, D4, 2.5, 0.14);
-    addNeyNote(out, 10.6, A3, 2.4, 0.12);
-
-    // Weather-aware living nature details
-    if (weather === 'yagmur') {
-      // Gentle natural raindrops on steppe grass & stone
-      const drops = [0.3, 0.75, 1.2, 1.65, 2.1, 2.6, 3.15, 3.6, 4.2, 4.7, 5.1, 5.7, 6.3, 6.8, 7.4, 7.9, 8.5, 9.1, 9.6, 10.2, 10.8, 11.4, 12.1, 12.7, 13.3];
-      drops.forEach((t, i) => addWaterDrop(out, t, 560 + (i * 97) % 480, 0.085));
-    } else if (weather !== 'tipi' && weather !== 'kar') {
-      // Peaceful Anatolian valley birdsong (spaced naturally)
-      addBirdChirp(out, 1.6, 1980, 2, 0.065);
-      addBirdChirp(out, 5.3, 2320, 3, 0.058);
-      addBirdChirp(out, 9.4, 1840, 2, 0.06);
-      addBirdChirp(out, 12.3, 2150, 2, 0.055);
+    if (variant === 0) {
+      // Track 1: Bozkır Ney & Vadi Kuşları
+      addFluteNote(out, 0.5, D4, 2.4, 0.14, 'ney');
+      addFluteNote(out, 2.7, E4, 1.5, 0.12, 'ney');
+      addFluteNote(out, 4.1, F4, 2.2, 0.13, 'ney');
+      addFluteNote(out, 6.2, E4, 1.4, 0.11, 'ney');
+      addFluteNote(out, 7.5, D4, 2.5, 0.14, 'ney');
+      addFluteNote(out, 10.6, A3, 2.4, 0.12, 'ney');
+      if (weather === 'yagmur') {
+        for (let i = 0; i < 24; i++) addWaterDrop(out, 0.3 + i * 0.56, 540 + (i * 113) % 480, 0.085);
+      } else if (weather !== 'tipi' && weather !== 'kar') {
+        addBirdChirp(out, 1.6, 1980, 2, 0.065);
+        addBirdChirp(out, 5.4, 2320, 3, 0.058);
+        addBirdChirp(out, 9.6, 1840, 2, 0.06);
+        addBirdChirp(out, 12.2, 2150, 2, 0.055);
+      }
+    } else if (variant === 1) {
+      // Track 2: Anadolu Kervan Yolu (Uzak Kervan Çanları & Derin Yayla Ney)
+      addFluteNote(out, 0.6, A3, 3.0, 0.13, 'ney');
+      addFluteNote(out, 4.2, C4, 2.2, 0.12, 'ney');
+      addFluteNote(out, 6.8, B3, 2.0, 0.11, 'ney');
+      addFluteNote(out, 9.2, A3, 3.2, 0.14, 'ney');
+      // Warm distant bronze caravan bells swaying softly
+      [1.2, 2.9, 5.1, 7.6, 9.8, 12.1].forEach((sec, i) => {
+        addCaravanBell(out, sec, i % 2 === 0 ? 520 : 615, 0.075);
+      });
+      if (weather === 'yagmur') {
+        for (let i = 0; i < 20; i++) addWaterDrop(out, 0.4 + i * 0.65, 580 + (i * 89) % 440, 0.08);
+      }
+    } else {
+      // Track 3: Çoban Kavalı & Vadi Irmağı Şırıltısı
+      addFluteNote(out, 0.4, G3, 1.6, 0.12, 'kaval');
+      addFluteNote(out, 2.1, A3, 1.5, 0.13, 'kaval');
+      addFluteNote(out, 3.7, Bb3, 1.8, 0.13, 'kaval');
+      addFluteNote(out, 5.7, A3, 1.4, 0.12, 'kaval');
+      addFluteNote(out, 7.3, G3, 2.2, 0.13, 'kaval');
+      addFluteNote(out, 10.2, F3, 1.5, 0.11, 'kaval');
+      addFluteNote(out, 11.8, G3, 1.9, 0.13, 'kaval');
+      // Gentle mountain brook water ripples + occasional bird
+      for (let i = 0; i < 18; i++) {
+        addWaterDrop(out, 0.35 + i * 0.74, 720 + (i * 137) % 420, 0.058);
+      }
+      if (weather !== 'tipi' && weather !== 'kar') {
+        addBirdChirp(out, 3.1, 2240, 2, 0.055);
+        addBirdChirp(out, 9.9, 1920, 3, 0.052);
+      }
     }
 
     applyWrapReverb(out, 0.42);
     return out;
   }
 
+  // ==================== 2. OBA İÇİ (3 FARKLI TÜRKMEN OBASI AMBİYANSI) ====================
   if (scene === 'oba') {
-    // 2. OBA İÇİ — Cozy Campfire Hearth & Warm Low Turkmen Kopuz (Intimate, slow, cracking fire!)
-    const beat = 60 / 62;
+    if (variant === 0) {
+      // Track 1: Ocak Başı Uşşak Kopuz & Kamp Ateşi Çıtırtısı
+      const beat = 60 / 62;
+      const total = Math.floor(16 * beat * SR);
+      const out = new Float32Array(total);
+      const chords: Array<[number, number[]]> = [
+        [0, [G2, D3, G3]], [4, [C3, G3]], [8, [D2, A2, D3]], [12, [G2, D3, G3]],
+      ];
+      chords.forEach(([b, ns]) => ns.forEach((f, i) => addPluck(out, b * beat + i * 0.075, f, 3.5, 0.22, 0.32, 0.9972)));
+      [
+        [1.5, Bb2, 1.6], [2.5, C3, 1.8], [5.5, D3, 1.8], [6.5, C3, 1.6],
+        [9.5, F3, 1.6], [10.5, E3, 1.8], [13.5, D3, 2.2],
+      ].forEach(([b, f, d]) => addPluck(out, b * beat, f, d, 0.18, 0.36, 0.9968));
+      [0.4, 0.52, 1.9, 3.1, 3.24, 4.8, 6.2, 7.6, 7.72, 9.3, 10.9, 12.4, 14.1].forEach((sec, i) => {
+        if (sec < total / SR) addWoodCrackle(out, sec, 0.16 + (i % 3) * 0.04);
+      });
+      applyWrapReverb(out, 0.3);
+      return out;
+    }
+
+    if (variant === 1) {
+      // Track 2: Gece Nöbeti Bozlak Bağlama & Sakin Bendir
+      const beat = 60 / 56;
+      const total = Math.floor(16 * beat * SR);
+      const out = new Float32Array(total);
+      [0, 8].forEach((b) => {
+        addPluck(out, b * beat, D2, 4.6, 0.23, 0.3, 0.9976);
+        addPluck(out, (b + 0.08) * beat, A2, 4.4, 0.17, 0.32, 0.9974);
+      });
+      const bozlak: Array<[number, number, number]> = [
+        [0.5, A3, 2.2], [2.5, G3, 1.6], [3.5, F3, 2.0], [5.5, E3, 1.8], [7.0, D3, 2.4],
+        [9.0, F3, 1.8], [10.5, G3, 1.7], [11.8, E3, 1.8], [13.5, D3, 2.8],
+      ];
+      bozlak.forEach(([b, f, d]) => addPluck(out, b * beat, f, d, 0.21, 0.4, 0.9968));
+      [0, 4, 8, 12].forEach((b) => addFrameDrum(out, b * beat, 'dum', 0.15));
+      [1.1, 4.4, 7.8, 11.2, 14.6].forEach((sec) => {
+        if (sec < total / SR) addWoodCrackle(out, sec, 0.15);
+      });
+      applyWrapReverb(out, 0.36);
+      return out;
+    }
+
+    // Track 3: Oba Sabahı — Ritmik Türkmen Dombrası, Ocak & Sabah Kuşları
+    const beat = 60 / 78;
     const total = Math.floor(16 * beat * SR);
     const out = new Float32Array(total);
-
-    // Deep cozy Kopuz campfire chords (slower, lower, warmer than City)
-    const chords: Array<[number, number[]]> = [
-      [0, [G2, D3, G3]],
-      [4, [C3, G3]],
-      [8, [D2, A2, D3]],
-      [12, [G2, D3, G3]],
-    ];
-    chords.forEach(([b, notes]) => {
-      notes.forEach((f, i) => addPluck(out, b * beat + i * 0.075, f, 3.6, 0.22, 0.32, 0.9972));
+    for (let bar = 0; bar < 4; bar++) {
+      const o = bar * 4;
+      const root = bar === 1 ? G2 : bar === 2 ? A2 : D2;
+      addPluck(out, (o + 0) * beat, root, 1.5, 0.21, 0.42, 0.996);
+      addPluck(out, (o + 1.5) * beat, root * 1.5, 1.2, 0.17, 0.44, 0.9955);
+      addPluck(out, (o + 2.5) * beat, root * 2, 1.2, 0.18, 0.46, 0.9955);
+      addFrameDrum(out, (o + 0) * beat, 'dum', 0.14);
+      addFrameDrum(out, (o + 2) * beat, 'tek', 0.08);
+    }
+    [
+      [0.5, D3, 1.0], [2.0, F3, 1.1], [3.0, E3, 1.0],
+      [4.5, G3, 1.2], [6.0, A3, 1.1], [7.0, G3, 1.0],
+      [8.5, A3, 1.2], [10.0, G3, 1.0], [11.0, F3, 1.1],
+      [12.5, E3, 1.1], [13.5, F3, 0.9], [14.5, D3, 1.6],
+    ].forEach(([b, f, d]) => addPluck(out, b * beat, f, d, 0.19, 0.48, 0.9958));
+    addBirdChirp(out, 1.8, 2100, 2, 0.052);
+    addBirdChirp(out, 7.9, 1950, 2, 0.048);
+    [0.9, 4.3, 8.7, 11.3].forEach((sec) => {
+      if (sec < total / SR) addWoodCrackle(out, sec, 0.14);
     });
-
-    // Sparse nostalgic Turkmen campfire fingerpicking
-    const notes: Array<[number, number, number]> = [
-      [1.5, Bb3 * 0.5, 1.6],
-      [2.5, C3, 1.8],
-      [5.5, D3, 1.8],
-      [6.5, C3, 1.6],
-      [9.5, F3, 1.6],
-      [10.5, E3, 1.8],
-      [13.5, D3, 2.2],
-    ];
-    notes.forEach(([b, f, d]) => addPluck(out, b * beat, f, d, 0.18, 0.36, 0.9968));
-
-    // Realistic crisp campfire wood crackle snaps scattered around the loop
-    const crackles = [0.4, 0.52, 1.9, 3.1, 3.24, 4.8, 6.2, 7.6, 7.72, 9.3, 10.9, 12.4, 12.54, 14.1];
-    crackles.forEach((sec, i) => {
-      if (sec < total / SR) addWoodCrackle(out, sec, 0.16 + (i % 3) * 0.04);
-    });
-
-    applyWrapReverb(out, 0.3);
+    applyWrapReverb(out, 0.28);
     return out;
   }
 
+  // ==================== 3. ŞEHİR İÇİ (3 FARKLI SELÇUKLU ÇARŞISI AMBİYANSI) ====================
   if (scene === 'city') {
-    // 3. ŞEHİR İÇİ — Lively Seljuk Bazaar: Bright High Hicaz Oud + Darbuka + Distant Anvil + Şadırvan Fountain!
-    const beat = 60 / 98;
-    const total = Math.floor(16 * beat * SR);
-    const out = new Float32Array(total);
-
-    // Bright upbeat Seljuk Hicaz Bazaar Oud melody (higher lively register — unmistakably bazaar!)
-    const melody: Array<[number, number, number]> = [
-      [0.0, D4, 0.75], [0.5, Fs4, 0.75], [1.0, G4, 0.85], [1.5, A4, 1.0],
-      [2.5, G4, 0.75], [3.0, Fs4, 0.85], [3.5, Eb4, 0.85],
-      [4.0, D4, 1.0], [5.0, Eb4, 0.75], [5.5, Fs4, 0.8], [6.0, G4, 0.9], [7.0, Fs4, 1.0],
-
-      [8.0, A4, 0.85], [8.5, G4, 0.75], [9.0, Fs4, 0.8], [9.5, G4, 0.9],
-      [10.5, Fs4, 0.75], [11.0, Eb4, 0.85], [11.5, D4, 0.9],
-      [12.0, C4, 0.8], [12.5, D4, 0.8], [13.0, Eb4, 0.85], [13.5, Fs4, 0.75], [14.0, D4, 1.5],
-    ];
-    melody.forEach(([b, f, d]) => addPluck(out, b * beat, f, d, 0.22, 0.62, 0.9948));
-
-    // Lively Seljuk Darbuka / Def bazaar rhythm (dum - tek - ka - dum - tek)
-    for (let bar = 0; bar < 4; bar++) {
-      const o = bar * 4;
-      addFrameDrum(out, (o + 0) * beat, 'dum', 0.24);
-      addFrameDrum(out, (o + 1) * beat, 'tek', 0.14);
-      addFrameDrum(out, (o + 1.5) * beat, 'ka', 0.11);
-      addFrameDrum(out, (o + 2) * beat, 'dum', 0.18);
-      addFrameDrum(out, (o + 3) * beat, 'tek', 0.15);
-      addFrameDrum(out, (o + 3.5) * beat, 'ka', 0.1);
+    if (variant === 0) {
+      // Track 1: Selçuklu Çarşısı Hicaz Ud & Darbuka + Örs + Şadırvan
+      const beat = 60 / 98;
+      const total = Math.floor(16 * beat * SR);
+      const out = new Float32Array(total);
+      const melody: Array<[number, number, number]> = [
+        [0.0, D4, 0.75], [0.5, Fs4, 0.75], [1.0, G4, 0.85], [1.5, A4, 1.0],
+        [2.5, G4, 0.75], [3.0, Fs4, 0.85], [3.5, Eb4, 0.85],
+        [4.0, D4, 1.0], [5.0, Eb4, 0.75], [5.5, Fs4, 0.8], [6.0, G4, 0.9], [7.0, Fs4, 1.0],
+        [8.0, A4, 0.85], [8.5, G4, 0.75], [9.0, Fs4, 0.8], [9.5, G4, 0.9],
+        [10.5, Fs4, 0.75], [11.0, Eb4, 0.85], [11.5, D4, 0.9],
+        [12.0, C4, 0.8], [12.5, D4, 0.8], [13.0, Eb4, 0.85], [13.5, Fs4, 0.75], [14.0, D4, 1.5],
+      ];
+      melody.forEach(([b, f, d]) => addPluck(out, b * beat, f, d, 0.22, 0.62, 0.9948));
+      for (let bar = 0; bar < 4; bar++) {
+        const o = bar * 4;
+        addFrameDrum(out, (o + 0) * beat, 'dum', 0.24);
+        addFrameDrum(out, (o + 1) * beat, 'tek', 0.14);
+        addFrameDrum(out, (o + 1.5) * beat, 'ka', 0.11);
+        addFrameDrum(out, (o + 2) * beat, 'dum', 0.18);
+        addFrameDrum(out, (o + 3) * beat, 'tek', 0.15);
+        addFrameDrum(out, (o + 3.5) * beat, 'ka', 0.1);
+      }
+      addDistantAnvil(out, 2.0 * beat, 0.08);
+      addDistantAnvil(out, 10.0 * beat, 0.075);
+      [0.8, 2.4, 4.7, 6.9, 8.8].forEach((sec, i) => {
+        if (sec < total / SR) addWaterDrop(out, sec, 820 + (i * 110) % 360, 0.055);
+      });
+      applyWrapReverb(out, 0.24);
+      return out;
     }
 
-    // Living city craft touches: distant blacksmith anvil strikes + gentle Şadırvan fountain drops
-    addDistantAnvil(out, 2.0 * beat, 0.085);
-    addDistantAnvil(out, 2.5 * beat, 0.065);
-    addDistantAnvil(out, 10.0 * beat, 0.08);
-    [0.8, 2.1, 3.4, 4.9, 6.2, 7.8, 9.1].forEach((sec, i) => {
-      if (sec < total / SR) addWaterDrop(out, sec, 820 + (i * 110) % 360, 0.055);
-    });
+    if (variant === 1) {
+      // Track 2: Kervansaray Avlusu — Parlak Kanun Arpejleri & Şadırvan Fıskiyesi
+      const beat = 60 / 84;
+      const total = Math.floor(16 * beat * SR);
+      const out = new Float32Array(total);
+      // Shimmering double-plucked Kanun arpeggios
+      const arps: Array<[number, number[]]> = [
+        [0, [D3, A3, D4, F4]], [2, [A3, D4, E4, A4]],
+        [4, [C3, G3, C4, E4]], [6, [G3, C4, D4, G4]],
+        [8, [Bb2, F3, Bb3, D4]], [10, [A2, E3, A3, C4]],
+        [12, [G2, D3, G3, Bb3]], [14, [A2, E3, A3, D4]],
+      ];
+      arps.forEach(([b, chord]) => {
+        chord.forEach((f, idx) => {
+          addPluck(out, (b + idx * 0.42) * beat, f, 1.8, 0.18, 0.72, 0.9958);
+          addPluck(out, (b + idx * 0.42) * beat + 0.012, f * 1.002, 1.7, 0.11, 0.74, 0.9955);
+        });
+      });
+      [0, 4, 8, 12].forEach((b) => addFrameDrum(out, b * beat, 'dum', 0.14));
+      [2, 6, 10, 14].forEach((b) => addFrameDrum(out, b * beat, 'tek', 0.08));
+      for (let i = 0; i < 16; i++) {
+        addWaterDrop(out, 0.3 + i * 0.68, 780 + (i * 131) % 440, 0.068);
+      }
+      applyWrapReverb(out, 0.34);
+      return out;
+    }
 
+    // Track 3: Demirci Çarşısı — Hareketli Anadolu Aksak (9/8) Ritmi & Demirci Örsü
+    const eighth = 60 / 210; // lively 9/8 Aksak (2+2+2+3)
+    const bars = 4;
+    const total = Math.floor(bars * 9 * eighth * SR);
+    const out = new Float32Array(total);
+    for (let bar = 0; bar < bars; bar++) {
+      const o = bar * 9;
+      // Classic Anatolian 9/8 (dum - tek - dum - tek - ka)
+      addFrameDrum(out, (o + 0) * eighth, 'dum', 0.24);
+      addFrameDrum(out, (o + 2) * eighth, 'tek', 0.14);
+      addFrameDrum(out, (o + 4) * eighth, 'dum', 0.2);
+      addFrameDrum(out, (o + 6) * eighth, 'tek', 0.15);
+      addFrameDrum(out, (o + 7) * eighth, 'ka', 0.11);
+      addFrameDrum(out, (o + 8) * eighth, 'ka', 0.09);
+
+      const scale = bar % 2 === 0 ? [D3, Fs3, G3, A3, G3, Fs3] : [A3, Bb3, A3, G3, Fs3, Eb3];
+      [0, 2, 4, 6, 7, 8].forEach((step, idx) => {
+        addPluck(out, (o + step) * eighth, scale[idx], 0.65, 0.2, 0.58, 0.9945);
+      });
+      if (bar === 1 || bar === 3) {
+        addDistantAnvil(out, (o + 4) * eighth, 0.095);
+        addDistantAnvil(out, (o + 6) * eighth, 0.08);
+      }
+    }
     applyWrapReverb(out, 0.24);
     return out;
   }
 
-  // 4. SAVAŞ MEYDANI — Epic Mehter Köş War Drums + War Horns (Pure Battle Intensity!)
-  const beat = 60 / 118;
-  const total = Math.floor(16 * beat * SR);
-  const out = new Float32Array(total);
-
-  for (let bar = 0; bar < 4; bar++) {
-    const o = bar * 4;
-    addFrameDrum(out, (o + 0) * beat, 'kos', 0.42);
-    addFrameDrum(out, (o + 1.5) * beat, 'dum', 0.26);
-    addFrameDrum(out, (o + 2) * beat, 'kos', 0.38);
-    addFrameDrum(out, (o + 3) * beat, 'tek', 0.18);
-    addFrameDrum(out, (o + 3.5) * beat, 'dum', 0.24);
+  // ==================== 4. SAVAŞ MEYDANI (3 FARKLI HARP & MEHTER AMBİYANSI) ====================
+  if (variant === 0) {
+    // Track 1: Mehter Köş Yürüyüşü & Savaş Borusu
+    const beat = 60 / 116;
+    const total = Math.floor(16 * beat * SR);
+    const out = new Float32Array(total);
+    for (let bar = 0; bar < 4; bar++) {
+      const o = bar * 4;
+      addFrameDrum(out, (o + 0) * beat, 'kos', 0.42);
+      addFrameDrum(out, (o + 1.5) * beat, 'dum', 0.26);
+      addFrameDrum(out, (o + 2) * beat, 'kos', 0.38);
+      addFrameDrum(out, (o + 3) * beat, 'tek', 0.18);
+      addFrameDrum(out, (o + 3.5) * beat, 'dum', 0.24);
+    }
+    addWarHorn(out, 0.0 * beat, 146.83, 2.4 * beat, 0.15);
+    addWarHorn(out, 4.0 * beat, 164.81, 2.0 * beat, 0.14);
+    addWarHorn(out, 8.0 * beat, 174.61, 2.6 * beat, 0.15);
+    addWarHorn(out, 12.0 * beat, 146.83, 2.8 * beat, 0.16);
+    for (let b = 0; b < 16; b++) {
+      const f = b % 4 === 2 ? A2 : b % 8 === 6 ? C3 : D2;
+      addPluck(out, b * beat, f, 0.65, 0.22, 0.62, 0.994);
+    }
+    applyWrapReverb(out, 0.22);
+    return out;
   }
 
-  // Dramatic low brass war horn swells
-  addWarHorn(out, 0.0 * beat, 146.83, 2.4 * beat, 0.15);
-  addWarHorn(out, 4.0 * beat, 164.81, 2.0 * beat, 0.14);
-  addWarHorn(out, 8.0 * beat, 174.61, 2.6 * beat, 0.15);
-  addWarHorn(out, 12.0 * beat, 146.83, 2.8 * beat, 0.16);
+  if (variant === 1) {
+    // Track 2: Akıncı Hücumu — Hızlı Süvari Davulu & Sert Hicaz Harp Bağlaması
+    const beat = 60 / 134;
+    const total = Math.floor(16 * beat * SR);
+    const out = new Float32Array(total);
+    for (let bar = 0; bar < 4; bar++) {
+      const o = bar * 4;
+      addFrameDrum(out, (o + 0) * beat, 'kos', 0.38);
+      addFrameDrum(out, (o + 0.5) * beat, 'tek', 0.16);
+      addFrameDrum(out, (o + 1) * beat, 'dum', 0.28);
+      addFrameDrum(out, (o + 2) * beat, 'kos', 0.36);
+      addFrameDrum(out, (o + 2.5) * beat, 'ka', 0.15);
+      addFrameDrum(out, (o + 3) * beat, 'dum', 0.26);
+      addFrameDrum(out, (o + 3.5) * beat, 'tek', 0.18);
+    }
+    const chargeRiff: Array<[number, number]> = [
+      [0, D3], [0.5, D3], [1, Eb3], [1.5, Fs3], [2, G3], [2.5, Fs3], [3, Eb3], [3.5, D3],
+      [4, A2], [4.5, D3], [5, Fs3], [5.5, G3], [6, A3], [7, G3], [7.5, Fs3],
+      [8, D3], [8.5, Fs3], [9, A3], [9.5, Bb3], [10, A3], [10.5, G3], [11, Fs3], [11.5, Eb3],
+      [12, D3], [12.5, A2], [13, D3], [13.5, Eb3], [14, D3], [15, A2],
+    ];
+    chargeRiff.forEach(([b, f]) => addPluck(out, b * beat, f, 0.45, 0.25, 0.68, 0.9935));
+    applyWrapReverb(out, 0.2);
+    return out;
+  }
 
-  // Driving war bass plucks
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].forEach((b) => {
-    const f = b % 4 === 2 ? A2 : b % 8 === 6 ? C3 : D2;
-    addPluck(out, b * beat, f, 0.65, 0.22, 0.62, 0.994);
+  // Track 3: Kale Kuşatması — Ağır Görkemli Köş Davulu & Çift Sesli Borazan
+  const beat = 60 / 92;
+  const total = Math.floor(16 * beat * SR);
+  const out = new Float32Array(total);
+  for (let bar = 0; bar < 4; bar++) {
+    const o = bar * 4;
+    addFrameDrum(out, (o + 0) * beat, 'kos', 0.46);
+    addFrameDrum(out, (o + 2) * beat, 'kos', 0.42);
+    addFrameDrum(out, (o + 3.25) * beat, 'dum', 0.26);
+    addFrameDrum(out, (o + 3.6) * beat, 'dum', 0.28);
+  }
+  addWarHorn(out, 0 * beat, E2 * 2, 3.4 * beat, 0.16);
+  addWarHorn(out, 0.1 * beat, B3 * 0.5, 3.2 * beat, 0.11);
+  addWarHorn(out, 4 * beat, G2 * 2, 3.2 * beat, 0.15);
+  addWarHorn(out, 8 * beat, A2 * 2, 3.4 * beat, 0.16);
+  addWarHorn(out, 12 * beat, E2 * 2, 3.6 * beat, 0.17);
+  [0, 2, 4, 6, 8, 10, 12, 14].forEach((b, i) => {
+    addPluck(out, b * beat, i % 4 === 2 ? G2 : E2, 1.4, 0.24, 0.45, 0.9955);
   });
-
-  applyWrapReverb(out, 0.22);
+  applyWrapReverb(out, 0.28);
   return out;
 }
 
@@ -407,14 +571,21 @@ class SoundEngine {
   private loopCache = new Map<string, AudioBuffer>();
   private activeSource: AudioBufferSourceNode | null = null;
   private activeGain: GainNode | null = null;
+  private rotateTimer: number | null = null;
 
   private scene: AmbienceScene = 'menu';
   private weather: WeatherType = 'acik';
   private inGame = false;
   private _muted = false;
   private currentPlayingKey: string | null = null;
+  private lastVariantByScene: Record<AmbienceScene, 0 | 1 | 2> = {
+    menu: 0,
+    map: 2, // starts on 0 first time
+    oba: 2,
+    city: 2,
+    battle: 2,
+  };
 
-  // Continuous map horse-riding loop timer
   private marchTimer: number | null = null;
   private marchStep = 0;
 
@@ -424,7 +595,7 @@ class SoundEngine {
         if (this._muted) return;
         const ctx = this.ensureContext();
         if (ctx && this.inGame && !this.activeSource) {
-          this.startSceneMusic(this.scene, this.weather);
+          this.startSceneTrack(this.scene, this.weather, false);
         }
       };
       window.addEventListener('pointerdown', unlock, { passive: true });
@@ -444,7 +615,7 @@ class SoundEngine {
       this.stopMarchLoop();
     } else if (this.inGame) {
       this.ensureContext();
-      this.startSceneMusic(this.scene, this.weather);
+      this.startSceneTrack(this.scene, this.weather, false);
     }
   }
 
@@ -463,11 +634,28 @@ class SoundEngine {
     return this.ctx;
   }
 
-  private getLoopBuffer(ctx: AudioContext, scene: AmbienceScene, weather: WeatherType): AudioBuffer {
-    const key = scene === 'map' ? `${scene}|${weather === 'yagmur' ? 'rain' : weather === 'kar' || weather === 'tipi' ? 'snow' : 'clear'}` : scene;
+  private makeKey(scene: AmbienceScene, variant: 0 | 1 | 2, weather: WeatherType): string {
+    const wTag =
+      scene === 'map'
+        ? weather === 'yagmur'
+          ? 'rain'
+          : weather === 'kar' || weather === 'tipi'
+            ? 'snow'
+            : 'clear'
+        : 'any';
+    return `${scene}|${variant}|${wTag}`;
+  }
+
+  private getLoopBuffer(
+    ctx: AudioContext,
+    scene: AmbienceScene,
+    variant: 0 | 1 | 2,
+    weather: WeatherType
+  ): AudioBuffer {
+    const key = this.makeKey(scene, variant, weather);
     const cached = this.loopCache.get(key);
     if (cached) return cached;
-    const pcm = renderSceneSoundscape(scene, weather);
+    const pcm = renderSceneVariant(scene, variant, weather);
     const audioBuf = ctx.createBuffer(1, pcm.length, SR);
     audioBuf.getChannelData(0).set(pcm);
     this.loopCache.set(key, audioBuf);
@@ -476,6 +664,12 @@ class SoundEngine {
 
   public syncAmbience(weather: WeatherType, inGame: boolean, scene: AmbienceScene = 'map') {
     const nextScene: AmbienceScene = inGame ? scene : 'menu';
+    const sceneChanged = nextScene !== this.scene || !this.inGame;
+    const weatherChangedOnMap =
+      nextScene === 'map' &&
+      ((weather === 'yagmur') !== (this.weather === 'yagmur') ||
+        (weather === 'kar' || weather === 'tipi') !== (this.weather === 'kar' || this.weather === 'tipi'));
+
     this.inGame = inGame;
     this.scene = nextScene;
     this.weather = weather;
@@ -485,14 +679,21 @@ class SoundEngine {
       return;
     }
 
-    const key = nextScene === 'map' ? `${nextScene}|${weather === 'yagmur' ? 'rain' : weather === 'kar' || weather === 'tipi' ? 'snow' : 'clear'}` : nextScene;
-    if (this.currentPlayingKey === key && this.activeSource) {
+    if (!sceneChanged && !weatherChangedOnMap && this.activeSource) {
       return;
     }
-    this.startSceneMusic(nextScene, weather);
+    this.startSceneTrack(nextScene, weather, sceneChanged);
+  }
+
+  private clearRotateTimer() {
+    if (this.rotateTimer !== null) {
+      clearTimeout(this.rotateTimer);
+      this.rotateTimer = null;
+    }
   }
 
   private stopMusic(fadeSec = 0.35) {
+    this.clearRotateTimer();
     this.currentPlayingKey = null;
     if (!this.activeSource || !this.activeGain) return;
     const oldSrc = this.activeSource;
@@ -519,25 +720,31 @@ class SoundEngine {
     }
   }
 
-  private startSceneMusic(scene: AmbienceScene, weather: WeatherType) {
+  private startSceneTrack(scene: AmbienceScene, weather: WeatherType, advanceVariant: boolean) {
     if (this._muted || !this.inGame || scene === 'menu') return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    const key = scene === 'map' ? `${scene}|${weather === 'yagmur' ? 'rain' : weather === 'kar' || weather === 'tipi' ? 'snow' : 'clear'}` : scene;
-    this.stopMusic(0.35);
+    const prevVar = this.lastVariantByScene[scene];
+    const nextVar = (advanceVariant ? (prevVar + 1) % 3 : prevVar) as 0 | 1 | 2;
+    this.lastVariantByScene[scene] = nextVar;
+
+    const key = this.makeKey(scene, nextVar, weather);
+    if (this.currentPlayingKey === key && this.activeSource) return;
+
+    this.stopMusic(0.55);
     this.currentPlayingKey = key;
 
-    const buf = this.getLoopBuffer(ctx, scene, weather);
+    const buf = this.getLoopBuffer(ctx, scene, nextVar, weather);
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.loop = true;
 
     const gain = ctx.createGain();
-    const targetVol = scene === 'battle' ? 0.34 : scene === 'city' ? 0.25 : 0.28;
+    const targetVol = scene === 'battle' ? 0.33 : scene === 'city' ? 0.25 : 0.28;
     const now = ctx.currentTime;
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(targetVol, now + 0.65);
+    gain.gain.linearRampToValueAtTime(targetVol, now + 0.8);
 
     src.connect(gain);
     gain.connect(ctx.destination);
@@ -545,6 +752,14 @@ class SoundEngine {
 
     this.activeSource = src;
     this.activeGain = gain;
+
+    // Smoothly rotate to the next of the 3 scene tracks after 2 full loops (~22–28s) so it never gets repetitive!
+    const rotateMs = Math.max(18000, Math.round(buf.duration * 2 * 1000));
+    this.rotateTimer = window.setTimeout(() => {
+      if (!this._muted && this.inGame && this.scene === scene) {
+        this.startSceneTrack(scene, this.weather, true);
+      }
+    }, rotateMs);
   }
 
   private playSnippet(pcm: Float32Array, volume = 0.5) {
@@ -578,7 +793,6 @@ class SoundEngine {
 
   /* ================= REALISTIC ORGANIC FOOTSTEPS & HORSE HOOVES ================= */
 
-  /** Short unpitched filtered noise impulse (builds realistic boots on dirt/stone & hooves — ZERO musical beep!) */
   private foleyImpulse(
     delaySec: number,
     durSec: number,
@@ -620,28 +834,23 @@ class SoundEngine {
     src.stop(now + durSec + 0.02);
   }
 
-  /** Realistic multi-layer boot footsteps: heel-to-toe on stone cobbles (City) or gravel/soil crunch (Oba) */
   playFootstep(surface: 'stone' | 'dirt', leftFoot: boolean) {
     if (this._muted) return;
     const jitter = 0.9 + Math.random() * 0.2;
     const sideShift = leftFoot ? 1.0 : 0.92;
 
     if (surface === 'stone') {
-      // Leather boot heel hitting dry stone cobble (unpitched crisp tap + subtle toe roll 32ms later)
       this.foleyImpulse(0, 0.026, 'bandpass', 580 * jitter * sideShift, 1.4, 0.16, 260);
       this.foleyImpulse(0, 0.016, 'bandpass', 1850 * jitter, 1.8, 0.075, 900);
       this.foleyImpulse(0, 0.032, 'lowpass', 190 * sideShift, 0.8, 0.12);
-      // Soft secondary toe roll
       this.foleyImpulse(0.032, 0.024, 'bandpass', 390 * jitter, 1.2, 0.075, 200);
     } else {
-      // Boot pressing firm Anatolian steppe dirt & dry gravel (muffled heel thud + organic soil grain crunch)
       this.foleyImpulse(0, 0.042, 'lowpass', 155 * sideShift, 0.9, 0.18, 85);
       this.foleyImpulse(0.008, 0.052, 'bandpass', 1150 * jitter, 1.1, 0.068, 620);
       this.foleyImpulse(0.024, 0.04, 'bandpass', 2100 * jitter, 1.5, 0.042, 1100);
     }
   }
 
-  /** Realistic galloping horse hooves on Anatolian earth road while marching on map */
   startMarchLoop() {
     if (this._muted || this.marchTimer !== null) return;
     this.marchStep = 0;
@@ -653,11 +862,10 @@ class SoundEngine {
       }
       const beat = this.marchStep % 4;
       this.marchStep++;
-      if (beat === 3) return; // natural stride breath
+      if (beat === 3) return;
 
       const jitter = 0.88 + Math.random() * 0.24;
       const weight = beat === 0 ? 1.0 : beat === 1 ? 0.82 : 0.9;
-      // Heavy muffled earth impact + dry hoof/gravel strike (ZERO xylophone/sine tone!)
       this.foleyImpulse(0, 0.048, 'lowpass', 165 * jitter, 1.1, 0.24 * weight, 75);
       this.foleyImpulse(0.004, 0.036, 'bandpass', 640 * jitter, 1.3, 0.13 * weight, 280);
       this.foleyImpulse(0.012, 0.034, 'bandpass', 1550 * jitter, 1.4, 0.055 * weight, 720);
