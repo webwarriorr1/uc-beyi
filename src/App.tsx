@@ -19,6 +19,7 @@ import {
   promoteSoldier,
   recruitCompanion,
   recruitSoldier,
+  removeRoamingEntity,
   resolveBattleOutcome,
   resolveDialogueChoice,
   resolveRaidByGarrison,
@@ -50,6 +51,7 @@ import {
   GameState,
   MapNode,
   RegionId,
+  RoamingEntity,
   SoldierRole,
   TradeGoodId,
   TribeId,
@@ -302,18 +304,19 @@ export function App() {
     }
   };
 
-  const handleTapRoaming = (kind: 'caravan' | 'patrol') => {
+  const handleTapRoaming = (entity: RoamingEntity) => {
     sound.playClick();
-    if (kind === 'caravan') {
+    setState((s) => removeRoamingEntity(s, entity.id));
+    if (entity.kind === 'caravan') {
       setState((s) => ({
         ...s,
         activeDialogue: {
-          id: `roam_car_${s.day}`,
-          title: 'Yoldan Geçen Tüccar Kervanı',
+          id: `roam_car_${entity.id}`,
+          title: entity.name,
           speakerName: 'Kervanbaşı',
           speakerRole: 'Gezgin Anadolu Tüccarı',
           portrait: 'elci',
-          text: '"Selam olsun Beyim! Mallarımızı komşu şehre götürüyoruz. Yolda eşkıya kol geziyor; bize kısa bir eşlik eder misin, yoksa başka bir niyetin mi var?"',
+          text: `"Selam olsun Beyim! ${entity.name} ile yola çıktık. Yolda eşkıya kol geziyor; bize kısa bir eşlik eder misin, yoksa başka bir niyetin mi var?"`,
           choices: [
             {
               id: 'escort_roam',
@@ -327,7 +330,7 @@ export function App() {
                 akce: 48,
                 nam: 12,
                 moral: 4,
-                logText: 'Gezen kervana eşlik ettin; tüccar +48 Akçe kese bıraktı!',
+                logText: `${entity.name} güvenceye alındı; tüccar +48 Akçe kese bıraktı!`,
               },
             },
             {
@@ -341,7 +344,7 @@ export function App() {
                 azik: 8,
                 nam: -16,
                 moral: -8,
-                logText: 'Gezen tüccar kervanını yağmaladın (+85 Akçe, -16 Nam).',
+                logText: `${entity.name} yağmalandı (+85 Akçe, -16 Nam).`,
               },
             },
             { id: 'leave_roam', label: 'Yolun açık olsun', action: 'close' },
@@ -349,21 +352,21 @@ export function App() {
         },
       }));
     } else {
-      const patrolPow = Math.max(30, Math.round(squadPower * 0.78));
+      const patrolPow = entity.power || Math.max(30, Math.round(squadPower * 0.78));
       setState((s) => ({
         ...s,
         activeDialogue: {
-          id: `roam_pat_${s.day}`,
-          title: 'Gezen Eşkıya Devriyesi!',
+          id: `roam_pat_${entity.id}`,
+          title: entity.name,
           speakerName: 'Devriye Başı',
-          speakerRole: 'Yol Kesen Çapulcular',
+          speakerRole: 'Gezen Eşkıya Kolu',
           portrait: 'komutan',
           text: `"Vay vay, yolda av bulduk! ${patrolPow} gücündeki adamlarımla etrafını sardık. Çarpışacak mısın?"`,
           choices: [
             {
               id: 'ambush_patrol',
               label: 'Pusu Atıp Dağıt! (Hızlı Çarpışma)',
-              hint: squadPower >= patrolPow ? 'Üstünlük sende! (+55 Akçe, +16 Nam, +XP)' : 'Riskli çarpışma!',
+              hint: squadPower >= patrolPow ? 'Üstünlük sende! (+55 Akçe, +16 Nam)' : 'Riskli çarpışma!',
               tone: 'bold',
               action: 'event_effect',
               effect:
@@ -374,13 +377,13 @@ export function App() {
                       nam: 16,
                       moral: 6,
                       damageSquad: 8,
-                      logText: 'Gezen eşkıya devriyesini pusuya düşürüp dağıttın (+55 Akçe, +16 Nam)!',
+                      logText: `${entity.name} pusuya düşürülüp dağıtıldı (+55 Akçe, +16 Nam)!`,
                     }
                   : {
                       akce: -20,
                       moral: -10,
                       damageSquad: 18,
-                      logText: 'Eşkıya devriyesi sert çıktı; yaralanıp geri çekildin (-20 Akçe).',
+                      logText: `${entity.name} sert çıktı; yaralanıp geri çekildin (-20 Akçe).`,
                     },
             },
             { id: 'avoid_patrol', label: 'İzini Kaybettirip Uzaklaş', action: 'close' },

@@ -13,6 +13,7 @@ export interface WarriorDrawOpts {
   primaryColor: string;
   trimColor?: string;
   walkPhase: number;
+  bannerPhase?: number; // Separate gentle wind phase so banner waves even when standing still!
   attackSwing: number; // 0..1 swing animation
   hitFlash: number; // 0..1 flash white
   hasBanner?: boolean;
@@ -31,6 +32,7 @@ export function drawAnimatedWarrior(ctx: CanvasRenderingContext2D, opts: Warrior
     primaryColor,
     trimColor = '#fbbf24',
     walkPhase,
+    bannerPhase,
     attackSwing,
     hitFlash,
     hasBanner,
@@ -40,8 +42,10 @@ export function drawAnimatedWarrior(ctx: CanvasRenderingContext2D, opts: Warrior
   ctx.translate(x, y);
   ctx.scale(facing * scale, scale);
 
-  const bob = Math.abs(Math.sin(walkPhase)) * (mounted ? 2.5 : 1.8);
-  const stride = Math.sin(walkPhase);
+  const isMoving = Math.abs(walkPhase) > 0.0001;
+  const bob = isMoving ? Math.abs(Math.sin(walkPhase)) * (mounted ? 2.5 : 1.8) : 0;
+  const stride = isMoving ? Math.sin(walkPhase) : 0;
+  const windT = bannerPhase !== undefined ? bannerPhase : walkPhase;
 
   // Soft ground shadow
   ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
@@ -71,11 +75,11 @@ export function drawAnimatedWarrior(ctx: CanvasRenderingContext2D, opts: Warrior
     ctx.quadraticCurveTo(-22, -10, -21 + Math.sin(walkPhase * 1.4) * 3, -3);
     ctx.stroke();
 
-    // Articulated 4 galloping legs
+    // Articulated 4 legs (completely stationary when standing still!)
     ctx.strokeStyle = horseDark;
     ctx.lineWidth = 2.8;
     const drawLeg = (ox: number, phaseOffset: number) => {
-      const ang = Math.sin(walkPhase + phaseOffset) * 7;
+      const ang = isMoving ? Math.sin(walkPhase + phaseOffset) * 7 : 0;
       ctx.beginPath();
       ctx.moveTo(ox, -11 - bob * 0.4);
       ctx.lineTo(ox + ang * 0.55, -5);
@@ -156,7 +160,7 @@ export function drawAnimatedWarrior(ctx: CanvasRenderingContext2D, opts: Warrior
     ctx.lineTo(-7, -46 + riderOffsetY);
     ctx.stroke();
 
-    const wave = Math.sin(walkPhase * 1.5) * 3;
+    const wave = Math.sin(windT * 1.8) * 2.8;
     ctx.fillStyle = isEnemy ? '#7f1d1d' : '#dc2626';
     ctx.beginPath();
     ctx.moveTo(-7, -46 + riderOffsetY);

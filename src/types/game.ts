@@ -52,7 +52,7 @@ export interface EquipmentItem {
 
 export type BuildingId = 'otag' | 'demirci' | 'ahir' | 'sifahane' | 'ambar' | 'sur';
 export type TribeId = 'bozok' | 'kizilkaya' | 'yaylaci';
-export type CompanionId = 'turgut' | 'lokman' | 'kaya' | 'yunus';
+export type CompanionId = 'turgut' | 'lokman' | 'kaya' | 'yunus' | 'balaban' | 'gokce';
 
 export interface CompanionDef {
   id: CompanionId;
@@ -310,6 +310,7 @@ export interface GameState {
   quests: Quest[];
   companions: CompanionId[];
   caravans: PlayerCaravan[];
+  roamingEntities: RoamingEntity[];
   activeRaid: ActiveRaid | null;
   tournamentsWon: number;
 

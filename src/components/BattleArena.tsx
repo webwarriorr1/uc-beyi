@@ -348,7 +348,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, onFinish 
       shakeRef.current = 0.25;
       setBannerMsg('OK YAĞMURU! Gökyüzü oklarla karardı!');
       enemies.forEach((e) => {
-        const dmg = 22 + state.buildings.demirci * 4;
+        const dmg = 22 + state.buildings.demirci * 4 + (state.companions?.includes('gokce') ? 10 : 0);
         e.hp = Math.max(0, e.hp - dmg);
         e.hitFlash = 0.35;
         for (let k = 0; k < 2; k++) {
@@ -528,6 +528,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, onFinish 
 
             // Apply Live Player Stance + Enemy Counter Matchups!
             if (isFriendly) {
+              if (f.ranged && state.companions?.includes('gokce')) dmg = Math.round(dmg * 1.22);
               if (curStance === 'hucum' && !f.ranged) dmg = Math.round(dmg * 1.32);
               if (curStance === 'hilal' && f.ranged) dmg = Math.round(dmg * 1.18);
               if (curStance === 'ricat_vur') dmg = Math.round(dmg * 1.24);

@@ -7,6 +7,7 @@ import {
   MAX_CARAVANS,
   PORTRAIT_PATHS,
   RANKS,
+  REGIONS,
   SOLDIER_ROLES,
   TRADE_GOODS,
 } from '../data/worldData';
@@ -223,11 +224,15 @@ export const ObaSheet: React.FC<{
             const lv = state.buildings[bid];
             const isMax = lv >= def.maxLevel;
             const nextSpec = !isMax ? def.levels[lv] : null;
+            const bDisc = state.companions?.includes('balaban') ? 0.85 : 1.0;
+            const cAkce = nextSpec ? Math.round(nextSpec.costAkce * bDisc) : 0;
+            const cKereste = nextSpec ? Math.max(1, Math.round(nextSpec.costKereste * bDisc)) : 0;
+            const cDemir = nextSpec ? Math.max(1, Math.round(nextSpec.costDemir * bDisc)) : 0;
             const canAfford =
               !!nextSpec &&
-              state.akce >= nextSpec.costAkce &&
-              state.kereste >= nextSpec.costKereste &&
-              state.demir >= nextSpec.costDemir;
+              state.akce >= cAkce &&
+              state.kereste >= cKereste &&
+              state.demir >= cDemir;
 
             return (
               <div key={bid} className="item-card">
@@ -246,9 +251,9 @@ export const ObaSheet: React.FC<{
                     <p className="item-desc">Sonraki: <strong>{nextSpec.title}</strong> — {nextSpec.desc}</p>
                     <div className="item-foot">
                       <div className="cost-row">
-                        <span className={state.akce < nextSpec.costAkce ? 'lack' : ''}>🪙 {nextSpec.costAkce}</span>
-                        <span className={state.kereste < nextSpec.costKereste ? 'lack' : ''}>🪵 {nextSpec.costKereste}</span>
-                        <span className={state.demir < nextSpec.costDemir ? 'lack' : ''}>⛓️ {nextSpec.costDemir}</span>
+                        <span className={state.akce < cAkce ? 'lack' : ''}>🪙 {cAkce}</span>
+                        <span className={state.kereste < cKereste ? 'lack' : ''}>🪵 {cKereste}</span>
+                        <span className={state.demir < cDemir ? 'lack' : ''}>⛓️ {cDemir}</span>
                       </div>
                       <button className="btn-sm primary" disabled={!canAfford} onClick={() => onUpgrade(bid)}>
                         {lv === 0 ? 'İnşa Et' : 'Yükselt'}
@@ -318,7 +323,7 @@ export const SquadSheet: React.FC<{
             <Swords size={14} /> Askerler ({state.soldiers.length})
           </button>
           <button className={tab === 'companions' ? 'active' : ''} onClick={() => setTab('companions')}>
-            <Handshake size={14} /> Yoldaş ({myCompanions.length}/4)
+            <Handshake size={14} /> Yoldaş ({myCompanions.length}/6)
           </button>
           <button className={tab === 'gear' ? 'active' : ''} onClick={() => setTab('gear')}>
             <Shield size={14} /> Ekipman ({state.inventory.length})
@@ -334,6 +339,7 @@ export const SquadSheet: React.FC<{
               const def = COMPANIONS[cid];
               const owned = myCompanions.includes(cid);
               const locNode = state.nodes.find((n) => n.id === def.recruitNodeId);
+              const locRegion = locNode ? REGIONS.find((r) => r.id === locNode.regionId) : null;
               const isHere = state.currentNodeId === def.recruitNodeId;
               return (
                 <div key={cid} className={`item-card ${owned ? 'hero-card' : ''}`}>
@@ -356,7 +362,7 @@ export const SquadSheet: React.FC<{
                         Kat ({def.recruitCost}🪙)
                       </button>
                     ) : (
-                      <span className="lv-pill">📍 {locNode?.name}</span>
+                      <span className="lv-pill">📍 {locNode?.name} ({locRegion?.name.split(' ')[0]})</span>
                     )}
                   </div>
                   <p className="item-desc">{def.perkDesc}</p>

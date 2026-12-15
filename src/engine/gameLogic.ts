@@ -29,6 +29,7 @@ import {
   Quest,
   RankId,
   RegionId,
+  RoamingEntity,
   Season,
   Soldier,
   SoldierRole,
@@ -133,6 +134,7 @@ export function createInitialState(): GameState {
     quests: INITIAL_QUESTS.map((q) => ({ ...q })),
     companions: ['turgut'],
     caravans: [],
+    roamingEntities: [],
     activeRaid: null,
     tournamentsWon: 0,
 
@@ -435,6 +437,60 @@ export function advanceDay(state: GameState, steps = 1): GameState {
         hp: Math.min(s.maxHp, s.hp + hpGain),
       };
     });
+
+    // Dynamic Roaming Caravans & Bandit Patrols (NOT always present, random routes, one-way!)
+    const currentRoamers = (next.roamingEntities || []).filter((r) => {
+      // Expire entities naturally after 1–2 days so they never loop forever
+      return r.progress < 0.75;
+    }).map((r) => ({ ...r, progress: r.progress + 0.4 }));
+
+    const activeRegionNodes = next.nodes.filter((n) => n.regionId === next.activeRegionId);
+    const hasCaravanHere = currentRoamers.some((r) => r.regionId === next.activeRegionId && r.kind === 'caravan');
+    const hasPatrolHere = currentRoamers.some((r) => r.regionId === next.activeRegionId && r.kind === 'patrol');
+    const enemiesLeftHere = activeRegionNodes.filter((n) => n.controlledBy === 'enemy');
+
+    // ~36% chance a passing Merchant Caravan spawns between two random peaceful/trade nodes
+    if (!hasCaravanHere && activeRegionNodes.length >= 2 && Math.random() < 0.36) {
+      const safeNodes = activeRegionNodes.filter((n) => n.controlledBy !== 'enemy');
+      if (safeNodes.length >= 2) {
+        const a = safeNodes[Math.floor(Math.random() * safeNodes.length)];
+        const others = safeNodes.filter((n) => n.id !== a.id);
+        const b = others[Math.floor(Math.random() * others.length)];
+        const names = ['İpek Kervanı', 'Tuz & Baharat Kervanı', 'Halı Tüccarları', 'Kervansaray Kolu'];
+        currentRoamers.push({
+          id: `roam_car_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          kind: 'caravan',
+          regionId: next.activeRegionId,
+          name: names[Math.floor(Math.random() * names.length)],
+          power: 25,
+          fromNodeId: a.id,
+          toNodeId: b.id,
+          progress: 0.05,
+          speed: 0.032 + Math.random() * 0.015,
+        });
+      }
+    }
+
+    // ~32% chance a Bandit Patrol emerges from a random enemy stronghold toward another random node!
+    if (!hasPatrolHere && enemiesLeftHere.length > 0 && Math.random() < (next.timeOfDay === 'gece' ? 0.45 : 0.3)) {
+      const origin = enemiesLeftHere[Math.floor(Math.random() * enemiesLeftHere.length)];
+      const targets = activeRegionNodes.filter((n) => n.id !== origin.id);
+      if (targets.length > 0) {
+        const dest = targets[Math.floor(Math.random() * targets.length)];
+        currentRoamers.push({
+          id: `roam_pat_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          kind: 'patrol',
+          regionId: next.activeRegionId,
+          name: `${origin.name} Devriyesi`,
+          power: Math.round((origin.enemyPower || 45) * 0.62),
+          fromNodeId: origin.id,
+          toNodeId: dest.id,
+          progress: 0.05,
+          speed: 0.038 + Math.random() * 0.015,
+        });
+      }
+    }
+    next.roamingEntities = currentRoamers;
 
     // Fortress Raid countdown or new Raid event on captured player strongholds!
     if (next.activeRaid) {
@@ -944,15 +1000,19 @@ export function upgradeBuilding(state: GameState, id: BuildingId): GameState {
   const curLv = state.buildings[id];
   if (curLv >= def.maxLevel) return state;
   const spec = def.levels[curLv];
-  if (state.akce < spec.costAkce || state.kereste < spec.costKereste || state.demir < spec.costDemir) {
+  const disc = state.companions?.includes('balaban') ? 0.85 : 1.0;
+  const costAkce = Math.round(spec.costAkce * disc);
+  const costKereste = Math.max(1, Math.round(spec.costKereste * disc));
+  const costDemir = Math.max(1, Math.round(spec.costDemir * disc));
+  if (state.akce < costAkce || state.kereste < costKereste || state.demir < costDemir) {
     return state;
   }
 
   const next: GameState = {
     ...state,
-    akce: state.akce - spec.costAkce,
-    kereste: state.kereste - spec.costKereste,
-    demir: state.demir - spec.costDemir,
+    akce: state.akce - costAkce,
+    kereste: state.kereste - costKereste,
+    demir: state.demir - costDemir,
     buildings: { ...state.buildings, [id]: curLv + 1 },
     nam: state.nam + 12,
     moral: Math.min(100, state.moral + 4),
@@ -960,6 +1020,13 @@ export function upgradeBuilding(state: GameState, id: BuildingId): GameState {
   };
 
   return syncRankAndQuests(next);
+}
+
+export function removeRoamingEntity(state: GameState, entityId: string): GameState {
+  return {
+    ...state,
+    roamingEntities: (state.roamingEntities || []).filter((r) => r.id !== entityId),
+  };
 }
 
 export function recruitSoldier(state: GameState, role: SoldierRole): GameState {

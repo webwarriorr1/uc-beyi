@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { GameState, MapNode, RegionId } from '../types/game';
+import { GameState, MapNode, RegionId, RoamingEntity } from '../types/game';
 import { REGIONS, SCENE_ASSETS } from '../data/worldData';
 import { getActiveMainQuest, getTotalObaLevel } from '../engine/gameLogic';
 import { drawAnimatedWarrior } from '../engine/warriorRenderer';
@@ -22,7 +22,7 @@ interface WorldCanvasProps {
   activeMarch: ActiveMarch | null;
   onSelectNode: (node: MapNode) => void;
   onSelectRegion: (regionId: RegionId) => void;
-  onTapRoaming?: (kind: 'caravan' | 'patrol') => void;
+  onTapRoaming?: (entity: RoamingEntity) => void;
 }
 
 interface WeatherParticle {
@@ -56,10 +56,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   const regionImgRef = useRef<HTMLImageElement | null>(null);
   const particlesRef = useRef<WeatherParticle[]>([]);
   const dustRef = useRef<DustPuff[]>([]);
-  const roamingPosRef = useRef<{ caravan: { x: number; y: number }; patrol: { x: number; y: number } }>({
-    caravan: { x: -100, y: -100 },
-    patrol: { x: -100, y: -100 },
-  });
+  const roamingHitsRef = useRef<{ entity: RoamingEntity; x: number; y: number }[]>([]);
+  const roamingAnimRef = useRef<Record<string, number>>({});
 
   const stateRef = useRef(state);
   const viewRef = useRef(mapView);
@@ -687,6 +685,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           hasBanner: true,
         });
       } else if (curNode) {
+        // Stationary warband: horse & legs stand COMPLETELY STILL; only banner flutters softly in the wind!
         const rp = toScreen(curNode.x, curNode.y);
         drawAnimatedWarrior(ctx, {
           x: rp.sx - 22,
@@ -697,7 +696,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           isHero: true,
           primaryColor: '#b91c1c',
           trimColor: '#fde047',
-          walkPhase: t * 2.2,
+          walkPhase: 0,
+          bannerPhase: t * 2.4,
           attackSwing: 0,
           hitFlash: 0,
           hasBanner: true,
@@ -716,40 +716,40 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         return true;
       });
 
-      // Live Roaming Merchant Caravan & Bandit Patrol gliding along regional roads!
-      if (regionNodes.length >= 4) {
-        const cA = toScreen(regionNodes[0].x, regionNodes[0].y);
-        const cB = toScreen(regionNodes[1].x, regionNodes[1].y);
-        const cU = 0.5 + 0.45 * Math.sin(t * 0.22);
-        const carPt = evalQuad(cA.sx, cA.sy, cB.sx, cB.sy, cU);
-        roamingPosRef.current.caravan = carPt;
+      // Dynamic One-Way Roaming Caravans & Patrols (only when spawned on random routes, disappear on arrival!)
+      const activeRoamers = (st.roamingEntities || []).filter((r) => r.regionId === st.activeRegionId);
+      const hitList: { entity: RoamingEntity; x: number; y: number }[] = [];
+      for (const r of activeRoamers) {
+        const nFrom = regionNodes.find((n) => n.id === r.fromNodeId);
+        const nTo = regionNodes.find((n) => n.id === r.toNodeId);
+        if (!nFrom || !nTo) continue;
 
-        ctx.fillStyle = 'rgba(24, 18, 12, 0.88)';
+        if (roamingAnimRef.current[r.id] === undefined) {
+          roamingAnimRef.current[r.id] = r.progress;
+        } else {
+          roamingAnimRef.current[r.id] += r.speed * 0.016;
+        }
+        const u = roamingAnimRef.current[r.id];
+        if (u >= 0.98) continue; // Reached destination & left the road!
+
+        const pA = toScreen(nFrom.x, nFrom.y);
+        const pB = toScreen(nTo.x, nTo.y);
+        const pt = evalQuad(pA.sx, pA.sy, pB.sx, pB.sy, u);
+        hitList.push({ entity: r, x: pt.x, y: pt.y });
+
+        const isCaravan = r.kind === 'caravan';
+        ctx.fillStyle = isCaravan ? 'rgba(24, 18, 12, 0.9)' : 'rgba(85, 16, 16, 0.92)';
         ctx.beginPath();
-        ctx.roundRect(carPt.x - 16, carPt.y - 12, 32, 22, 9);
+        ctx.roundRect(pt.x - 16, pt.y - 12, 32, 22, 9);
         ctx.fill();
-        ctx.strokeStyle = '#fbbf24';
+        ctx.strokeStyle = isCaravan ? '#fbbf24' : '#f87171';
         ctx.lineWidth = 1.5;
         ctx.stroke();
         ctx.font = '13px Inter, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('🐪', carPt.x, carPt.y + 4);
-
-        const pA = toScreen(regionNodes[2].x, regionNodes[2].y);
-        const pB = toScreen(regionNodes[regionNodes.length - 1].x, regionNodes[regionNodes.length - 1].y);
-        const pU = 0.5 + 0.44 * Math.sin(t * 0.27 + 1.8);
-        const patPt = evalQuad(pA.sx, pA.sy, pB.sx, pB.sy, pU);
-        roamingPosRef.current.patrol = patPt;
-
-        ctx.fillStyle = 'rgba(85, 16, 16, 0.9)';
-        ctx.beginPath();
-        ctx.roundRect(patPt.x - 15, patPt.y - 12, 30, 22, 9);
-        ctx.fill();
-        ctx.strokeStyle = '#f87171';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        ctx.fillText('☠️', patPt.x, patPt.y + 4);
+        ctx.fillText(isCaravan ? '🐪' : '☠️', pt.x, pt.y + 4);
       }
+      roamingHitsRef.current = hitList;
 
       // Live climate atmosphere (rain, snowstorm, fog, heat, night!)
       drawClimateAtmosphere(ctx, w, h, t, st.season, st.timeOfDay, st.weather);
@@ -811,17 +811,13 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       return;
     }
 
-    // Check tap on live roaming Merchant Caravan or Bandit Patrol!
+    // Check tap on dynamic roaming Merchant Caravan or Bandit Patrol!
     if (onTapRoaming) {
-      const cPt = roamingPosRef.current.caravan;
-      if (Math.hypot(cx - cPt.x, cy - cPt.y) < 28) {
-        onTapRoaming('caravan');
-        return;
-      }
-      const pPt = roamingPosRef.current.patrol;
-      if (Math.hypot(cx - pPt.x, cy - pPt.y) < 28) {
-        onTapRoaming('patrol');
-        return;
+      for (const hit of roamingHitsRef.current) {
+        if (Math.hypot(cx - hit.x, cy - hit.y) < 30) {
+          onTapRoaming(hit.entity);
+          return;
+        }
       }
     }
   };

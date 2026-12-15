@@ -352,10 +352,13 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
           facingRef.current = dir;
           playerXRef.current += dir * Math.min(Math.abs(diff), dt * 0.22);
           walkPhaseRef.current += dt * 11;
-        } else if (pendingActionRef.current) {
-          const act = pendingActionRef.current;
-          pendingActionRef.current = null;
-          onAction(act);
+        } else {
+          walkPhaseRef.current = 0;
+          if (pendingActionRef.current) {
+            const act = pendingActionRef.current;
+            pendingActionRef.current = null;
+            onAction(act);
+          }
         }
       }
 
