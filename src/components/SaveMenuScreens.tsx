@@ -6,6 +6,7 @@ import {
   SaveSlotSummary,
 } from '../engine/saveManager';
 import { sound } from '../engine/sound';
+import { APP_VERSION, forceFreshReload } from '../version';
 import {
   Play,
   Plus,
@@ -17,6 +18,7 @@ import {
   Volume2,
   VolumeX,
   Check,
+  RefreshCw,
 } from 'lucide-react';
 
 interface MainMenuScreenProps {
@@ -87,7 +89,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
           <div className="slots-section">
             <div className="slots-heading">
               <span>KAYIT YUVALARI (3 YUVA)</span>
-              <small>Otomatik & Elle Kayıt</small>
+              <small>v{APP_VERSION} • Otomatik Kayıt</small>
             </div>
 
             {([1, 2, 3] as SaveSlotId[]).map((slotId) => {
@@ -263,7 +265,7 @@ export const InGameMenuModal: React.FC<InGameMenuModalProps> = ({
       <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-header">
           <div>
-            <div className="eyebrow">OYUN MENÜSÜ • AKTİF YUVA {activeSlot}</div>
+            <div className="eyebrow">OYUN MENÜSÜ • YUVA {activeSlot} • v{APP_VERSION}</div>
             <h2>Kayıt & Ayarlar</h2>
           </div>
           <button className="icon-btn-sm" onClick={onClose}>
@@ -363,9 +365,20 @@ export const InGameMenuModal: React.FC<InGameMenuModalProps> = ({
           })}
         </div>
 
-        <button className="btn-secondary full" onClick={onSaveAndExit}>
-          <Home size={15} /> Kaydet ve Ana Ekrana Dön
-        </button>
+        <div className="menu-toggles-row">
+          <button
+            className="btn-secondary"
+            onClick={() => {
+              onManualSave(activeSlot);
+              forceFreshReload();
+            }}
+          >
+            <RefreshCw size={14} /> Güncelle
+          </button>
+          <button className="btn-secondary" onClick={onSaveAndExit}>
+            <Home size={14} /> Ana Ekran
+          </button>
+        </div>
       </div>
     </div>
   );

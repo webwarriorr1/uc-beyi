@@ -46,6 +46,7 @@ import {
 import { buildSettlementNpcDialogue } from './data/events';
 import { DAYS_PER_SEASON, RANKS, REGIONS, SEASON_INFO, TIME_INFO, WEATHER_INFO } from './data/worldData';
 import { sound } from './engine/sound';
+import { checkForFreshBuild, forceFreshReload } from './version';
 import {
   BuildingId,
   DialogueChoice,
@@ -198,8 +199,24 @@ export function App() {
     const handleVisibility = () => {
       if (document.visibilityState === 'hidden') {
         handleExitSave();
+      } else if (document.visibilityState === 'visible') {
+        checkForFreshBuild().then((remoteVer) => {
+          if (remoteVer && sessionStorage.getItem('ucbeyi_reloaded_ver') !== remoteVer) {
+            handleExitSave();
+            sessionStorage.setItem('ucbeyi_reloaded_ver', remoteVer);
+            forceFreshReload(remoteVer);
+          }
+        });
       }
     };
+
+    // Check once on startup to bypass iOS PWA 10-minute index.html cache automatically
+    checkForFreshBuild().then((remoteVer) => {
+      if (remoteVer && sessionStorage.getItem('ucbeyi_reloaded_ver') !== remoteVer) {
+        sessionStorage.setItem('ucbeyi_reloaded_ver', remoteVer);
+        forceFreshReload(remoteVer);
+      }
+    });
 
     window.addEventListener('beforeunload', handleExitSave);
     window.addEventListener('pagehide', handleExitSave);

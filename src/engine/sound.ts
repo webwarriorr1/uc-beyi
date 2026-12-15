@@ -330,29 +330,29 @@ class SoundEngine {
     // 1. DISTINCT CONTINUOUS ENVIRONMENT BEDS (zero white-noise water hiss!)
     if (this.scene === 'map') {
       // Expansive, calm Anatolian Steppe warm drone (D3 + A3) + very gentle mountain breeze low-passed deeply
-      this.addWarmDrone(ctx, master, stops, [146.8, 220.0], 340, 0.048, 0.11);
-      this.addBrownBed(ctx, master, stops, 'lowpass', 175, 0.7, 0.028, 0.13);
+      this.addWarmDrone(ctx, master, stops, [146.8, 220.0], 350, 0.056, 0.11);
+      this.addBrownBed(ctx, master, stops, 'lowpass', 175, 0.7, 0.032, 0.13);
     } else if (this.scene === 'oba') {
       // Cozy Oba Hearth: warm deep fire ember rumble + intimate G2-D3 drone
-      this.addBrownBed(ctx, master, stops, 'lowpass', 150, 0.9, 0.065, 0.35);
-      this.addWarmDrone(ctx, master, stops, [98.0, 146.8], 260, 0.036, 0.09);
+      this.addBrownBed(ctx, master, stops, 'lowpass', 155, 0.9, 0.075, 0.35);
+      this.addWarmDrone(ctx, master, stops, [98.0, 146.8], 270, 0.042, 0.09);
 
       // Authentic dry campfire wood crackles ONLY (short 7ms foley pop, NEVER a pitched "dınn"!)
       this.eventTimer = window.setInterval(() => {
         if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
         if (Math.random() < 0.65) {
-          this.foleyBurst(0.011, 'bandpass', 1600 + Math.random() * 1400, 3.0, 0.038);
+          this.foleyBurst(0.011, 'bandpass', 1600 + Math.random() * 1400, 3.0, 0.042);
           if (Math.random() < 0.35) {
             setTimeout(() => {
-              this.foleyBurst(0.009, 'bandpass', 1900 + Math.random() * 1200, 3.2, 0.025);
+              this.foleyBurst(0.009, 'bandpass', 1900 + Math.random() * 1200, 3.2, 0.028);
             }, 70 + Math.random() * 80);
           }
         }
       }, 950);
     } else if (this.scene === 'city') {
       // Living Seljuk City Bazaar: warm distant town murmur (deep modulated brown bed) + calm modal drone
-      this.addBrownBed(ctx, master, stops, 'bandpass', 240, 0.85, 0.055, 0.26);
-      this.addWarmDrone(ctx, master, stops, [130.8, 196.0], 310, 0.032, 0.12);
+      this.addBrownBed(ctx, master, stops, 'bandpass', 240, 0.85, 0.068, 0.26);
+      this.addWarmDrone(ctx, master, stops, [130.8, 196.0], 320, 0.04, 0.12);
 
       // Occasional distant soft town bustle (muffled cart wood creak or soft distant blacksmith strike, low & natural)
       this.eventTimer = window.setInterval(() => {
