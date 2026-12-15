@@ -78,16 +78,10 @@ button:disabled {
   overflow: hidden;
 }
 
-/* Guarantee solid dark cap below iPhone Dynamic Island & status bar on ALL iOS standalone PWAs */
+/* Pad ONLY when iOS standalone WebView extends full-bleed behind Dynamic Island (prevents double black bar!) */
 @media (max-width: 500px) {
-  html.ios-standalone {
-    --safe-top: max(58px, env(safe-area-inset-top, 58px));
-  }
-}
-
-@media (display-mode: standalone) and (max-width: 500px) {
-  :root {
-    --safe-top: max(58px, env(safe-area-inset-top, 58px));
+  html.ios-fullbleed-standalone {
+    --safe-top: max(54px, env(safe-area-inset-top, 54px));
   }
 }
 

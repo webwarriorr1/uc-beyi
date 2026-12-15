@@ -165,6 +165,15 @@ export function App() {
     sound.syncAmbience(state.weather || 'acik', !inMenu && state.started, currentScene);
   }, [state.muted, state.weather, state.activeBattleNodeId, state.insideNodeId, state.nodes, inMenu, state.started]);
 
+  // Continuous galloping horse hooves for the EXACT duration of marching across the map
+  useEffect(() => {
+    if (activeMarch && !state.muted) {
+      sound.startMarchLoop();
+      return () => sound.stopMarchLoop();
+    }
+    sound.stopMarchLoop();
+  }, [activeMarch, state.muted]);
+
   // Auto-save whenever day, battles, quests, buildings, or location meaningfully changes!
   useEffect(() => {
     if (inMenu || !state.started) return;
@@ -274,7 +283,6 @@ export function App() {
     const toReg = REGIONS.find((r) => r.id === regionId);
     if (!toReg) return;
 
-    sound.playMarch();
     setSelectedNodeId(null);
     const durationMs = travelMeta.durationMs;
     setActiveMarch({
@@ -305,7 +313,6 @@ export function App() {
     const target = state.nodes.find((n) => n.id === targetId);
     if (!target) return;
 
-    sound.playMarch();
     setSelectedNodeId(null);
     const durationMs = travelMeta.durationMs;
     setActiveMarch({

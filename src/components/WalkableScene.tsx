@@ -322,6 +322,8 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
 
     let last = performance.now();
     let checkTimer = 0;
+    let stepCooldown = 0.05;
+    let stepLeft = true;
     let raf = 0;
 
     const render = (now: number) => {
@@ -339,12 +341,14 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       const worldW = node.type === 'city' ? Math.max(w * 2.4, 1040) : Math.max(w * 2.2, 920);
       const groundY = h * 0.78;
 
+      let isMoving = false;
       if (moveDirRef.current !== 0) {
         playerXRef.current = Math.max(0.06, Math.min(0.94, playerXRef.current + moveDirRef.current * dt * 0.2));
         targetXRef.current = playerXRef.current;
         facingRef.current = moveDirRef.current;
         walkPhaseRef.current += dt * 11;
         pendingActionRef.current = null;
+        isMoving = true;
       } else {
         const diff = targetXRef.current - playerXRef.current;
         if (Math.abs(diff) > 0.005) {
@@ -352,6 +356,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
           facingRef.current = dir;
           playerXRef.current += dir * Math.min(Math.abs(diff), dt * 0.22);
           walkPhaseRef.current += dt * 11;
+          isMoving = true;
         } else {
           walkPhaseRef.current = 0;
           if (pendingActionRef.current) {
@@ -360,6 +365,17 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
             onAction(act);
           }
         }
+      }
+
+      if (isMoving) {
+        stepCooldown -= dt;
+        if (stepCooldown <= 0) {
+          sound.playFootstep(node.type === 'city' ? 'stone' : 'dirt', stepLeft);
+          stepLeft = !stepLeft;
+          stepCooldown = node.type === 'city' ? 0.31 : 0.35;
+        }
+      } else {
+        stepCooldown = 0.05;
       }
 
       for (const wk of walkersRef.current) {
