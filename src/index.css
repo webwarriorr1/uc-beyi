@@ -863,10 +863,10 @@ button:disabled {
 .bottom-hud {
   background: linear-gradient(180deg, #251d17 0%, #15100d 100%);
   border-top: 2px solid var(--border-brass);
-  padding: 8px 10px calc(14px + env(safe-area-inset-bottom, 0px));
+  padding: 8px 10px max(8px, calc(env(safe-area-inset-bottom, 0px) * 0.42));
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   z-index: 5;
 }
 
@@ -1646,7 +1646,7 @@ button:disabled {
 .battle-hud-bottom {
   background: linear-gradient(180deg, #251d17 0%, #15100d 100%);
   border-top: 2px solid var(--border-brass);
-  padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 12px max(10px, calc(env(safe-area-inset-bottom, 0px) * 0.42));
   display: flex;
   flex-direction: column;
   gap: 8px;
