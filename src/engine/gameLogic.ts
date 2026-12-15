@@ -1,10 +1,13 @@
 import {
   BUILDINGS,
+  CARAVAN_COST,
+  COMPANIONS,
   DAYS_PER_SEASON,
   EQUIPMENT_CATALOG,
   INITIAL_NODES,
   INITIAL_QUESTS,
   INITIAL_TRIBES,
+  MAX_CARAVANS,
   RANKS,
   REGIONS,
   SEASON_INFO,
@@ -18,6 +21,7 @@ import { buildPreBattleParley, computeQuickSquadPower, rollRoadEvent } from '../
 import {
   BattleResultSummary,
   BuildingId,
+  CompanionId,
   DialogueChoice,
   EquipmentItem,
   GameState,
@@ -86,8 +90,9 @@ export function getTravelDetails(state: GameState): { days: number; durationMs: 
   const w = WEATHER_INFO[state.weather || 'acik'];
   const t = TIME_INFO[state.timeOfDay || 'ogle'];
   const ahirSpeed = state.buildings.ahir >= 2 ? 0.88 : 1.0;
+  const kayaSpeed = state.companions?.includes('kaya') ? 0.78 : 1.0;
   const days = w.travelDays;
-  const durationMs = Math.round((1050 / w.marchSpeedMult) * t.travelDelayMult * ahirSpeed);
+  const durationMs = Math.round((1050 / w.marchSpeedMult) * t.travelDelayMult * ahirSpeed * kayaSpeed);
   const label = days > 1 ? `${days} Gün (${w.name})` : state.timeOfDay === 'gece' ? '1 Gün (Gece Yavaş)' : '1 Gün';
   return { days, durationMs, label };
 }
@@ -126,6 +131,10 @@ export function createInitialState(): GameState {
     buildings: { otag: 0, demirci: 0, ahir: 0, sifahane: 0, ambar: 0, sur: 0 },
     tribes: JSON.parse(JSON.stringify(INITIAL_TRIBES)),
     quests: INITIAL_QUESTS.map((q) => ({ ...q })),
+    companions: ['turgut'],
+    caravans: [],
+    activeRaid: null,
+    tournamentsWon: 0,
 
     battlesWon: 0,
     battlesLost: 0,
@@ -250,6 +259,15 @@ export function getDailyPassiveIncome(state: GameState): {
   if (state.tribes.yaylaci.tradePact) {
     akce += 8;
     azik += 4;
+  }
+
+  // Own Trade Caravans income (boosted +25% by Tüccar Yunus!)
+  const yunusMult = state.companions?.includes('yunus') ? 1.25 : 1.0;
+  for (const cv of state.caravans || []) {
+    if (cv.active) {
+      akce += Math.round(cv.dailyAkce * yunusMult);
+      azik += cv.dailyAzik;
+    }
   }
 
   return { akce, azik, demir, kereste, nam };
@@ -404,17 +422,57 @@ export function advanceDay(state: GameState, steps = 1): GameState {
       next.logs = addLog(next, 'Azık tükendi! Birlik açlık çekiyor (-12 Moral).', 'warn');
     }
 
-    const healRate = next.buildings.sifahane >= 1 ? 2 : 1;
+    const healRate = (next.buildings.sifahane >= 1 ? 2 : 1) + (next.companions?.includes('lokman') ? 1 : 0);
     const atOba = next.currentNodeId === 'player_oba';
     next.soldiers = next.soldiers.map((s) => {
-      const woundedDays = Math.max(0, s.woundedDays - (atOba ? healRate : 1));
-      const hpGain = atOba && next.buildings.sifahane >= 2 ? s.maxHp : atOba ? 14 : 6;
+      const woundedDays = Math.max(0, s.woundedDays - (atOba ? healRate : next.companions?.includes('lokman') ? 2 : 1));
+      const hpGain =
+        (atOba && next.buildings.sifahane >= 2 ? s.maxHp : atOba ? 14 : 6) +
+        (next.companions?.includes('lokman') ? 8 : 0);
       return {
         ...s,
         woundedDays,
         hp: Math.min(s.maxHp, s.hp + hpGain),
       };
     });
+
+    // Fortress Raid countdown or new Raid event on captured player strongholds!
+    if (next.activeRaid) {
+      const left = next.activeRaid.daysLeft - 1;
+      if (left <= 0) {
+        const lostAkce = Math.min(next.akce, 55);
+        next.akce -= lostAkce;
+        next.moral = Math.max(5, next.moral - 8);
+        next.logs = addLog(
+          next,
+          `⚠️ BASKIN YAĞMASI! ${next.activeRaid.nodeName} savunulamadığı için düşman -${lostAkce} Akçe yağmaladı!`,
+          'warn'
+        );
+        next.activeRaid = null;
+      } else {
+        next.activeRaid = { ...next.activeRaid, daysLeft: left };
+      }
+    } else if (next.day > 5 && Math.random() < 0.14) {
+      const playerStrongholds = next.nodes.filter(
+        (n) => n.controlledBy === 'player' && n.id !== 'player_oba'
+      );
+      if (playerStrongholds.length > 0) {
+        const target = playerStrongholds[Math.floor(Math.random() * playerStrongholds.length)];
+        next.activeRaid = {
+          nodeId: target.id,
+          nodeName: target.name,
+          regionId: target.regionId,
+          enemyPower: Math.round((target.enemyPower || 55) * 0.78),
+          enemyName: `${target.name} Baskıncıları`,
+          daysLeft: 3,
+        };
+        next.logs = addLog(
+          next,
+          `🚨 BASKIN HABERİ! Düşman ${target.name} üzerine yürüyor (3 gün içinde savun veya garnizon öde)!`,
+          'warn'
+        );
+      }
+    }
 
     if (next.buildings.sifahane >= 3) {
       next.moral = Math.min(100, next.moral + 2);
@@ -533,7 +591,8 @@ export function performCampAction(
     const baseFood = isForest ? 13 : 7;
     const bonusFood = Math.floor(Math.random() * (isForest ? 7 : 5));
     const winterPenalty = next.season === 'kis' ? 0.65 : 1;
-    const foodFound = Math.max(3, Math.round((baseFood + bonusFood) * winterPenalty));
+    const kayaMult = next.companions?.includes('kaya') ? 1.35 : 1;
+    const foodFound = Math.max(3, Math.round((baseFood + bonusFood) * winterPenalty * kayaMult));
     const woodFound = isForest ? 3 + Math.floor(Math.random() * 3) : 1;
     next.azik += foodFound;
     next.kereste += woodFound;
@@ -736,7 +795,8 @@ export function resolveBattleOutcome(
   let capturedNode = false;
 
   const deathReduction =
-    next.buildings.sifahane === 1 ? 0.08 : next.buildings.sifahane === 2 ? 0.15 : next.buildings.sifahane >= 3 ? 0.22 : 0;
+    (next.buildings.sifahane === 1 ? 0.08 : next.buildings.sifahane === 2 ? 0.15 : next.buildings.sifahane >= 3 ? 0.22 : 0) +
+    (next.companions?.includes('lokman') ? 0.15 : 0);
 
   if (outcome === 'victory') {
     next.battlesWon += 1;
@@ -1091,6 +1151,112 @@ export function claimQuestReward(state: GameState, questId: string): GameState {
 
 function nextMoral(cur: number, delta: number) {
   return Math.max(5, Math.min(100, cur + delta));
+}
+
+export function recruitCompanion(state: GameState, id: CompanionId): GameState {
+  const def = COMPANIONS[id];
+  if (!def) return state;
+  if (state.companions?.includes(id)) return state;
+  if (state.akce < def.recruitCost) return state;
+
+  return syncRankAndQuests({
+    ...state,
+    akce: state.akce - def.recruitCost,
+    companions: [...(state.companions || ['turgut']), id],
+    nam: state.nam + 10,
+    moral: Math.min(100, state.moral + 6),
+    logs: addLog(state, `${def.name} (${def.title}) yoldaşın olarak bölüğe katıldı! (${def.perkTitle})`, 'good'),
+  });
+}
+
+export function launchPlayerCaravan(state: GameState): GameState {
+  const existing = state.caravans || [];
+  if (existing.length >= MAX_CARAVANS || state.akce < CARAVAN_COST) return state;
+  const routeName = existing.length === 0 ? 'Söğüt ↔ Karahisar Kervanı' : 'Yaylacı ↔ Han-ı Kebir Kervanı';
+  const regionId: RegionId = existing.length === 0 ? 'bati_uc' : 'ic_bozkir';
+  return syncRankAndQuests({
+    ...state,
+    akce: state.akce - CARAVAN_COST,
+    caravans: [
+      ...existing,
+      {
+        id: `cv_${Date.now()}`,
+        routeName,
+        regionId,
+        dailyAkce: 26,
+        dailyAzik: 2,
+        active: true,
+      },
+    ],
+    nam: state.nam + 14,
+    logs: addLog(state, `Yeni Ticaret Kervanı yola çıktı: ${routeName} (+26 Akçe/gün)!`, 'good'),
+  });
+}
+
+export function tavernFeast(state: GameState): GameState {
+  if (state.akce < 20) return state;
+  return {
+    ...state,
+    akce: state.akce - 20,
+    moral: Math.min(100, state.moral + 16),
+    soldiers: state.soldiers.map((s) => ({
+      ...s,
+      hp: Math.min(s.maxHp, s.hp + 18),
+    })),
+    logs: addLog(state, 'Handa askerlere sıcak aş ve şerbet ikram ettin (+16 Dirlik, +18 Can)!', 'good'),
+  };
+}
+
+export function resolveRaidByGarrison(state: GameState): GameState {
+  if (!state.activeRaid || state.akce < 40) return state;
+  const name = state.activeRaid.nodeName;
+  return syncRankAndQuests({
+    ...state,
+    akce: state.akce - 40,
+    nam: state.nam + 8,
+    activeRaid: null,
+    logs: addLog(state, `${name} garnizonu takviye edilip düşman baskını püskürtüldü (-40 Akçe, +8 Nam).`, 'good'),
+  });
+}
+
+export function resolveRaidDefenseVictory(state: GameState): GameState {
+  if (!state.activeRaid) return state;
+  const name = state.activeRaid.nodeName;
+  return syncRankAndQuests({
+    ...state,
+    akce: state.akce + 75,
+    nam: state.nam + 28,
+    moral: Math.min(100, state.moral + 10),
+    battlesWon: state.battlesWon + 1,
+    activeRaid: null,
+    logs: addLog(state, `SAVUNMA ZAFERİ! ${name} baskıncıları dağıtıldı (+75 Akçe, +28 Nam)!`, 'battle'),
+  });
+}
+
+export function resolveTournamentResult(
+  state: GameState,
+  won: boolean,
+  wager: number,
+  cityName: string
+): GameState {
+  if (won) {
+    const prize = wager === 0 ? 35 : wager === 40 ? 115 : 220;
+    const namGain = wager === 0 ? 12 : wager === 40 ? 18 : 26;
+    return syncRankAndQuests({
+      ...state,
+      akce: state.akce + prize - wager,
+      nam: state.nam + namGain,
+      moral: Math.min(100, state.moral + 8),
+      tournamentsWon: (state.tournamentsWon || 0) + 1,
+      logs: addLog(state, `🏆 ${cityName} Turnuvası Şampiyonu! (+${prize - wager} net Akçe, +${namGain} Nam)`, 'good'),
+    });
+  }
+  return {
+    ...state,
+    akce: Math.max(0, state.akce - wager),
+    moral: Math.max(10, state.moral - 4),
+    logs: addLog(state, `${cityName} turnuvasında rakibe yenildin (${wager > 0 ? `-${wager} Akçe` : 'tecrübe kazandın'}).`, 'warn'),
+  };
 }
 
 export { computeQuickSquadPower };

@@ -2,7 +2,8 @@ import { DialogueChoice, DialogueEvent, GameState, MapNode } from '../types/game
 
 export function computeQuickSquadPower(state: GameState): number {
   const smithAtk =
-    state.buildings.demirci === 1 ? 3 : state.buildings.demirci === 2 ? 6 : state.buildings.demirci >= 3 ? 10 : 0;
+    (state.buildings.demirci === 1 ? 3 : state.buildings.demirci === 2 ? 6 : state.buildings.demirci >= 3 ? 10 : 0) +
+    (state.companions?.includes('turgut') ? 3 : 0);
   const smithDef =
     state.buildings.demirci === 1 ? 2 : state.buildings.demirci === 2 ? 4 : state.buildings.demirci >= 3 ? 7 : 0;
   const eqAtk =

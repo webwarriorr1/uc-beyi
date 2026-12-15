@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import {
   BUILDINGS,
+  CARAVAN_COST,
+  COMPANIONS,
   EQUIPMENT_CATALOG,
+  MAX_CARAVANS,
   PORTRAIT_PATHS,
   RANKS,
   SOLDIER_ROLES,
@@ -16,6 +19,7 @@ import {
 } from '../engine/gameLogic';
 import {
   BuildingId,
+  CompanionId,
   DialogueChoice,
   EquipmentItem,
   GameState,
@@ -152,17 +156,20 @@ export const BattleResultModal: React.FC<{
 export const ObaSheet: React.FC<{
   state: GameState;
   onUpgrade: (id: BuildingId) => void;
+  onLaunchCaravan: () => void;
   onClose: () => void;
-}> = ({ state, onUpgrade, onClose }) => {
+}> = ({ state, onUpgrade, onLaunchCaravan, onClose }) => {
   const income = getDailyPassiveIncome(state);
   const upkeep = getDailyUpkeep(state);
+  const caravans = state.caravans || [];
+  const yunusActive = state.companions?.includes('yunus');
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-header">
           <div>
-            <div className="eyebrow">KALICI ÜS İNŞASI</div>
+            <div className="eyebrow">KALICI ÜS & KERVAN EKONOMİSİ</div>
             <h2>{getObaStageName(state)}</h2>
           </div>
           <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
@@ -180,6 +187,37 @@ export const ObaSheet: React.FC<{
         </div>
 
         <div className="scroll-list">
+          {/* Own Trade Caravans Box */}
+          <div className="item-card hero-card">
+            <div className="item-head">
+              <div className="item-title">
+                <span className="emoji">🐪</span>
+                <div>
+                  <strong>Kendi Ticaret Kervanların ({caravans.length}/{MAX_CARAVANS})</strong>
+                  <small>
+                    Her kervan günlük +{yunusActive ? 33 : 26} Akçe & +2 Azık getirir
+                    {yunusActive ? ' (Yunus +%25!)' : ''}
+                  </small>
+                </div>
+              </div>
+              {caravans.length < MAX_CARAVANS && (
+                <button
+                  className="btn-sm primary"
+                  disabled={state.akce < CARAVAN_COST}
+                  onClick={onLaunchCaravan}
+                >
+                  Kervan Kur ({CARAVAN_COST}🪙)
+                </button>
+              )}
+            </div>
+            {caravans.length > 0 && (
+              <div className="tribe-badges">
+                {caravans.map((c) => (
+                  <span key={c.id} className="mini-tag good">🐪 {c.routeName} (Aktif)</span>
+                ))}
+              </div>
+            )}
+          </div>
           {(Object.keys(BUILDINGS) as BuildingId[]).map((bid) => {
             const def = BUILDINGS[bid];
             const lv = state.buildings[bid];
@@ -229,18 +267,20 @@ export const ObaSheet: React.FC<{
   );
 };
 
-/* ---------- 4. SQUAD & EQUIPMENT SHEET ---------- */
+/* ---------- 4. SQUAD, COMPANIONS & EQUIPMENT SHEET ---------- */
 export const SquadSheet: React.FC<{
   state: GameState;
   onPromote: (soldierId: string, role: SoldierRole) => void;
   onEquip: (itemId: string) => void;
+  onRecruitCompanion: (id: CompanionId) => void;
   onClose: () => void;
-}> = ({ state, onPromote, onEquip, onClose }) => {
-  const [tab, setTab] = useState<'troops' | 'gear'>('troops');
+}> = ({ state, onPromote, onEquip, onRecruitCompanion, onClose }) => {
+  const [tab, setTab] = useState<'troops' | 'companions' | 'gear'>('troops');
   const cap = getSquadCap(state);
   const rankIdx = RANKS.findIndex((r) => r.id === state.rank);
   const curRank = RANKS[rankIdx] || RANKS[0];
   const nextRank = RANKS[rankIdx + 1];
+  const myCompanions = state.companions || ['turgut'];
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -277,10 +317,55 @@ export const SquadSheet: React.FC<{
           <button className={tab === 'troops' ? 'active' : ''} onClick={() => setTab('troops')}>
             <Swords size={14} /> Askerler ({state.soldiers.length})
           </button>
+          <button className={tab === 'companions' ? 'active' : ''} onClick={() => setTab('companions')}>
+            <Handshake size={14} /> Yoldaş ({myCompanions.length}/4)
+          </button>
           <button className={tab === 'gear' ? 'active' : ''} onClick={() => setTab('gear')}>
             <Shield size={14} /> Ekipman ({state.inventory.length})
           </button>
         </div>
+
+        {tab === 'companions' && (
+          <div className="scroll-list">
+            <div className="info-note">
+              Özel yoldaşlar tüm bölüğüne güçlü pasif yetenekler kazandırır. Bulundukları şehre/obaya gidip onları bölüğüne katabilirsin!
+            </div>
+            {(Object.keys(COMPANIONS) as CompanionId[]).map((cid) => {
+              const def = COMPANIONS[cid];
+              const owned = myCompanions.includes(cid);
+              const locNode = state.nodes.find((n) => n.id === def.recruitNodeId);
+              const isHere = state.currentNodeId === def.recruitNodeId;
+              return (
+                <div key={cid} className={`item-card ${owned ? 'hero-card' : ''}`}>
+                  <div className="item-head">
+                    <div className="item-title">
+                      <img src={PORTRAIT_PATHS[def.portrait]} alt={def.name} className="quest-avatar" />
+                      <div>
+                        <strong>{def.name} — {def.title}</strong>
+                        <small className="pos">{def.perkTitle}</small>
+                      </div>
+                    </div>
+                    {owned ? (
+                      <span className="lv-pill">Yanında ✓</span>
+                    ) : isHere ? (
+                      <button
+                        className="btn-sm primary"
+                        disabled={state.akce < def.recruitCost}
+                        onClick={() => onRecruitCompanion(cid)}
+                      >
+                        Kat ({def.recruitCost}🪙)
+                      </button>
+                    ) : (
+                      <span className="lv-pill">📍 {locNode?.name}</span>
+                    )}
+                  </div>
+                  <p className="item-desc">{def.perkDesc}</p>
+                  <small style={{ color: '#c5a373', fontStyle: 'italic' }}>{def.quote}</small>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {tab === 'troops' ? (
           <div className="scroll-list">
@@ -340,7 +425,7 @@ export const SquadSheet: React.FC<{
               );
             })}
           </div>
-        ) : (
+        ) : tab === 'gear' ? (
           <div className="scroll-list">
             <div className="equipped-grid">
               {(['weapon', 'armor', 'mount'] as const).map((slot) => {
@@ -377,7 +462,7 @@ export const SquadSheet: React.FC<{
               ))
             )}
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   );
@@ -405,7 +490,9 @@ export const MarketSheet: React.FC<{
 }) => {
   const [tab, setTab] = useState<'trade' | 'recruit' | 'gear'>('trade');
   const tribe = node.tribeId ? state.tribes[node.tribeId] : null;
-  const discount = tribe?.tradePact ? 0.82 : 1.0;
+  const yunusActive = state.companions?.includes('yunus');
+  const discount = (tribe?.tradePact ? 0.82 : 1.0) * (yunusActive ? 0.88 : 1.0);
+  const sellBonus = yunusActive ? 1.15 : 1.0;
   const cap = getSquadCap(state);
 
   const recruitableRoles: SoldierRole[] =
@@ -475,7 +562,7 @@ export const MarketSheet: React.FC<{
                   const def = TRADE_GOODS[gid];
                   const rawPrice = node.marketPrices?.[gid] || def.basePrice;
                   const buyPrice = Math.round(rawPrice * discount);
-                  const sellPrice = Math.round(rawPrice * 0.94);
+                  const sellPrice = Math.round(rawPrice * 0.94 * sellBonus);
                   const owned = state.cargo[gid];
                   const tag =
                     rawPrice <= def.basePrice * 0.8

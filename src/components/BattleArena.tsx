@@ -213,7 +213,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, onFinish 
     enemyShiftTimerRef.current = 5.5;
 
     const smithAtk =
-      state.buildings.demirci === 1 ? 3 : state.buildings.demirci === 2 ? 6 : state.buildings.demirci >= 3 ? 10 : 0;
+      (state.buildings.demirci === 1 ? 3 : state.buildings.demirci === 2 ? 6 : state.buildings.demirci >= 3 ? 10 : 0) +
+      (state.companions?.includes('turgut') ? 3 : 0);
     const eqAtk =
       (state.equipped.weapon?.atkBonus || 0) +
       (state.equipped.armor?.atkBonus || 0) +
@@ -428,7 +429,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, onFinish 
 
       if (!pausedRef.current && !endedRef.current) {
         const curStance = stanceRef.current;
-        const kpRate = curStance === 'hilal' ? 1.25 : 0.92;
+        const turgutKpBoost = state.companions?.includes('turgut') ? 1.12 : 1.0;
+        const kpRate = (curStance === 'hilal' ? 1.25 : 0.92) * turgutKpBoost;
         kpRef.current = Math.min(10, kpRef.current + dt * kpRate);
         stanceCdRef.current = Math.max(0, stanceCdRef.current - dt);
         shieldRef.current = Math.max(0, shieldRef.current - dt);

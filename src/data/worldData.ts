@@ -1,5 +1,7 @@
 import {
   BuildingId,
+  CompanionDef,
+  CompanionId,
   EquipmentItem,
   MapNode,
   PortraitKey,
@@ -983,6 +985,56 @@ export const INITIAL_QUESTS: Quest[] = [
     claimed: false,
   },
 ];
+
+export const COMPANIONS: Record<CompanionId, CompanionDef> = {
+  turgut: {
+    id: 'turgut',
+    name: 'Turgut',
+    title: 'Savaş Ustası',
+    portrait: 'hero',
+    recruitNodeId: 'player_oba',
+    recruitCost: 0,
+    perkTitle: '+3 Birlik Saldırısı & +12% KP',
+    perkDesc: 'Savaş meydanında alplere önderlik eder, tüm birliğe +3 Saldırı ve hızlı Komuta Puanı kazandırır.',
+    quote: '"Yolumuz uzun Beyim, baltam ve sözüm her daim yanındadır!"',
+  },
+  lokman: {
+    id: 'lokman',
+    name: 'Hekim Lokman',
+    title: 'Sınır Şifacısı',
+    portrait: 'bilge',
+    recruitNodeId: 'sogut_sehri',
+    recruitCost: 95,
+    perkTitle: '-%15 Ölüm Riski & Hızlı Şifa',
+    perkDesc: 'Savaşta düşen askerlerin şehit olma riskini %15 azaltır, yaralıları yolda bile iyileştirir.',
+    quote: '"Kılıç yara açar, ilim can kurtarır. Beni bölüğüne al, yiğitlerin zayi olmasın."',
+  },
+  kaya: {
+    id: 'kaya',
+    name: 'Kılavuz Kaya',
+    title: 'Bozkır İzcisi',
+    portrait: 'komutan',
+    recruitNodeId: 'yaylaci_oba',
+    recruitCost: 110,
+    perkTitle: '+%25 Sefer Hızı & +%35 Av',
+    perkDesc: 'Karlı ve gece yollarında kestirmeleri bilir; seferleri hızlandırır ve avlanmada ekstra azık bulur.',
+    quote: '"Rüzgârın yönünden kurdu, karın izinden düşmanı bilirim Beyim."',
+  },
+  yunus: {
+    id: 'yunus',
+    name: 'Tüccar Yunus',
+    title: 'Kervan Ustası',
+    portrait: 'elci',
+    recruitNodeId: 'karahisar_sehri',
+    recruitCost: 120,
+    perkTitle: '-%12 Alış, +%15 Satış & +%25 Kervan',
+    perkDesc: 'Pazarlarda sıkı pazarlık yapar ve kurduğun ticaret kervanlarının günlük gelirini %25 artırır.',
+    quote: '"Savaş kılıçla kazanılır ama devlet dolu hazineyle yaşar Beyim!"',
+  },
+};
+
+export const CARAVAN_COST = 160;
+export const MAX_CARAVANS = 2;
 
 export const DAYS_PER_SEASON = 10;
 

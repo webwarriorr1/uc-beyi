@@ -52,6 +52,49 @@ export interface EquipmentItem {
 
 export type BuildingId = 'otag' | 'demirci' | 'ahir' | 'sifahane' | 'ambar' | 'sur';
 export type TribeId = 'bozok' | 'kizilkaya' | 'yaylaci';
+export type CompanionId = 'turgut' | 'lokman' | 'kaya' | 'yunus';
+
+export interface CompanionDef {
+  id: CompanionId;
+  name: string;
+  title: string;
+  portrait: PortraitKey;
+  recruitNodeId: string;
+  recruitCost: number;
+  perkTitle: string;
+  perkDesc: string;
+  quote: string;
+}
+
+export interface PlayerCaravan {
+  id: string;
+  routeName: string;
+  regionId: RegionId;
+  dailyAkce: number;
+  dailyAzik: number;
+  active: boolean;
+}
+
+export interface ActiveRaid {
+  nodeId: string;
+  nodeName: string;
+  regionId: RegionId;
+  enemyPower: number;
+  enemyName: string;
+  daysLeft: number;
+}
+
+export interface RoamingEntity {
+  id: string;
+  kind: 'caravan' | 'patrol';
+  regionId: RegionId;
+  name: string;
+  power: number;
+  fromNodeId: string;
+  toNodeId: string;
+  progress: number; // 0..1
+  speed: number;
+}
 
 export interface TribeState {
   id: TribeId;
@@ -265,6 +308,10 @@ export interface GameState {
   buildings: Record<BuildingId, number>;
   tribes: Record<TribeId, TribeState>;
   quests: Quest[];
+  companions: CompanionId[];
+  caravans: PlayerCaravan[];
+  activeRaid: ActiveRaid | null;
+  tournamentsWon: number;
 
   // Stats
   battlesWon: number;

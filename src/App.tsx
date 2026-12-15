@@ -13,13 +13,19 @@ import {
   getDailyUpkeep,
   getSquadCap,
   getTravelDetails,
+  launchPlayerCaravan,
   leaveSettlement,
   performCampAction,
   promoteSoldier,
+  recruitCompanion,
   recruitSoldier,
   resolveBattleOutcome,
   resolveDialogueChoice,
+  resolveRaidByGarrison,
+  resolveRaidDefenseVictory,
+  resolveTournamentResult,
   sellTradeGood,
+  tavernFeast,
   travelToNode,
   travelToRegion,
   tribeDiplomacyAction,
@@ -50,6 +56,7 @@ import {
 } from './types/game';
 import { ActiveMarch, WorldCanvas } from './components/WorldCanvas';
 import { BattleArena } from './components/BattleArena';
+import { ArenaDuelModal } from './components/ArenaDuelModal';
 import { InteriorAction, WalkableScene } from './components/WalkableScene';
 import { InGameMenuModal, MainMenuScreen } from './components/SaveMenuScreens';
 import {
@@ -79,7 +86,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 
-type ActiveSheet = null | 'oba' | 'squad' | 'market' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu';
+type ActiveSheet = null | 'oba' | 'squad' | 'market' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu' | 'arena';
 
 const TIME_LABELS: Record<GameState['timeOfDay'], string> = {
   sabah: 'Sabah',
@@ -122,10 +129,11 @@ export function App() {
     }
   };
 
-  // Keep sound muted synced
+  // Keep sound muted & live weather/steppe ambience synced
   useEffect(() => {
     sound.muted = state.muted;
-  }, [state.muted]);
+    sound.syncAmbience(state.weather || 'acik', !inMenu && state.started);
+  }, [state.muted, state.weather, inMenu, state.started]);
 
   // Auto-save whenever day, battles, quests, buildings, or location meaningfully changes!
   useEffect(() => {
@@ -294,6 +302,94 @@ export function App() {
     }
   };
 
+  const handleTapRoaming = (kind: 'caravan' | 'patrol') => {
+    sound.playClick();
+    if (kind === 'caravan') {
+      setState((s) => ({
+        ...s,
+        activeDialogue: {
+          id: `roam_car_${s.day}`,
+          title: 'Yoldan Geçen Tüccar Kervanı',
+          speakerName: 'Kervanbaşı',
+          speakerRole: 'Gezgin Anadolu Tüccarı',
+          portrait: 'elci',
+          text: '"Selam olsun Beyim! Mallarımızı komşu şehre götürüyoruz. Yolda eşkıya kol geziyor; bize kısa bir eşlik eder misin, yoksa başka bir niyetin mi var?"',
+          choices: [
+            {
+              id: 'escort_roam',
+              label: 'Kervana Eşlik Et (-2 Azık)',
+              hint: '+48 Akçe, +12 Nam, +4 Dirlik',
+              tone: 'diplomatic',
+              disabled: s.azik < 2,
+              action: 'event_effect',
+              effect: {
+                azik: -2,
+                akce: 48,
+                nam: 12,
+                moral: 4,
+                logText: 'Gezen kervana eşlik ettin; tüccar +48 Akçe kese bıraktı!',
+              },
+            },
+            {
+              id: 'raid_roam',
+              label: 'Kervanı Yağmala!',
+              hint: '+85 Akçe, +8 Azık ama -16 Nam, -8 Dirlik',
+              tone: 'danger',
+              action: 'event_effect',
+              effect: {
+                akce: 85,
+                azik: 8,
+                nam: -16,
+                moral: -8,
+                logText: 'Gezen tüccar kervanını yağmaladın (+85 Akçe, -16 Nam).',
+              },
+            },
+            { id: 'leave_roam', label: 'Yolun açık olsun', action: 'close' },
+          ],
+        },
+      }));
+    } else {
+      const patrolPow = Math.max(30, Math.round(squadPower * 0.78));
+      setState((s) => ({
+        ...s,
+        activeDialogue: {
+          id: `roam_pat_${s.day}`,
+          title: 'Gezen Eşkıya Devriyesi!',
+          speakerName: 'Devriye Başı',
+          speakerRole: 'Yol Kesen Çapulcular',
+          portrait: 'komutan',
+          text: `"Vay vay, yolda av bulduk! ${patrolPow} gücündeki adamlarımla etrafını sardık. Çarpışacak mısın?"`,
+          choices: [
+            {
+              id: 'ambush_patrol',
+              label: 'Pusu Atıp Dağıt! (Hızlı Çarpışma)',
+              hint: squadPower >= patrolPow ? 'Üstünlük sende! (+55 Akçe, +16 Nam, +XP)' : 'Riskli çarpışma!',
+              tone: 'bold',
+              action: 'event_effect',
+              effect:
+                squadPower >= patrolPow * 0.85
+                  ? {
+                      akce: 55,
+                      azik: 5,
+                      nam: 16,
+                      moral: 6,
+                      damageSquad: 8,
+                      logText: 'Gezen eşkıya devriyesini pusuya düşürüp dağıttın (+55 Akçe, +16 Nam)!',
+                    }
+                  : {
+                      akce: -20,
+                      moral: -10,
+                      damageSquad: 18,
+                      logText: 'Eşkıya devriyesi sert çıktı; yaralanıp geri çekildin (-20 Akçe).',
+                    },
+            },
+            { id: 'avoid_patrol', label: 'İzini Kaybettirip Uzaklaş', action: 'close' },
+          ],
+        },
+      }));
+    }
+  };
+
   const handleCampAction = (action: 'rest' | 'hunt' | 'train') => {
     sound.playCamp();
     setState((s) => performCampAction(s, action));
@@ -396,7 +492,45 @@ export function App() {
                 activeMarch={activeMarch}
                 onSelectNode={handleSelectNode}
                 onSelectRegion={handleSelectRegion}
+                onTapRoaming={handleTapRoaming}
               />
+
+              {/* FORTRESS RAID ALERT BANNER */}
+              {state.activeRaid && !activeMarch && (
+                <div className="raid-alert-bar">
+                  <div className="raid-text">
+                    <strong>🚨 BASKIN: {state.activeRaid.nodeName}</strong>
+                    <small>{state.activeRaid.daysLeft} gün içinde savunulmazsa yağmalanır!</small>
+                  </div>
+                  <div className="raid-btns">
+                    <button
+                      className="btn-sm primary"
+                      onClick={() => {
+                        sound.playHorn();
+                        if (squadPower >= (state.activeRaid?.enemyPower || 50) * 0.85) {
+                          sound.playVictory();
+                          setState((s) => resolveRaidDefenseVictory(s));
+                        } else {
+                          sound.playAlert();
+                          setState((s) => resolveRaidByGarrison(s));
+                        }
+                      }}
+                    >
+                      Savun!
+                    </button>
+                    <button
+                      className="btn-sm secondary"
+                      disabled={state.akce < 40}
+                      onClick={() => {
+                        sound.playCoin();
+                        setState((s) => resolveRaidByGarrison(s));
+                      }}
+                    >
+                      40🪙
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {activeMarch && (
                 <div className="march-banner">
@@ -651,6 +785,34 @@ export function App() {
                 1 gün ilerler • Gider: -{upkeep.akce}🪙 -{upkeep.azik}🍞{upkeep.kereste > 0 ? ` -${upkeep.kereste}🪵` : ''} • Gelir: +{income.akce}🪙 +{income.azik}🍞
               </p>
               <div className="camp-grid">
+                {(insideNode?.type === 'city' || currentNode.type === 'city') && (
+                  <>
+                    <button
+                      className="camp-card highlight-card"
+                      onClick={() => {
+                        sound.playHorn();
+                        setSheet('arena');
+                      }}
+                    >
+                      <Swords size={20} />
+                      <strong>⚔️ Meydan Kılıç Turnuvasına Katıl</strong>
+                      <small>Bahisli canlı 1v1 düello — Akçe & Nam kazan (Ölüm riski yok!)</small>
+                    </button>
+                    <button
+                      className="camp-card"
+                      disabled={state.akce < 20}
+                      onClick={() => {
+                        sound.playCoin();
+                        setState((s) => tavernFeast(s));
+                        setSheet(null);
+                      }}
+                    >
+                      <Flame size={20} />
+                      <strong>🍲 Handa Aş & Şerbet İkram Et (20 Akçe)</strong>
+                      <small>Gün geçmeden +16 Dirlik ve tüm askerlere +18 Can!</small>
+                    </button>
+                  </>
+                )}
                 <button className="camp-card" onClick={() => handleCampAction('rest')}>
                   <Tent size={20} />
                   <strong>Dinlen & Yaraları Sar</strong>
@@ -760,6 +922,10 @@ export function App() {
               sound.playBuild();
               setState((s) => upgradeBuilding(s, bid));
             }}
+            onLaunchCaravan={() => {
+              sound.playCoin();
+              setState((s) => launchPlayerCaravan(s));
+            }}
             onClose={() => setSheet(null)}
           />
         )}
@@ -774,6 +940,22 @@ export function App() {
             onEquip={(itemId) => {
               sound.playClick();
               setState((s) => equipItem(s, itemId));
+            }}
+            onRecruitCompanion={(cid) => {
+              sound.playVictory();
+              setState((s) => recruitCompanion(s, cid));
+            }}
+            onClose={() => setSheet(null)}
+          />
+        )}
+
+        {sheet === 'arena' && (
+          <ArenaDuelModal
+            state={state}
+            cityName={(insideNode || currentNode).name}
+            onFinish={(won, wager) => {
+              setState((s) => resolveTournamentResult(s, won, wager, (insideNode || currentNode).name));
+              setSheet(null);
             }}
             onClose={() => setSheet(null)}
           />

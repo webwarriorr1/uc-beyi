@@ -411,6 +411,97 @@ button:disabled {
   pointer-events: none;
 }
 
+/* RAID ALERT BANNER & ARENA DUEL */
+.raid-alert-bar {
+  position: absolute;
+  bottom: 12px;
+  left: 10px;
+  right: 10px;
+  z-index: 18;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: linear-gradient(90deg, rgba(127, 29, 29, 0.95), rgba(69, 10, 10, 0.95));
+  border: 1.5px solid #f87171;
+  border-radius: 13px;
+  padding: 9px 11px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+}
+
+.raid-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.raid-text strong {
+  font-size: 12px;
+  color: #fef2f2;
+}
+
+.raid-text small {
+  font-size: 10.5px;
+  color: #fecaca;
+}
+
+.raid-btns {
+  display: flex;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.camp-card.highlight-card {
+  background: linear-gradient(90deg, #541f1c 0%, #361614 100%);
+  border-color: var(--gold);
+}
+
+.arena-bars {
+  border-radius: 10px;
+  border: 1px solid rgba(212, 175, 114, 0.25);
+  padding: 8px 10px;
+}
+
+.arena-canvas-box {
+  width: 100%;
+  height: 175px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1.5px solid var(--border-brass);
+}
+
+.arena-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.arena-log {
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 9px;
+  padding: 7px 10px;
+  font-size: 12px;
+  text-align: center;
+  color: #fef3c7;
+}
+
+.arena-telegraph {
+  background: rgba(30, 64, 175, 0.24);
+  border: 1px solid rgba(147, 197, 253, 0.45);
+  border-radius: 9px;
+  padding: 7px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #dbeafe;
+  text-align: center;
+}
+
+.arena-moves {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
 /* ================= WORLD STAGE ================= */
 .world-stage {
   position: relative;

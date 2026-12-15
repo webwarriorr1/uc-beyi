@@ -22,6 +22,7 @@ interface WorldCanvasProps {
   activeMarch: ActiveMarch | null;
   onSelectNode: (node: MapNode) => void;
   onSelectRegion: (regionId: RegionId) => void;
+  onTapRoaming?: (kind: 'caravan' | 'patrol') => void;
 }
 
 interface WeatherParticle {
@@ -48,12 +49,17 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   activeMarch,
   onSelectNode,
   onSelectRegion,
+  onTapRoaming,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const anatoliaImgRef = useRef<HTMLImageElement | null>(null);
   const regionImgRef = useRef<HTMLImageElement | null>(null);
   const particlesRef = useRef<WeatherParticle[]>([]);
   const dustRef = useRef<DustPuff[]>([]);
+  const roamingPosRef = useRef<{ caravan: { x: number; y: number }; patrol: { x: number; y: number } }>({
+    caravan: { x: -100, y: -100 },
+    patrol: { x: -100, y: -100 },
+  });
 
   const stateRef = useRef(state);
   const viewRef = useRef(mapView);
@@ -509,6 +515,16 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         const isSelected = n.id === selId;
         const isObj = objectiveNode?.id === n.id;
 
+        // Pulsing Crimson Raid Alert Ring if under enemy raid!
+        if (st.activeRaid?.nodeId === n.id) {
+          const rPulse = 1 + Math.sin(t * 7) * 0.18;
+          ctx.strokeStyle = '#ef4444';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, 32 * rPulse, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
         if (isObj) {
           const pulse = 1 + Math.sin(t * 4.5) * 0.14;
           ctx.strokeStyle = '#fde047';
@@ -700,6 +716,41 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         return true;
       });
 
+      // Live Roaming Merchant Caravan & Bandit Patrol gliding along regional roads!
+      if (regionNodes.length >= 4) {
+        const cA = toScreen(regionNodes[0].x, regionNodes[0].y);
+        const cB = toScreen(regionNodes[1].x, regionNodes[1].y);
+        const cU = 0.5 + 0.45 * Math.sin(t * 0.22);
+        const carPt = evalQuad(cA.sx, cA.sy, cB.sx, cB.sy, cU);
+        roamingPosRef.current.caravan = carPt;
+
+        ctx.fillStyle = 'rgba(24, 18, 12, 0.88)';
+        ctx.beginPath();
+        ctx.roundRect(carPt.x - 16, carPt.y - 12, 32, 22, 9);
+        ctx.fill();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.font = '13px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('🐪', carPt.x, carPt.y + 4);
+
+        const pA = toScreen(regionNodes[2].x, regionNodes[2].y);
+        const pB = toScreen(regionNodes[regionNodes.length - 1].x, regionNodes[regionNodes.length - 1].y);
+        const pU = 0.5 + 0.44 * Math.sin(t * 0.27 + 1.8);
+        const patPt = evalQuad(pA.sx, pA.sy, pB.sx, pB.sy, pU);
+        roamingPosRef.current.patrol = patPt;
+
+        ctx.fillStyle = 'rgba(85, 16, 16, 0.9)';
+        ctx.beginPath();
+        ctx.roundRect(patPt.x - 15, patPt.y - 12, 30, 22, 9);
+        ctx.fill();
+        ctx.strokeStyle = '#f87171';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillText('☠️', patPt.x, patPt.y + 4);
+      }
+
       // Live climate atmosphere (rain, snowstorm, fog, heat, night!)
       drawClimateAtmosphere(ctx, w, h, t, st.season, st.timeOfDay, st.weather);
 
@@ -755,7 +806,24 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         closest = n;
       }
     }
-    if (closest) onSelectNode(closest);
+    if (closest) {
+      onSelectNode(closest);
+      return;
+    }
+
+    // Check tap on live roaming Merchant Caravan or Bandit Patrol!
+    if (onTapRoaming) {
+      const cPt = roamingPosRef.current.caravan;
+      if (Math.hypot(cx - cPt.x, cy - cPt.y) < 28) {
+        onTapRoaming('caravan');
+        return;
+      }
+      const pPt = roamingPosRef.current.patrol;
+      if (Math.hypot(cx - pPt.x, cy - pPt.y) < 28) {
+        onTapRoaming('patrol');
+        return;
+      }
+    }
   };
 
   return <canvas ref={canvasRef} onClick={handleTap} className="world-canvas" />;

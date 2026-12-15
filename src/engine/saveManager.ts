@@ -93,6 +93,10 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
     if (!parsed.state.weather) {
       parsed.state.weather = rollWeatherForSeason(parsed.state.season || 'ilkbahar');
     }
+    if (!Array.isArray(parsed.state.companions)) parsed.state.companions = ['turgut'];
+    if (!Array.isArray(parsed.state.caravans)) parsed.state.caravans = [];
+    if (parsed.state.activeRaid === undefined) parsed.state.activeRaid = null;
+    if (typeof parsed.state.tournamentsWon !== 'number') parsed.state.tournamentsWon = 0;
     localStorage.setItem(LAST_SLOT_KEY, String(slotId));
     return { ...parsed.state, started: true };
   } catch {
