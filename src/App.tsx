@@ -836,16 +836,20 @@ export function App() {
               onClick={() => {
                 sound.playClick();
                 if (insideNode) {
-                  setState((s) => leaveSettlement(s));
-                  setMapView('anatolia');
+                  runTransition(
+                    activeRegion.name,
+                    'Bölge haritasına dönülüyor...',
+                    () => setState((s) => leaveSettlement(s)),
+                    420
+                  );
                 } else {
                   setSelectedNodeId(null);
                   setMapView((v) => (v === 'region' ? 'anatolia' : 'region'));
                 }
               }}
             >
-              {mapView === 'region' ? <Globe2 size={18} /> : <MapIcon size={18} />}
-              <span>{mapView === 'region' ? 'Anadolu' : 'Bölge'}</span>
+              {insideNode ? <MapIcon size={18} /> : mapView === 'region' ? <Globe2 size={18} /> : <MapIcon size={18} />}
+              <span>{insideNode ? 'Haritaya Dön' : mapView === 'region' ? 'Anadolu' : 'Bölge'}</span>
             </button>
 
             <button
