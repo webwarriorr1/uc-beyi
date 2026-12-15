@@ -308,7 +308,7 @@ export function App() {
   };
 
   const handleEnterNode = (nodeId: string) => {
-    sound.playClick();
+    sound.playGate();
     setSelectedNodeId(null);
     const target = state.nodes.find((n) => n.id === nodeId);
     runTransition(
