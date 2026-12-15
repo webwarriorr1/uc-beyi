@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="72%">
+      <stop offset="0%" stop-color="#3a1916"/>
+      <stop offset="55%" stop-color="#1c110e"/>
+      <stop offset="100%" stop-color="#0d0908"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff2b2"/>
+      <stop offset="40%" stop-color="#f2b84b"/>
+      <stop offset="75%" stop-color="#b87624"/>
+      <stop offset="100%" stop-color="#ffe082"/>
+    </linearGradient>
+    <linearGradient id="crimson" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#b9252c"/>
+      <stop offset="100%" stop-color="#691216"/>
+    </linearGradient>
+    <linearGradient id="steel" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="50%" stop-color="#cbd5e1"/>
+      <stop offset="100%" stop-color="#64748b"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="512" height="512" rx="110" fill="url(#bg)"/>
+  <rect x="18" y="18" width="476" height="476" rx="94" fill="none" stroke="url(#gold)" stroke-width="6" opacity="0.72"/>
+
+  <!-- Seljuk 8-Pointed Star Aura -->
+  <g transform="translate(256 256)" opacity="0.92">
+    <rect x="-148" y="-148" width="296" height="296" rx="14" fill="url(#crimson)" stroke="url(#gold)" stroke-width="7"/>
+    <rect x="-148" y="-148" width="296" height="296" rx="14" transform="rotate(45)" fill="url(#crimson)" stroke="url(#gold)" stroke-width="7"/>
+    <circle r="134" fill="#180e0c" stroke="url(#gold)" stroke-width="5"/>
+    <circle r="122" fill="url(#crimson)" opacity="0.32"/>
+  </g>
+
+  <!-- Crossed Curved Anatolian Kilij Blades -->
+  <g stroke="#291810" stroke-width="4" stroke-linejoin="round">
+    <path d="M168 344 Q245 258 342 156 Q356 144 360 162 Q278 268 188 358 Z" fill="url(#steel)"/>
+    <path d="M344 344 Q267 258 170 156 Q156 144 152 162 Q234 268 324 358 Z" fill="url(#steel)"/>
+    <!-- Golden Hilts -->
+    <rect x="150" y="330" width="44" height="12" rx="5" transform="rotate(45 172 336)" fill="url(#gold)"/>
+    <rect x="318" y="330" width="44" height="12" rx="5" transform="rotate(-45 340 336)" fill="url(#gold)"/>
+  </g>
+
+  <!-- Central Golden Crescent & Seljuk Star -->
+  <g transform="translate(256 250)">
+    <path d="M18 -72 A76 76 0 1 0 18 72 A58 58 0 1 1 18 -72 Z" fill="url(#gold)" stroke="#3d220a" stroke-width="3"/>
+    <polygon points="44,-26 52,-6 74,-6 56,7 63,28 44,15 25,28 32,7 14,-6 36,-6" fill="url(#gold)" stroke="#3d220a" stroke-width="2.5"/>
+  </g>
+</svg>
