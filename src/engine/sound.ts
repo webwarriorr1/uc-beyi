@@ -571,7 +571,6 @@ class SoundEngine {
   private loopCache = new Map<string, AudioBuffer>();
   private activeSource: AudioBufferSourceNode | null = null;
   private activeGain: GainNode | null = null;
-  private rotateTimer: number | null = null;
 
   private scene: AmbienceScene = 'menu';
   private weather: WeatherType = 'acik';
@@ -685,15 +684,7 @@ class SoundEngine {
     this.startSceneTrack(nextScene, weather, sceneChanged);
   }
 
-  private clearRotateTimer() {
-    if (this.rotateTimer !== null) {
-      clearTimeout(this.rotateTimer);
-      this.rotateTimer = null;
-    }
-  }
-
   private stopMusic(fadeSec = 0.35) {
-    this.clearRotateTimer();
     this.currentPlayingKey = null;
     if (!this.activeSource || !this.activeGain) return;
     const oldSrc = this.activeSource;
@@ -752,14 +743,6 @@ class SoundEngine {
 
     this.activeSource = src;
     this.activeGain = gain;
-
-    // Smoothly rotate to the next of the 3 scene tracks after 2 full loops (~22–28s) so it never gets repetitive!
-    const rotateMs = Math.max(18000, Math.round(buf.duration * 2 * 1000));
-    this.rotateTimer = window.setTimeout(() => {
-      if (!this._muted && this.inGame && this.scene === scene) {
-        this.startSceneTrack(scene, this.weather, true);
-      }
-    }, rotateMs);
   }
 
   private playSnippet(pcm: Float32Array, volume = 0.5) {
