@@ -165,7 +165,28 @@ export function createInitialState(): GameState {
     totalFallen: 0,
     campaignWon: false,
 
-    activeDialogue: null,
+    activeDialogue: {
+      id: 'intro_briefing',
+      title: 'Anadolu Sınır Boyu — Seferin Başlıyor',
+      speakerName: 'Aksakallı Dede',
+      speakerRole: 'Sınır Bilgesi',
+      portrait: 'bilge',
+      text:
+        '13. yüzyıl sonu... Selçuklu zayıflarken Anadolu’nun batı uçlarında yeni bir çağ doğuyor. Elinde yalnızca bir ateş, iki kılıç ve birkaç günlük azık var — ama hedefin büyük: kendi Uç Beyliğini kurmak!\n\n' +
+        '• 🗺️ Keşfet & Gez: Haritada yerleşimlere dokunup yürü; şehir ve obaların içine girip beylerle konuşarak görev al.\n' +
+        '• 💰 Ticaret & İklim: Şehirler arası ticaret yap; kış gelmeden azık ve yakacak kereste biriktir.\n' +
+        '• ⛺ Obanı Büyüt: Obanda binalar inşa et, bölüğünü terfi ettir, özel yoldaşlar topla ve komşu obalarla müttefik ol.\n' +
+        '• ⚔️ Savaş & Amaç: Savaşta canlı taktik değiştir. İlk adımın: Söğüt Şehri’ne git ve içeri gir!',
+      choices: [
+        {
+          id: 'start_adventure',
+          label: 'Sancağım Yükselsin! (Sefere Başla)',
+          hint: 'Üstteki altın hedef çubuğu sana her zaman sıradaki amacını gösterir',
+          tone: 'bold',
+          action: 'close',
+        },
+      ],
+    },
     activeBattleNodeId: null,
     lastBattleResult: null,
     logs: [

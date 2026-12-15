@@ -1397,9 +1397,10 @@ button:disabled {
   border-left: 3px solid var(--gold);
   border-radius: 8px;
   padding: 10px 12px;
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.5;
   color: #f2e8da;
+  white-space: pre-line;
 }
 
 .dlg-choices { display: flex; flex-direction: column; gap: 7px; }
