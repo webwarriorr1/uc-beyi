@@ -98,6 +98,10 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
     if (!Array.isArray(parsed.state.roamingEntities)) parsed.state.roamingEntities = [];
     if (parsed.state.activeRaid === undefined) parsed.state.activeRaid = null;
     if (typeof parsed.state.tournamentsWon !== 'number') parsed.state.tournamentsWon = 0;
+    if (typeof parsed.state.lastTournamentDay !== 'number') parsed.state.lastTournamentDay = 0;
+    if (parsed.state.equipped && parsed.state.equipped.helmet === undefined) {
+      parsed.state.equipped.helmet = null;
+    }
     localStorage.setItem(LAST_SLOT_KEY, String(slotId));
     return { ...parsed.state, started: true };
   } catch {

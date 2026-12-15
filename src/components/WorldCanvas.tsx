@@ -568,16 +568,47 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           ctx.textAlign = 'center';
           ctx.fillText('⛏️', p.sx, p.sy + 5);
         } else {
-          ctx.fillStyle = 'rgba(22, 65, 34, 0.88)';
-          ctx.beginPath();
-          ctx.arc(p.sx, p.sy, 17, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#86efac';
-          ctx.lineWidth = 1.8;
-          ctx.stroke();
-          ctx.font = '15px Inter, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText('🌲', p.sx, p.sy + 5);
+          // 3 Custom Painterly Pine Trees: Left medium, Middle largest, Right smallest!
+          const drawPineTree = (tx: number, ty: number, sc: number) => {
+            // Soft shadow
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+            ctx.beginPath();
+            ctx.ellipse(tx, ty + 3 * sc, 8 * sc, 3 * sc, 0, 0, Math.PI * 2);
+            ctx.fill();
+            // Trunk
+            ctx.fillStyle = '#4a2e1b';
+            ctx.fillRect(tx - 1.8 * sc, ty - 4 * sc, 3.6 * sc, 7 * sc);
+            // 3 layered pine tiers with warm sunlit highlight
+            const tiers = [
+              { yOff: 3, w: 9.5, h: 9.5 },
+              { yOff: 9.5, w: 7.8, h: 9 },
+              { yOff: 15.5, w: 5.5, h: 8.5 },
+            ];
+            tiers.forEach((tr) => {
+              ctx.fillStyle = '#1f4d2e';
+              ctx.beginPath();
+              ctx.moveTo(tx, ty - (tr.yOff + tr.h) * sc);
+              ctx.lineTo(tx - tr.w * sc, ty - tr.yOff * sc);
+              ctx.lineTo(tx + tr.w * sc, ty - tr.yOff * sc);
+              ctx.closePath();
+              ctx.fill();
+              // Sunlit left/top highlight
+              ctx.fillStyle = '#387a45';
+              ctx.beginPath();
+              ctx.moveTo(tx, ty - (tr.yOff + tr.h) * sc);
+              ctx.lineTo(tx - tr.w * 0.72 * sc, ty - tr.yOff * sc);
+              ctx.lineTo(tx + tr.w * 0.12 * sc, ty - (tr.yOff + 1) * sc);
+              ctx.closePath();
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(18, 36, 22, 0.55)';
+              ctx.lineWidth = 0.85;
+              ctx.stroke();
+            });
+          };
+
+          drawPineTree(p.sx - 12, p.sy + 7, 0.96);  // Sol: orta boy
+          drawPineTree(p.sx + 13, p.sy + 9, 0.68);  // Sağ: en küçük
+          drawPineTree(p.sx, p.sy + 8, 1.32);       // Orta: en büyük!
         }
 
         const hasNpcQuest = st.quests.some(

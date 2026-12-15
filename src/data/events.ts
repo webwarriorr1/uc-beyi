@@ -10,10 +10,12 @@ export function computeQuickSquadPower(state: GameState): number {
   const eqAtk =
     (state.equipped.weapon?.atkBonus || 0) +
     (state.equipped.armor?.atkBonus || 0) +
+    (state.equipped.helmet?.atkBonus || 0) +
     (state.equipped.mount?.atkBonus || 0);
   const eqDef =
     (state.equipped.weapon?.defBonus || 0) +
     (state.equipped.armor?.defBonus || 0) +
+    (state.equipped.helmet?.defBonus || 0) +
     (state.equipped.mount?.defBonus || 0);
 
   let total = 0;

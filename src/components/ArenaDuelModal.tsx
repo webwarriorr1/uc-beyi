@@ -255,7 +255,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
             <div className="camp-grid">
               <button className="camp-card" onClick={() => beginDuel(0)}>
                 <strong>Ücretsiz Meydan Okuma</strong>
-                <small>Kazanırsan: +35 Akçe & +12 Nam (Kayıp riski yok)</small>
+                <small>Kazanırsan: +25 Akçe & +8 Nam (Kayıp riski yok)</small>
               </button>
               <button
                 className="camp-card"
@@ -263,7 +263,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
                 onClick={() => beginDuel(40)}
               >
                 <strong>Orta Bahis (40 Akçe)</strong>
-                <small>Kazanırsan: +75 net Akçe & +18 Nam</small>
+                <small>Kazanırsan: +45 net Akçe & +14 Nam</small>
               </button>
               <button
                 className="camp-card"
@@ -271,7 +271,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
                 onClick={() => beginDuel(80)}
               >
                 <strong>Büyük Bey Bahsi (80 Akçe)</strong>
-                <small>Kazanırsan: +140 net Akçe & +26 Nam!</small>
+                <small>Kazanırsan: +95 net Akçe & +22 Nam!</small>
               </button>
             </div>
           </>

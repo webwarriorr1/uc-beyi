@@ -25,11 +25,13 @@ import {
   resolveRaidByGarrison,
   resolveRaidDefenseVictory,
   resolveTournamentResult,
+  sellInventoryItem,
   sellTradeGood,
   tavernFeast,
   travelToNode,
   travelToRegion,
   tribeDiplomacyAction,
+  unequipSlot,
   upgradeBuilding,
 } from './engine/gameLogic';
 import {
@@ -65,12 +67,14 @@ import {
   BattleResultModal,
   DialogueModal,
   DiplomacySheet,
+  InventorySheet,
   MarketSheet,
   ObaSheet,
   QuestSheet,
   SquadSheet,
 } from './components/GamePanels';
 import {
+  Backpack,
   Compass,
   DoorOpen,
   Flame,
@@ -88,7 +92,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 
-type ActiveSheet = null | 'oba' | 'squad' | 'market' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu' | 'arena';
+type ActiveSheet = null | 'oba' | 'squad' | 'inventory' | 'market' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu' | 'arena';
 
 const TIME_LABELS: Record<GameState['timeOfDay'], string> = {
   sabah: 'Sabah',
@@ -154,11 +158,11 @@ export function App() {
     state.soldiers.length,
   ]);
 
-  // Periodic background auto-save every 30s + Auto-save on page hide / tab close / app minimize!
+  // Periodic silent background auto-save every 30s + Silent auto-save on page hide / tab close!
   useEffect(() => {
     const interval = setInterval(() => {
       if (!inMenuRef.current && stateRef.current.started) {
-        persistSlot(slotRef.current, stateRef.current, true, true);
+        persistSlot(slotRef.current, stateRef.current, true, false);
       }
     }, 30000);
 
@@ -727,8 +731,8 @@ export function App() {
             </div>
           )}
 
-          {/* Simple 3-Button Navigation Dock */}
-          <div className="nav-dock-3">
+          {/* Clean 4-Button Navigation Dock (Anadolu, Bölük, Envanter, Görevler) */}
+          <div className="nav-dock-4">
             <button
               className={`dock-btn ${mapView === 'anatolia' && !insideNode ? 'active' : ''}`}
               onClick={() => {
@@ -743,7 +747,7 @@ export function App() {
               }}
             >
               {mapView === 'region' ? <Globe2 size={18} /> : <MapIcon size={18} />}
-              <span>{mapView === 'region' ? 'Anadolu' : 'Bölgeye Dön'}</span>
+              <span>{mapView === 'region' ? 'Anadolu' : 'Bölge'}</span>
             </button>
 
             <button
@@ -755,6 +759,17 @@ export function App() {
             >
               <Shield size={18} />
               <span>Bölük ({state.soldiers.length}/{getSquadCap(state)})</span>
+            </button>
+
+            <button
+              className={`dock-btn ${sheet === 'inventory' ? 'active' : ''}`}
+              onClick={() => {
+                sound.playClick();
+                setSheet('inventory');
+              }}
+            >
+              <Backpack size={18} />
+              <span>Envanter</span>
             </button>
 
             <button
@@ -792,6 +807,7 @@ export function App() {
                   <>
                     <button
                       className="camp-card highlight-card"
+                      disabled={state.lastTournamentDay === state.day}
                       onClick={() => {
                         sound.playHorn();
                         setSheet('arena');
@@ -799,7 +815,11 @@ export function App() {
                     >
                       <Swords size={20} />
                       <strong>⚔️ Meydan Kılıç Turnuvasına Katıl</strong>
-                      <small>Bahisli canlı 1v1 düello — Akçe & Nam kazan (Ölüm riski yok!)</small>
+                      <small>
+                        {state.lastTournamentDay === state.day
+                          ? 'Bugünkü turnuva bitti — yarın tekrar düzenlenecek!'
+                          : 'Günde 1 kez canlı 1v1 düello — Akçe & Nam kazan'}
+                      </small>
                     </button>
                     <button
                       className="camp-card"
@@ -947,6 +967,31 @@ export function App() {
             onRecruitCompanion={(cid) => {
               sound.playVictory();
               setState((s) => recruitCompanion(s, cid));
+            }}
+            onClose={() => setSheet(null)}
+          />
+        )}
+
+        {sheet === 'inventory' && (
+          <InventorySheet
+            state={state}
+            canSellHere={
+              currentNode.type === 'city' ||
+              currentNode.type === 'caravanserai' ||
+              currentNode.type === 'tribe' ||
+              currentNode.type === 'oba'
+            }
+            onEquip={(itemId) => {
+              sound.playClick();
+              setState((s) => equipItem(s, itemId));
+            }}
+            onUnequip={(slot) => {
+              sound.playClick();
+              setState((s) => unequipSlot(s, slot));
+            }}
+            onSellItem={(idx) => {
+              sound.playCoin();
+              setState((s) => sellInventoryItem(s, idx));
             }}
             onClose={() => setSheet(null)}
           />

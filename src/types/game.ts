@@ -41,10 +41,11 @@ export type TradeGoodId = 'tuz' | 'kurk' | 'hali' | 'baharat' | 'demir_kulce';
 export interface EquipmentItem {
   id: string;
   name: string;
-  slot: 'weapon' | 'armor' | 'mount';
+  slot: 'weapon' | 'armor' | 'helmet' | 'mount';
   atkBonus: number;
   defBonus: number;
   moraleBonus: number;
+  weight: number;
   value: number;
   rarity: 'siradan' | 'usta' | 'efsanevi';
   description: string;
@@ -294,6 +295,7 @@ export interface GameState {
   equipped: {
     weapon: EquipmentItem | null;
     armor: EquipmentItem | null;
+    helmet: EquipmentItem | null;
     mount: EquipmentItem | null;
   };
   inventory: EquipmentItem[];
@@ -313,6 +315,7 @@ export interface GameState {
   roamingEntities: RoamingEntity[];
   activeRaid: ActiveRaid | null;
   tournamentsWon: number;
+  lastTournamentDay: number;
 
   // Stats
   battlesWon: number;

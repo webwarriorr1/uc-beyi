@@ -1,5 +1,15 @@
 import { Season, TimeOfDay, WeatherType } from '../types/game';
 
+// Smoothly interpolated RGBA tint state so Sabah -> Gündüz -> Akşam -> Gece never flashes abruptly!
+const smoothTint = { r: 254, g: 240, b: 138, a: 0.08, stars: 0 };
+
+function getTargetTimeTint(timeOfDay: TimeOfDay) {
+  if (timeOfDay === 'gece') return { r: 10, g: 18, b: 44, a: 0.44, stars: 1 };
+  if (timeOfDay === 'aksam') return { r: 196, g: 72, b: 22, a: 0.2, stars: 0.15 };
+  if (timeOfDay === 'sabah') return { r: 254, g: 235, b: 155, a: 0.11, stars: 0 };
+  return { r: 255, g: 250, b: 230, a: 0.0, stars: 0 };
+}
+
 /**
  * Shared atmospheric lighting & live weather particle renderer across World Map,
  * Walkable Oba/City scenes, and Live Battle Arena.
@@ -15,31 +25,32 @@ export function drawClimateAtmosphere(
 ) {
   ctx.save();
 
-  // 1. Time-of-day atmospheric color grade
-  if (timeOfDay === 'gece') {
-    ctx.fillStyle = 'rgba(10, 18, 42, 0.44)';
+  // 1. Smoothly interpolated Time-of-day color grade (glides gently over ~2 seconds)
+  const target = getTargetTimeTint(timeOfDay);
+  const lerp = 0.028;
+  smoothTint.r += (target.r - smoothTint.r) * lerp;
+  smoothTint.g += (target.g - smoothTint.g) * lerp;
+  smoothTint.b += (target.b - smoothTint.b) * lerp;
+  smoothTint.a += (target.a - smoothTint.a) * lerp;
+  smoothTint.stars += (target.stars - smoothTint.stars) * lerp;
+
+  if (smoothTint.a > 0.005) {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, `rgba(${Math.round(smoothTint.r)}, ${Math.round(smoothTint.g)}, ${Math.round(smoothTint.b)}, ${smoothTint.a.toFixed(3)})`);
+    g.addColorStop(1, `rgba(${Math.round(smoothTint.r)}, ${Math.round(smoothTint.g)}, ${Math.round(smoothTint.b)}, ${(smoothTint.a * 0.72).toFixed(3)})`);
+    ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-    // Subtle crescent moon & stars in upper sky
-    ctx.fillStyle = 'rgba(255, 252, 230, 0.55)';
+  }
+
+  if (smoothTint.stars > 0.05) {
+    ctx.fillStyle = 'rgba(255, 252, 230, 0.6)';
     for (let i = 0; i < 16; i++) {
       const sx = ((i * 79.3) % 1) * w;
       const sy = ((i * 37.1) % 1) * (h * 0.24);
-      ctx.globalAlpha = 0.25 + 0.45 * Math.abs(Math.sin(t * 1.4 + i));
+      ctx.globalAlpha = smoothTint.stars * (0.25 + 0.45 * Math.abs(Math.sin(t * 1.4 + i)));
       ctx.fillRect(sx, sy, 1.5, 1.5);
     }
     ctx.globalAlpha = 1;
-  } else if (timeOfDay === 'aksam') {
-    const sunsetG = ctx.createLinearGradient(0, 0, 0, h * 0.6);
-    sunsetG.addColorStop(0, 'rgba(194, 65, 12, 0.22)');
-    sunsetG.addColorStop(1, 'rgba(234, 88, 12, 0.04)');
-    ctx.fillStyle = sunsetG;
-    ctx.fillRect(0, 0, w, h);
-  } else if (timeOfDay === 'sabah') {
-    const dawnG = ctx.createLinearGradient(0, 0, 0, h * 0.45);
-    dawnG.addColorStop(0, 'rgba(254, 240, 138, 0.12)');
-    dawnG.addColorStop(1, 'rgba(254, 240, 138, 0)');
-    ctx.fillStyle = dawnG;
-    ctx.fillRect(0, 0, w, h);
   }
 
   // 2. Weather-specific color wash & live precipitation/particles

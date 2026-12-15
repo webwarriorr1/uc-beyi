@@ -12,6 +12,7 @@ import {
   TRADE_GOODS,
 } from '../data/worldData';
 import {
+  getCargoWeightAndCap,
   getDailyPassiveIncome,
   getDailyUpkeep,
   getObaStageName,
@@ -196,7 +197,7 @@ export const ObaSheet: React.FC<{
                 <div>
                   <strong>Kendi Ticaret Kervanların ({caravans.length}/{MAX_CARAVANS})</strong>
                   <small>
-                    Her kervan günlük +{yunusActive ? 33 : 26} Akçe & +2 Azık getirir
+                    Her kervan günlük +{yunusActive ? 23 : 18} Akçe & +1 Azık getirir
                     {yunusActive ? ' (Yunus +%25!)' : ''}
                   </small>
                 </div>
@@ -434,9 +435,16 @@ export const SquadSheet: React.FC<{
         ) : tab === 'gear' ? (
           <div className="scroll-list">
             <div className="equipped-grid">
-              {(['weapon', 'armor', 'mount'] as const).map((slot) => {
+              {(['weapon', 'armor', 'helmet', 'mount'] as const).map((slot) => {
                 const it = state.equipped[slot];
-                const slotLabel = slot === 'weapon' ? 'Silah' : slot === 'armor' ? 'Zırh' : 'Binek Atı';
+                const slotLabel =
+                  slot === 'weapon'
+                    ? 'Silah'
+                    : slot === 'armor'
+                      ? 'Zırh'
+                      : slot === 'helmet'
+                        ? 'Miğfer'
+                        : 'Binek Atı';
                 return (
                   <div key={slot} className="eq-slot">
                     <small>{slotLabel}</small>
@@ -730,6 +738,221 @@ export const DiplomacySheet: React.FC<{
               </div>
             );
           })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 8. MOUNT & BLADE STYLE INVENTORY SHEET (ENVANTER & HEYBE) ---------- */
+export const InventorySheet: React.FC<{
+  state: GameState;
+  canSellHere: boolean;
+  onEquip: (itemId: string) => void;
+  onUnequip: (slot: 'weapon' | 'armor' | 'helmet' | 'mount') => void;
+  onSellItem: (index: number) => void;
+  onClose: () => void;
+}> = ({ state, canSellHere, onEquip, onUnequip, onSellItem, onClose }) => {
+  const [filter, setFilter] = useState<'all' | 'gear' | 'cargo'>('all');
+  const hero = state.soldiers.find((s) => s.isHero);
+  const { used, cap } = getCargoWeightAndCap(state);
+  const weightPct = Math.min(100, Math.round((used / Math.max(1, cap)) * 100));
+
+  const eqAtk =
+    (state.equipped.weapon?.atkBonus || 0) +
+    (state.equipped.armor?.atkBonus || 0) +
+    (state.equipped.helmet?.atkBonus || 0) +
+    (state.equipped.mount?.atkBonus || 0);
+  const eqDef =
+    (state.equipped.weapon?.defBonus || 0) +
+    (state.equipped.armor?.defBonus || 0) +
+    (state.equipped.helmet?.defBonus || 0) +
+    (state.equipped.mount?.defBonus || 0);
+
+  const slotMeta: { key: 'weapon' | 'armor' | 'helmet' | 'mount'; label: string; icon: string }[] = [
+    { key: 'helmet', label: 'Miğfer / Börk', icon: '🪖' },
+    { key: 'weapon', label: 'Silah', icon: '⚔️' },
+    { key: 'armor', label: 'Zırh', icon: '🛡️' },
+    { key: 'mount', label: 'Binek Atı', icon: '🐎' },
+  ];
+
+  const cargoEntries = (Object.keys(TRADE_GOODS) as TradeGoodId[])
+    .map((id) => ({ id, qty: state.cargo[id], def: TRADE_GOODS[id] }))
+    .filter((x) => x.qty > 0);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-header">
+          <div>
+            <div className="eyebrow">BEY KUŞANIMI & HEYBE</div>
+            <h2>Envanter</h2>
+          </div>
+          <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+        </div>
+
+        {/* M&B Paper-Doll Hero Equipment Panel */}
+        <div className="mb-doll-box">
+          <div className="mb-hero-col">
+            <img src={PORTRAIT_PATHS.hero} alt={state.playerName} className="mb-portrait" />
+            <strong>{state.playerName}</strong>
+            <div className="mb-stats-mini">
+              <span>⚔ {(hero?.atk || 13) + eqAtk}</span>
+              <span>🛡 {(hero?.def || 8) + eqDef}</span>
+            </div>
+          </div>
+          <div className="mb-slots-grid">
+            {slotMeta.map(({ key, label, icon }) => {
+              const it = state.equipped[key];
+              return (
+                <div key={key} className={`mb-slot ${it ? `rarity-${it.rarity}` : 'empty'}`}>
+                  <div className="mb-slot-top">
+                    <span>{icon} {label}</span>
+                    {it && (
+                      <button
+                        className="mb-unequip"
+                        onClick={() => onUnequip(key)}
+                        title="Heybeye çıkar"
+                      >
+                        Çıkar
+                      </button>
+                    )}
+                  </div>
+                  <strong>{it ? it.name : 'Boş Yuva'}</strong>
+                  {it && (
+                    <small className="pos">
+                      {it.atkBonus > 0 ? `+${it.atkBonus}⚔ ` : ''}
+                      {it.defBonus > 0 ? `+${it.defBonus}🛡 ` : ''}
+                      {it.moraleBonus > 0 ? `+${it.moraleBonus}🔥` : ''}
+                    </small>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* M&B Carry Weight / Heybe Capacity Bar */}
+        <div className="rank-bar-box">
+          <div className="rank-row">
+            <span>🎒 Heybe & Yük Ağırlığı</span>
+            <strong className={weightPct > 90 ? 'neg' : ''}>{used} / {cap} Yük</strong>
+          </div>
+          <div className="xp-track">
+            <div
+              className="xp-fill"
+              style={{
+                width: `${weightPct}%`,
+                background: weightPct > 90 ? '#ef4444' : 'linear-gradient(90deg, #b45309, #fbbf24)',
+              }}
+            />
+          </div>
+        </div>
+
+        <div className="tab-strip">
+          <button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>
+            Tümü
+          </button>
+          <button className={filter === 'gear' ? 'active' : ''} onClick={() => setFilter('gear')}>
+            ⚔️ Ekipman ({state.inventory.length})
+          </button>
+          <button className={filter === 'cargo' ? 'active' : ''} onClick={() => setFilter('cargo')}>
+            📦 Yük & Erzak
+          </button>
+        </div>
+
+        <div className="scroll-list">
+          {(filter === 'all' || filter === 'cargo') && (
+            <>
+              <div className="section-label">Erzak & İnşa Malzemeleri</div>
+              <div className="inv-res-grid">
+                <div className="inv-res-cell">
+                  <span>🍞 Azık</span>
+                  <strong>{state.azik}</strong>
+                  <small>Günlük tüketim</small>
+                </div>
+                <div className="inv-res-cell">
+                  <span>🪵 Kereste</span>
+                  <strong>{state.kereste}</strong>
+                  <small>Oba & Kış odunu</small>
+                </div>
+                <div className="inv-res-cell">
+                  <span>⛓️ Demir</span>
+                  <strong>{state.demir}</strong>
+                  <small>Demirci & Hisar</small>
+                </div>
+              </div>
+
+              <div className="section-label">Ticaret Yükü (Pazarlarda Satılabilir)</div>
+              {cargoEntries.length === 0 ? (
+                <p className="empty-msg">Heybende ticaret malı yok. Kervansaray ve obalardan ucuza alıp kârla satabilirsin.</p>
+              ) : (
+                cargoEntries.map(({ id, qty, def }) => (
+                  <div key={id} className="item-card compact">
+                    <div className="item-head">
+                      <div className="item-title">
+                        <span className="emoji">{def.icon}</span>
+                        <div>
+                          <strong>{def.name} ×{qty}</strong>
+                          <small>{def.hint}</small>
+                        </div>
+                      </div>
+                      <span className="lv-pill">~{def.basePrice * qty}🪙</span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </>
+          )}
+
+          {(filter === 'all' || filter === 'gear') && (
+            <>
+              <div className="section-label">Heybedeki Silah, Zırh, Miğfer & Atlar</div>
+              {state.inventory.length === 0 ? (
+                <p className="empty-msg">Heybende yedek ekipman yok. Şehir demircilerinden alabilir veya savaş ganimetinden bulabilirsin.</p>
+              ) : (
+                state.inventory.map((item, idx) => {
+                  const curInSlot = state.equipped[item.slot];
+                  const atkDiff = item.atkBonus - (curInSlot?.atkBonus || 0);
+                  const defDiff = item.defBonus - (curInSlot?.defBonus || 0);
+                  const sellVal = Math.round(item.value * 0.6 * (state.companions?.includes('yunus') ? 1.15 : 1));
+                  return (
+                    <div key={`${item.id}_${idx}`} className={`item-card rarity-${item.rarity}`}>
+                      <div className="item-head">
+                        <div>
+                          <strong>{item.name}</strong>
+                          <small>
+                            +{item.atkBonus}⚔ +{item.defBonus}🛡 • Ağırlık: {item.weight}
+                            {atkDiff !== 0 && (
+                              <span className={atkDiff > 0 ? 'pos' : 'neg'}>
+                                {' '}({atkDiff > 0 ? `+${atkDiff}` : atkDiff}⚔)
+                              </span>
+                            )}
+                            {defDiff !== 0 && (
+                              <span className={defDiff > 0 ? 'pos' : 'neg'}>
+                                {' '}({defDiff > 0 ? `+${defDiff}` : defDiff}🛡)
+                              </span>
+                            )}
+                          </small>
+                        </div>
+                        <div className="trade-btns">
+                          <button className="btn-sm primary" onClick={() => onEquip(item.id)}>
+                            Kuşan
+                          </button>
+                          {canSellHere && (
+                            <button className="btn-sm secondary" onClick={() => onSellItem(idx)}>
+                              Sat {sellVal}🪙
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <p className="item-desc">{item.description}</p>
+                    </div>
+                  );
+                })
+              )}
+            </>
+          )}
         </div>
       </div>
     </div>

@@ -87,24 +87,45 @@ export function rollWeatherForSeason(season: Season): WeatherType {
   return 'sis';
 }
 
-export function getTravelDetails(state: GameState): { days: number; durationMs: number; label: string } {
+export function getTravelDetails(state: GameState): { phases: number; durationMs: number; label: string } {
   const w = WEATHER_INFO[state.weather || 'acik'];
   const t = TIME_INFO[state.timeOfDay || 'ogle'];
   const ahirSpeed = state.buildings.ahir >= 2 ? 0.88 : 1.0;
   const kayaSpeed = state.companions?.includes('kaya') ? 0.78 : 1.0;
-  const days = w.travelDays;
+  // Normal travel = 1 vakit (1/4 day); snow/blizzard = 2 vakit (half day, visibly slower!)
+  const phases = w.travelDays;
   const durationMs = Math.round((1050 / w.marchSpeedMult) * t.travelDelayMult * ahirSpeed * kayaSpeed);
-  const label = days > 1 ? `${days} Gün (${w.name})` : state.timeOfDay === 'gece' ? '1 Gün (Gece Yavaş)' : '1 Gün';
-  return { days, durationMs, label };
+  const label =
+    phases > 1
+      ? `${phases} Vakit (${w.name})`
+      : state.timeOfDay === 'gece'
+        ? '1 Vakit (Gece Yavaş)'
+        : '1 Vakit';
+  return { phases, durationMs, label };
+}
+
+export function getCargoWeightAndCap(state: GameState): { used: number; cap: number } {
+  const tradeWeight = Object.values(state.cargo).reduce((a, b) => a + b * 2, 0);
+  const resWeight = Math.ceil(state.azik * 0.25 + state.demir * 0.5 + state.kereste * 0.4);
+  const invWeight = state.inventory.reduce((acc, it) => acc + (it.weight || 2), 0);
+  const mountBonus =
+    state.equipped.mount?.id === 'rahvan_kulliyat'
+      ? 25
+      : state.equipped.mount
+        ? 15
+        : 0;
+  const cap = 28 + state.soldiers.length * 5 + mountBonus;
+  return { used: tradeWeight + resWeight + invWeight, cap };
 }
 
 export function createInitialState(): GameState {
   const starterSword = EQUIPMENT_CATALOG.find((e) => e.id === 'pasli_kilic') || null;
+  const starterHelm = EQUIPMENT_CATALOG.find((e) => e.id === 'kurt_bork') || null;
   return {
     started: false,
     day: 1,
     season: 'ilkbahar',
-    timeOfDay: 'ogle',
+    timeOfDay: 'sabah',
     weather: 'acik',
     playerName: 'Alptekin',
     rank: 'adsiz_alp',
@@ -117,7 +138,7 @@ export function createInitialState(): GameState {
     nam: 5,
 
     cargo: { tuz: 0, kurk: 0, hali: 0, baharat: 0, demir_kulce: 0 },
-    equipped: { weapon: starterSword, armor: null, mount: null },
+    equipped: { weapon: starterSword, armor: null, helmet: starterHelm, mount: null },
     inventory: [],
 
     activeRegionId: 'bati_uc',
@@ -137,6 +158,7 @@ export function createInitialState(): GameState {
     roamingEntities: [],
     activeRaid: null,
     tournamentsWon: 0,
+    lastTournamentDay: 0,
 
     battlesWon: 0,
     battlesLost: 0,
@@ -358,12 +380,35 @@ export function syncRankAndQuests(state: GameState): GameState {
   return next;
 }
 
-export function advanceDay(state: GameState, steps = 1): GameState {
+/**
+ * Advances time naturally by `phases` (Sabah -> Gündüz -> Akşam -> Gece -> Next Day Sabah!).
+ * Full daily upkeep, passive income, season rotation & raid checks trigger cleanly once per new day (at Sabah).
+ */
+export function advanceDay(state: GameState, phases = 1): GameState {
   let next = { ...state };
-  const timeIdx = TIMES.indexOf(next.timeOfDay);
-  next.timeOfDay = TIMES[(timeIdx + 1) % TIMES.length];
 
-  for (let i = 0; i < steps; i++) {
+  for (let p = 0; p < phases; p++) {
+    const timeIdx = TIMES.indexOf(next.timeOfDay);
+    const nextTimeIdx = (timeIdx + 1) % TIMES.length;
+    next.timeOfDay = TIMES[nextTimeIdx];
+
+    // Only when rolling from Gece -> Sabah does a full new day begin!
+    if (nextTimeIdx !== 0) {
+      // Small chance for weather shift midday
+      if (Math.random() < 0.16) {
+        const nextWeather = rollWeatherForSeason(next.season);
+        if (nextWeather !== next.weather) {
+          next.weather = nextWeather;
+          next.logs = addLog(
+            next,
+            `Hava değişti: ${WEATHER_INFO[nextWeather].icon} ${WEATHER_INFO[nextWeather].name}.`,
+            nextWeather === 'tipi' || nextWeather === 'kar' ? 'warn' : 'info'
+          );
+        }
+      }
+      continue;
+    }
+
     next.day += 1;
     const seasonIdx = Math.floor((next.day - 1) / DAYS_PER_SEASON) % SEASONS.length;
     const newSeason = SEASONS[seasonIdx];
@@ -375,13 +420,13 @@ export function advanceDay(state: GameState, steps = 1): GameState {
         `Mevsim değişti: ${SEASON_INFO[newSeason].icon} ${SEASON_INFO[newSeason].name} (${WEATHER_INFO[next.weather].name})!`,
         newSeason === 'kis' ? 'warn' : 'info'
       );
-    } else if (Math.random() < 0.48) {
+    } else if (Math.random() < 0.42) {
       const nextWeather = rollWeatherForSeason(next.season);
       if (nextWeather !== next.weather) {
         next.weather = nextWeather;
         next.logs = addLog(
           next,
-          `Hava değişti: ${WEATHER_INFO[nextWeather].icon} ${WEATHER_INFO[nextWeather].name} — ${WEATHER_INFO[nextWeather].travelTip}`,
+          `Yeni günün havası: ${WEATHER_INFO[nextWeather].icon} ${WEATHER_INFO[nextWeather].name}.`,
           nextWeather === 'tipi' || nextWeather === 'kar' ? 'warn' : 'info'
         );
       }
@@ -563,10 +608,10 @@ export function travelToRegion(state: GameState, regionId: RegionId): GameState 
     lastBattleResult: null,
   };
   const travel = getTravelDetails(next);
-  next = advanceDay(next, travel.days);
+  next = advanceDay(next, travel.phases + 1);
   next.logs = addLog(
     next,
-    `${reg.name} bölgesine ${travel.days} günde ulaşıldı (${WEATHER_INFO[next.weather].name}).`,
+    `${reg.name} bölgesine ulaşıldı (${WEATHER_INFO[next.weather].name}).`,
     'info'
   );
   return syncRankAndQuests(next);
@@ -587,11 +632,11 @@ export function travelToNode(state: GameState, targetNodeId: string): GameState 
   };
 
   const travel = getTravelDetails(next);
-  next = advanceDay(next, travel.days);
+  next = advanceDay(next, travel.phases);
   next.logs = addLog(
     next,
-    `${target.name} konumuna ${travel.days > 1 ? `karda zorlukla (${travel.days} gün)` : 'ulaşıldı'}.`,
-    travel.days > 1 ? 'warn' : 'info'
+    `${target.name} konumuna ${travel.phases > 1 ? `karda ağır yürüyüşle (${travel.phases} vakit)` : 'ulaşıldı'}.`,
+    travel.phases > 1 ? 'warn' : 'info'
   );
 
   if (target.controlledBy === 'enemy') {
@@ -1085,6 +1130,8 @@ export function promoteSoldier(state: GameState, soldierId: string, targetRole: 
 
 export function buyTradeGood(state: GameState, goodId: TradeGoodId, price: number): GameState {
   if (state.akce < price) return state;
+  const { used, cap } = getCargoWeightAndCap(state);
+  if (used + 2 > cap) return state;
   return {
     ...state,
     akce: state.akce - price,
@@ -1236,6 +1283,31 @@ export function recruitCompanion(state: GameState, id: CompanionId): GameState {
   });
 }
 
+export function unequipSlot(state: GameState, slot: 'weapon' | 'armor' | 'helmet' | 'mount'): GameState {
+  const cur = state.equipped[slot];
+  if (!cur) return state;
+  return {
+    ...state,
+    equipped: { ...state.equipped, [slot]: null },
+    inventory: [...state.inventory, cur],
+    logs: addLog(state, `${cur.name} heybeye kaldırıldı.`, 'info'),
+  };
+}
+
+export function sellInventoryItem(state: GameState, index: number): GameState {
+  const item = state.inventory[index];
+  if (!item) return state;
+  const sellVal = Math.round(item.value * 0.6 * (state.companions?.includes('yunus') ? 1.15 : 1));
+  const nextInv = [...state.inventory];
+  nextInv.splice(index, 1);
+  return {
+    ...state,
+    akce: state.akce + sellVal,
+    inventory: nextInv,
+    logs: addLog(state, `${item.name} satıldı (+${sellVal} Akçe).`, 'good'),
+  };
+}
+
 export function launchPlayerCaravan(state: GameState): GameState {
   const existing = state.caravans || [];
   if (existing.length >= MAX_CARAVANS || state.akce < CARAVAN_COST) return state;
@@ -1250,13 +1322,13 @@ export function launchPlayerCaravan(state: GameState): GameState {
         id: `cv_${Date.now()}`,
         routeName,
         regionId,
-        dailyAkce: 26,
-        dailyAzik: 2,
+        dailyAkce: 18,
+        dailyAzik: 1,
         active: true,
       },
     ],
     nam: state.nam + 14,
-    logs: addLog(state, `Yeni Ticaret Kervanı yola çıktı: ${routeName} (+26 Akçe/gün)!`, 'good'),
+    logs: addLog(state, `Yeni Ticaret Kervanı yola çıktı: ${routeName} (+18 Akçe/gün)!`, 'good'),
   });
 }
 
@@ -1307,14 +1379,15 @@ export function resolveTournamentResult(
   cityName: string
 ): GameState {
   if (won) {
-    const prize = wager === 0 ? 35 : wager === 40 ? 115 : 220;
-    const namGain = wager === 0 ? 12 : wager === 40 ? 18 : 26;
+    const prize = wager === 0 ? 25 : wager === 40 ? 85 : 175;
+    const namGain = wager === 0 ? 8 : wager === 40 ? 14 : 22;
     return syncRankAndQuests({
       ...state,
       akce: state.akce + prize - wager,
       nam: state.nam + namGain,
-      moral: Math.min(100, state.moral + 8),
+      moral: Math.min(100, state.moral + 6),
       tournamentsWon: (state.tournamentsWon || 0) + 1,
+      lastTournamentDay: state.day,
       logs: addLog(state, `🏆 ${cityName} Turnuvası Şampiyonu! (+${prize - wager} net Akçe, +${namGain} Nam)`, 'good'),
     });
   }
@@ -1322,6 +1395,7 @@ export function resolveTournamentResult(
     ...state,
     akce: Math.max(0, state.akce - wager),
     moral: Math.max(10, state.moral - 4),
+    lastTournamentDay: state.day,
     logs: addLog(state, `${cityName} turnuvasında rakibe yenildin (${wager > 0 ? `-${wager} Akçe` : 'tecrübe kazandın'}).`, 'warn'),
   };
 }
