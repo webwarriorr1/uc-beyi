@@ -23,6 +23,7 @@ import {
   resolveBattleOutcome,
   resolveDialogueChoice,
   resolveRaidByGarrison,
+  resolveRaidDefenseDefeat,
   resolveRaidDefenseVictory,
   resolveTournamentResult,
   sellInventoryItem,
@@ -624,7 +625,7 @@ export function App() {
                           setState((s) => resolveRaidDefenseVictory(s));
                         } else {
                           sound.playAlert();
-                          setState((s) => resolveRaidByGarrison(s));
+                          setState((s) => resolveRaidDefenseDefeat(s));
                         }
                       }}
                     >
@@ -909,7 +910,7 @@ export function App() {
                 <button className="icon-btn-sm" onClick={() => setSheet(null)}>✕</button>
               </div>
               <p className="item-desc">
-                1 gün ilerler • Gider: -{upkeep.akce}🪙 -{upkeep.azik}🍞{upkeep.kereste > 0 ? ` -${upkeep.kereste}🪵` : ''} • Gelir: +{income.akce}🪙 +{income.azik}🍞
+                1 Vakit ilerler • Günlük gider: -{upkeep.akce}🪙 -{upkeep.azik}🍞{upkeep.kereste > 0 ? ` -${upkeep.kereste}🪵` : ''} • Gelir: +{income.akce}🪙 +{income.azik}🍞
               </p>
               <div className="camp-grid">
                 {(insideNode?.type === 'city' || currentNode.type === 'city') && (

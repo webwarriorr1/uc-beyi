@@ -442,7 +442,9 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         }
       }
 
-      // Ambient walkers + speech bubbles
+      // Ambient walkers + single closest speech bubble (prevents overlapping bubbles!)
+      let talkingWalker: (typeof walkersRef.current)[number] | null = null;
+      let talkingDist = 0.085;
       for (const wk of walkersRef.current) {
         const wx = wk.x * worldW;
         drawAnimatedWarrior(ctx, {
@@ -460,19 +462,25 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
           hitFlash: 0,
         });
 
-        if (Math.abs(wk.x - playerXRef.current) < 0.085) {
-          ctx.font = '600 10.5px Inter, sans-serif';
-          const tw = ctx.measureText(wk.bark).width;
-          const bw = tw + 16;
-          const by = groundY - 52;
-          ctx.fillStyle = 'rgba(255, 250, 238, 0.94)';
-          ctx.beginPath();
-          ctx.roundRect(wx - bw / 2, by, bw, 20, 8);
-          ctx.fill();
-          ctx.fillStyle = '#1c1917';
-          ctx.textAlign = 'center';
-          ctx.fillText(wk.bark, wx, by + 13.5);
+        const dist = Math.abs(wk.x - playerXRef.current);
+        if (dist < talkingDist) {
+          talkingDist = dist;
+          talkingWalker = wk;
         }
+      }
+      if (talkingWalker) {
+        const wx = talkingWalker.x * worldW;
+        ctx.font = '600 10.5px Inter, sans-serif';
+        const tw = ctx.measureText(talkingWalker.bark).width;
+        const bw = tw + 16;
+        const by = groundY - 54;
+        ctx.fillStyle = 'rgba(255, 250, 238, 0.95)';
+        ctx.beginPath();
+        ctx.roundRect(wx - bw / 2, by, bw, 20, 8);
+        ctx.fill();
+        ctx.fillStyle = '#1c1917';
+        ctx.textAlign = 'center';
+        ctx.fillText(talkingWalker.bark, wx, by + 13.5);
       }
 
       // Standing Interactive NPCs

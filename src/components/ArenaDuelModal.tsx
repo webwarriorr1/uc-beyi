@@ -234,7 +234,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
       <div className="sheet-card">
         <div className="sheet-header">
           <div>
-            <div className="eyebrow">{cityName.toUpperCase()} MEYDANI</div>
+            <div className="eyebrow">{cityName.toLocaleUpperCase('tr-TR')} MEYDANI</div>
             <h2>⚔️ Kılıç Turnuvası</h2>
           </div>
           {phase === 'wager' && (
@@ -281,7 +281,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
           <>
             <div className="battle-hud-top arena-bars">
               <div className="hp-col">
-                <div className="hp-label">{state.playerName.toUpperCase()}</div>
+                <div className="hp-label">{state.playerName.toLocaleUpperCase('tr-TR')}</div>
                 <div className="hp-track">
                   <div className="hp-fill player" style={{ width: `${playerHp}%` }} />
                 </div>

@@ -227,8 +227,14 @@ export const ObaSheet: React.FC<{
             const nextSpec = !isMax ? def.levels[lv] : null;
             const bDisc = state.companions?.includes('balaban') ? 0.85 : 1.0;
             const cAkce = nextSpec ? Math.round(nextSpec.costAkce * bDisc) : 0;
-            const cKereste = nextSpec ? Math.max(1, Math.round(nextSpec.costKereste * bDisc)) : 0;
-            const cDemir = nextSpec ? Math.max(1, Math.round(nextSpec.costDemir * bDisc)) : 0;
+            const cKereste =
+              nextSpec && nextSpec.costKereste > 0
+                ? Math.max(1, Math.round(nextSpec.costKereste * bDisc))
+                : 0;
+            const cDemir =
+              nextSpec && nextSpec.costDemir > 0
+                ? Math.max(1, Math.round(nextSpec.costDemir * bDisc))
+                : 0;
             const canAfford =
               !!nextSpec &&
               state.akce >= cAkce &&
@@ -508,6 +514,8 @@ export const MarketSheet: React.FC<{
   const discount = (tribe?.tradePact ? 0.82 : 1.0) * (yunusActive ? 0.88 : 1.0);
   const sellBonus = yunusActive ? 1.15 : 1.0;
   const cap = getSquadCap(state);
+  const { used: cargoUsed, cap: cargoCap } = getCargoWeightAndCap(state);
+  const cargoFull = cargoUsed + 2 > cargoCap;
 
   const recruitableRoles: SoldierRole[] =
     node.type === 'oba'
@@ -596,8 +604,12 @@ export const MarketSheet: React.FC<{
                           </div>
                         </div>
                         <div className="trade-btns">
-                          <button className="btn-sm primary" disabled={state.akce < buyPrice} onClick={() => onBuyGood(gid, buyPrice)}>
-                            Al {buyPrice}🪙
+                          <button
+                            className="btn-sm primary"
+                            disabled={state.akce < buyPrice || cargoFull}
+                            onClick={() => onBuyGood(gid, buyPrice)}
+                          >
+                            {cargoFull ? 'Yük Dolu' : `Al ${buyPrice}🪙`}
                           </button>
                           <button className="btn-sm secondary" disabled={owned <= 0} onClick={() => onSellGood(gid, sellPrice)}>
                             Sat {sellPrice}🪙

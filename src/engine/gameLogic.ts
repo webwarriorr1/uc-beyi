@@ -1068,8 +1068,8 @@ export function upgradeBuilding(state: GameState, id: BuildingId): GameState {
   const spec = def.levels[curLv];
   const disc = state.companions?.includes('balaban') ? 0.85 : 1.0;
   const costAkce = Math.round(spec.costAkce * disc);
-  const costKereste = Math.max(1, Math.round(spec.costKereste * disc));
-  const costDemir = Math.max(1, Math.round(spec.costDemir * disc));
+  const costKereste = spec.costKereste > 0 ? Math.max(1, Math.round(spec.costKereste * disc)) : 0;
+  const costDemir = spec.costDemir > 0 ? Math.max(1, Math.round(spec.costDemir * disc)) : 0;
   if (state.akce < costAkce || state.kereste < costKereste || state.demir < costDemir) {
     return state;
   }
@@ -1390,6 +1390,27 @@ export function resolveRaidDefenseVictory(state: GameState): GameState {
     battlesWon: state.battlesWon + 1,
     activeRaid: null,
     logs: addLog(state, `SAVUNMA ZAFERİ! ${name} baskıncıları dağıtıldı (+75 Akçe, +28 Nam)!`, 'battle'),
+  });
+}
+
+export function resolveRaidDefenseDefeat(state: GameState): GameState {
+  if (!state.activeRaid) return state;
+  const name = state.activeRaid.nodeName;
+  const lostAkce = Math.min(state.akce, 25);
+  return syncRankAndQuests({
+    ...state,
+    akce: state.akce - lostAkce,
+    moral: Math.max(5, state.moral - 6),
+    soldiers: state.soldiers.map((s) => ({
+      ...s,
+      hp: Math.max(15, s.hp - 14),
+    })),
+    activeRaid: null,
+    logs: addLog(
+      state,
+      `Çetin çarpışma! ${name} baskıncıları güçlükle püskürtüldü (-${lostAkce} Akçe, -6 Dirlik).`,
+      'warn'
+    ),
   });
 }
 
