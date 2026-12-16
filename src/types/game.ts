@@ -188,7 +188,21 @@ export interface Quest {
   portrait: PortraitKey;
   description: string;
   shortObjective: string;
-  kind: 'visit_node' | 'capture_node' | 'trade_pact' | 'build_oba' | 'deliver_letter' | 'supply_azik';
+  kind:
+    | 'visit_node'
+    | 'capture_node'
+    | 'trade_pact'
+    | 'build_oba'
+    | 'deliver_letter'
+    | 'supply_azik'
+    | 'win_tournament'
+    | 'recruit_companion'
+    | 'launch_caravan'
+    | 'ally_tribe'
+    | 'reach_squad_size'
+    | 'reach_nam'
+    | 'win_battles'
+    | 'hoard_akce';
   targetNodeId?: string;
   targetCount: number;
   progress: number;
@@ -197,7 +211,10 @@ export interface Quest {
   rewardTribeId?: TribeId;
   rewardRelation?: number;
   rewardItemId?: string;
-  accepted: boolean; // Main quests auto-accepted; NPC quests must be accepted by talking to the NPC!
+  unlockAfterQuestId?: string;
+  minNam?: number;
+  minBattlesWon?: number;
+  accepted: boolean; // Main quests auto-accepted once unlocked; NPC quests accepted by talking to NPC!
   completed: boolean;
   claimed: boolean;
 }

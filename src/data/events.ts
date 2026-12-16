@@ -152,35 +152,75 @@ export function buildSettlementNpcDialogue(
     };
   }
   if (npcType === 'bilge') {
+    const isUnlocked = (q: GameState['quests'][number]) => {
+      if (q.accepted || q.claimed) return true;
+      if (q.unlockAfterQuestId) {
+        const req = state.quests.find((x) => x.id === q.unlockAfterQuestId);
+        if (req && !req.claimed) return false;
+      }
+      if (q.minNam && state.nam < q.minNam) return false;
+      if (q.minBattlesWon && state.battlesWon < q.minBattlesWon) return false;
+      return true;
+    };
+    const bilgeQuest = state.quests.find(
+      (q) => q.category === 'npc' && q.giverNodeId === 'player_oba' && !q.claimed && isUnlocked(q)
+    );
+    const bilgeChoices: DialogueChoice[] = [];
+    let bilgeText =
+      state.season === 'sonbahar'
+        ? '"Oğul, kuzey rüzgârı sertleşti. Kış gelmeden ambarı doldur, Yaylacı Obası ile dost ol. Şimdi gönlün ne diler?"'
+        : '"Güçlü bir Uç Beyi sadece kılıçla değil, ticaret ve müttefik obalarla yükselir. Şehirlerdeki beylerle konuşup fermanlarını al, namın yayılsın."';
+
+    if (bilgeQuest && bilgeQuest.accepted && bilgeQuest.completed) {
+      bilgeText = `"Maşallah oğul! '${bilgeQuest.title}' imtihanını hakkıyla geçtin. Ödülün ve hayır duam senindir!"`;
+      bilgeChoices.push({
+        id: 'bilge_claim',
+        label: `Görevi Teslim Et (${bilgeQuest.title})`,
+        hint: `+${bilgeQuest.rewardAkce} Akçe, +${bilgeQuest.rewardNam} Nam`,
+        tone: 'bold',
+        action: 'claim_quest',
+        questId: bilgeQuest.id,
+      });
+    } else if (bilgeQuest && !bilgeQuest.accepted) {
+      bilgeText = bilgeQuest.description;
+      bilgeChoices.push({
+        id: 'bilge_accept',
+        label: `Görevi Kabul Et: ${bilgeQuest.title}`,
+        hint: `Ödül: +${bilgeQuest.rewardAkce} Akçe, +${bilgeQuest.rewardNam} Nam`,
+        tone: 'bold',
+        action: 'accept_quest',
+        questId: bilgeQuest.id,
+      });
+    }
+
+    bilgeChoices.push(
+      {
+        id: 'bilge_heal',
+        label: 'Birlik İçin Şifa ve Dirlik İste',
+        hint: 'Yaralılar şifa bulur, +8 Moral',
+        tone: 'diplomatic',
+        action: 'event_effect',
+        effect: {
+          healAll: true,
+          moral: 8,
+          logText: 'Aksakallı Dede’nin duası ve merhemi birliğe dirlik verdi (+8 Moral).',
+        },
+      },
+      {
+        id: 'bilge_close',
+        label: 'Sağ olasın Dede, yola koyulayım',
+        action: 'close',
+      }
+    );
+
     return {
-      id: `npc_bilge_${state.day}`,
-      title: 'Aksakallı ile Sohbet',
+      id: `npc_bilge_${state.day}_${bilgeQuest?.id || 'base'}`,
+      title: bilgeQuest ? bilgeQuest.title : 'Aksakallı ile Sohbet',
       speakerName: 'Aksakallı Dede',
       speakerRole: 'Sınır Bilgesi',
       portrait: 'bilge',
-      text:
-        state.season === 'sonbahar'
-          ? '"Oğul, kuzey rüzgârı sertleşti. Kış gelmeden ambarı doldur, Yaylacı Obası ile dost ol. Şimdi gönlün ne diler?"'
-          : '"Güçlü bir Uç Beyi sadece kılıçla değil, ticaret ve müttefik obalarla yükselir. Şehirlerdeki beylerle konuşup fermanlarını al, namın yayılsın."',
-      choices: [
-        {
-          id: 'bilge_heal',
-          label: 'Birlik İçin Şifa ve Dirlik İste',
-          hint: 'Yaralılar şifa bulur, +8 Moral',
-          tone: 'diplomatic',
-          action: 'event_effect',
-          effect: {
-            healAll: true,
-            moral: 8,
-            logText: 'Aksakallı Dede’nin duası ve merhemi birliğe dirlik verdi (+8 Moral).',
-          },
-        },
-        {
-          id: 'bilge_close',
-          label: 'Sağ olasın Dede, yola koyulayım',
-          action: 'close',
-        },
-      ],
+      text: bilgeText,
+      choices: bilgeChoices,
     };
   }
 
@@ -206,9 +246,19 @@ export function buildSettlementNpcDialogue(
     };
   }
 
-  // City Lord or Tribal Bey — M&B style Quest Giver!
+  // City Lord or Tribal Bey — M&B style Progressive Quest Giver!
+  const isNpcQuestUnlocked = (q: GameState['quests'][number]) => {
+    if (q.accepted || q.claimed) return true;
+    if (q.unlockAfterQuestId) {
+      const req = state.quests.find((x) => x.id === q.unlockAfterQuestId);
+      if (req && !req.claimed) return false;
+    }
+    if (q.minNam && state.nam < q.minNam) return false;
+    if (q.minBattlesWon && state.battlesWon < q.minBattlesWon) return false;
+    return true;
+  };
   const npcQuest = state.quests.find(
-    (q) => q.category === 'npc' && q.giverNodeId === node.id && !q.claimed
+    (q) => q.category === 'npc' && q.giverNodeId === node.id && !q.claimed && isNpcQuestUnlocked(q)
   );
 
   // Also check if player has a delivery quest targeted AT this city!

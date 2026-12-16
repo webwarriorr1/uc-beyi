@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { GameState, MapNode, RegionId, RoamingEntity } from '../types/game';
 import { REGION_MAP_ASSETS, REGIONS, SCENE_ASSETS } from '../data/worldData';
-import { getActiveMainQuest, getTotalObaLevel } from '../engine/gameLogic';
+import { getActiveMainQuest, getTotalObaLevel, isQuestUnlocked } from '../engine/gameLogic';
 import { drawAnimatedWarrior } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
 
@@ -614,7 +614,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           (q) =>
             q.category === 'npc' &&
             !q.claimed &&
-            ((!q.accepted && q.giverNodeId === n.id) ||
+            ((!q.accepted && q.giverNodeId === n.id && isQuestUnlocked(st, q)) ||
               (q.accepted && q.completed && (q.giverNodeId === n.id || q.targetNodeId === n.id)))
         );
 

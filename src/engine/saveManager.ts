@@ -1,6 +1,6 @@
 import { GameState } from '../types/game';
-import { RANKS, SEASON_INFO } from '../data/worldData';
-import { rollWeatherForSeason } from './gameLogic';
+import { INITIAL_QUESTS, RANKS, SEASON_INFO } from '../data/worldData';
+import { rollWeatherForSeason, syncRankAndQuests } from './gameLogic';
 
 export type SaveSlotId = 1 | 2 | 3;
 
@@ -102,8 +102,15 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
     if (parsed.state.equipped && parsed.state.equipped.helmet === undefined) {
       parsed.state.equipped.helmet = null;
     }
+    // Seamlessly merge any newly added progressive quests into existing saves!
+    const existingIds = new Set((parsed.state.quests || []).map((q) => q.id));
+    const missingQuests = INITIAL_QUESTS.filter((q) => !existingIds.has(q.id)).map((q) => ({ ...q }));
+    if (missingQuests.length > 0) {
+      parsed.state.quests = [...(parsed.state.quests || []), ...missingQuests];
+    }
+    const synced = syncRankAndQuests({ ...parsed.state, started: true });
     localStorage.setItem(LAST_SLOT_KEY, String(slotId));
-    return { ...parsed.state, started: true };
+    return synced;
   } catch {
     return null;
   }

@@ -18,6 +18,7 @@ import {
   getObaStageName,
   getRelationLabel,
   getSquadCap,
+  isQuestUnlocked,
 } from '../engine/gameLogic';
 import {
   BuildingId,
@@ -971,18 +972,33 @@ export const InventorySheet: React.FC<{
   );
 };
 
-/* ---------- 7. DUAL QUEST SHEET (1: ANA SEFER, 2: KARAKTER/M&B GÖREVLERİ) ---------- */
+/* ---------- 7. PROGRESSIVE QUEST SHEET (ANA SEFER, KARAKTER, BİTENLER, GÜNLÜK) ---------- */
 export const QuestSheet: React.FC<{
   state: GameState;
   onClaim: (questId: string) => void;
   onResetGame: () => void;
   onClose: () => void;
 }> = ({ state, onClaim, onResetGame, onClose }) => {
-  const [tab, setTab] = useState<'main' | 'npc' | 'log'>('main');
+  const [tab, setTab] = useState<'main' | 'npc' | 'done' | 'log'>('main');
 
-  const mainQuests = state.quests.filter((q) => q.category === 'main');
-  const acceptedNpcQuests = state.quests.filter((q) => q.category === 'npc' && q.accepted);
-  const availableNpcLeads = state.quests.filter((q) => q.category === 'npc' && !q.accepted && !q.claimed);
+  const activeMainQuests = state.quests
+    .filter((q) => q.category === 'main' && !q.claimed && isQuestUnlocked(state, q))
+    .sort((a, b) => Number(b.completed) - Number(a.completed));
+  const lockedMainCount = state.quests.filter(
+    (q) => q.category === 'main' && !q.claimed && !isQuestUnlocked(state, q)
+  ).length;
+
+  const activeNpcQuests = state.quests
+    .filter((q) => q.category === 'npc' && q.accepted && !q.claimed)
+    .sort((a, b) => Number(b.completed) - Number(a.completed));
+  const availableNpcLeads = state.quests.filter(
+    (q) => q.category === 'npc' && !q.accepted && !q.claimed && isQuestUnlocked(state, q)
+  );
+  const lockedNpcCount = state.quests.filter(
+    (q) => q.category === 'npc' && !q.accepted && !q.claimed && !isQuestUnlocked(state, q)
+  ).length;
+
+  const completedQuests = state.quests.filter((q) => q.claimed);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -997,10 +1013,13 @@ export const QuestSheet: React.FC<{
 
         <div className="tab-strip">
           <button className={tab === 'main' ? 'active' : ''} onClick={() => setTab('main')}>
-            👑 Ana Sefer
+            👑 Sefer ({activeMainQuests.length})
           </button>
           <button className={tab === 'npc' ? 'active' : ''} onClick={() => setTab('npc')}>
-            🤝 Karakter ({acceptedNpcQuests.filter((q) => !q.claimed).length})
+            🤝 Karakter ({activeNpcQuests.length})
+          </button>
+          <button className={tab === 'done' ? 'active' : ''} onClick={() => setTab('done')}>
+            ✓ Biten ({completedQuests.length})
           </button>
           <button className={tab === 'log' ? 'active' : ''} onClick={() => setTab('log')}>
             📖 Günlük
@@ -1010,43 +1029,52 @@ export const QuestSheet: React.FC<{
         {tab === 'main' && (
           <div className="scroll-list">
             <div className="info-note">
-              Ana Sefer görevleri adsız bir alpten <strong>Uç Beyi</strong> olmaya giden yolunu gösterir.
+              Ana Sefer bölümleri ilerledikçe açılır; seni adsız bir alpten <strong>Anadolu’nun Uç Beyi</strong> olmaya taşır.
             </div>
-            {mainQuests.map((q) => (
-              <div key={q.id} className={`item-card ${q.completed && !q.claimed ? 'ready-card' : ''}`}>
-                <div className="item-head">
-                  <div className="item-title">
-                    <img src={PORTRAIT_PATHS[q.portrait]} alt={q.giverName} className="quest-avatar" />
-                    <div>
-                      <strong>{q.title}</strong>
-                      <small>{q.shortObjective}</small>
+            {activeMainQuests.length === 0 ? (
+              <p className="empty-msg">🏆 Tüm Ana Sefer bölümlerini tamamladın — Anadolu’nun Uç Beyi sensin!</p>
+            ) : (
+              activeMainQuests.map((q) => (
+                <div key={q.id} className={`item-card ${q.completed ? 'ready-card' : ''}`}>
+                  <div className="item-head">
+                    <div className="item-title">
+                      <img src={PORTRAIT_PATHS[q.portrait]} alt={q.giverName} className="quest-avatar" />
+                      <div>
+                        <strong>{q.title}</strong>
+                        <small>{q.shortObjective}</small>
+                      </div>
                     </div>
+                    <span className="lv-pill">{q.progress}/{q.targetCount}</span>
                   </div>
-                  <span className="lv-pill">{q.claimed ? 'Tamam ✓' : `${q.progress}/${q.targetCount}`}</span>
+                  <p className="item-desc">{q.description}</p>
+                  <div className="item-foot">
+                    <span className="reward-txt">+{q.rewardAkce}🪙 • +{q.rewardNam} Nam {q.rewardItemId ? '• 🎁 Ekipman' : ''}</span>
+                    {q.completed && (
+                      <button className="btn-sm primary" onClick={() => onClaim(q.id)}>Ödülü Al!</button>
+                    )}
+                  </div>
                 </div>
-                <p className="item-desc">{q.description}</p>
-                <div className="item-foot">
-                  <span className="reward-txt">+{q.rewardAkce}🪙 • +{q.rewardNam} Nam {q.rewardItemId ? '• 🎁 Ekipman' : ''}</span>
-                  {q.completed && !q.claimed && (
-                    <button className="btn-sm primary" onClick={() => onClaim(q.id)}>Ödülü Al!</button>
-                  )}
-                </div>
+              ))
+            )}
+            {lockedMainCount > 0 && (
+              <div className="info-note" style={{ opacity: 0.85 }}>
+                🔒 Sırada <strong>{lockedMainCount} yeni destan bölümü</strong> daha var — mevcut bölümü bitirince otomatik açılır!
               </div>
-            ))}
+            )}
           </div>
         )}
 
         {tab === 'npc' && (
           <div className="scroll-list">
             <div className="info-note">
-              Şehir ve Obaların <strong>içine girip</strong> Beylerle konuşarak yeni özel görevler alabilirsin!
+              Şehir ve Obaların <strong>içine girip</strong> Beylerle konuşarak özel görevler al; görev bitirdikçe yenileri açılır!
             </div>
 
-            {acceptedNpcQuests.length > 0 && (
+            {activeNpcQuests.length > 0 && (
               <>
-                <div className="section-label">Aldığın Karakter Görevleri</div>
-                {acceptedNpcQuests.map((q) => (
-                  <div key={q.id} className={`item-card ${q.completed && !q.claimed ? 'ready-card' : ''}`}>
+                <div className="section-label">Devam Eden Karakter Görevleri</div>
+                {activeNpcQuests.map((q) => (
+                  <div key={q.id} className={`item-card ${q.completed ? 'ready-card' : ''}`}>
                     <div className="item-head">
                       <div className="item-title">
                         <img src={PORTRAIT_PATHS[q.portrait]} alt={q.giverName} className="quest-avatar" />
@@ -1055,12 +1083,12 @@ export const QuestSheet: React.FC<{
                           <small>{q.giverName} ({q.giverRole})</small>
                         </div>
                       </div>
-                      <span className="lv-pill">{q.claimed ? 'Tamam ✓' : `${q.progress}/${q.targetCount}`}</span>
+                      <span className="lv-pill">{q.progress}/{q.targetCount}</span>
                     </div>
                     <p className="item-desc">{q.shortObjective}</p>
                     <div className="item-foot">
                       <span className="reward-txt">+{q.rewardAkce}🪙 • +{q.rewardNam} Nam {q.rewardItemId ? '• 🎁 Ekipman' : ''}</span>
-                      {q.completed && !q.claimed && (
+                      {q.completed && (
                         <button className="btn-sm primary" onClick={() => onClaim(q.id)}>Ödülü Al!</button>
                       )}
                     </div>
@@ -1071,7 +1099,7 @@ export const QuestSheet: React.FC<{
 
             {availableNpcLeads.length > 0 && (
               <>
-                <div className="section-label">Görev Veren Büyükler (İçeri Girip Konuş)</div>
+                <div className="section-label">Yeni Görev Veren Büyükler (İçeri Girip Konuş)</div>
                 {availableNpcLeads.map((q) => {
                   const giverNode = state.nodes.find((n) => n.id === q.giverNodeId);
                   return (
@@ -1080,7 +1108,7 @@ export const QuestSheet: React.FC<{
                         <div className="item-title">
                           <img src={PORTRAIT_PATHS[q.portrait]} alt={q.giverName} className="quest-avatar" />
                           <div>
-                            <strong>{q.giverName}</strong>
+                            <strong>{q.giverName} — {q.title}</strong>
                             <small>📍 {giverNode?.name} — İçeri girip yanına yürü</small>
                           </div>
                         </div>
@@ -1090,6 +1118,42 @@ export const QuestSheet: React.FC<{
                   );
                 })}
               </>
+            )}
+
+            {activeNpcQuests.length === 0 && availableNpcLeads.length === 0 && (
+              <p className="empty-msg">Şu an aktif karakter görevin yok. Yeni görevler ilerledikçe açılacak!</p>
+            )}
+
+            {lockedNpcCount > 0 && (
+              <div className="info-note" style={{ opacity: 0.85 }}>
+                🔒 İlerledikçe ve mevcut fermanları bitirdikçe beylerden <strong>+{lockedNpcCount} yeni karakter görevi</strong> daha açılacak!
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'done' && (
+          <div className="scroll-list">
+            <div className="info-note">
+              Tamamlayıp ödülünü aldığın tüm <strong>Ana Sefer</strong> ve <strong>Karakter</strong> görevleri burada arşivlenir.
+            </div>
+            {completedQuests.length === 0 ? (
+              <p className="empty-msg">Henüz tamamlanmış görevin yok. İlk görevini bitirdiğinde burada şanla yerini alacak!</p>
+            ) : (
+              completedQuests.map((q) => (
+                <div key={q.id} className="item-card compact" style={{ opacity: 0.86 }}>
+                  <div className="item-head">
+                    <div className="item-title">
+                      <img src={PORTRAIT_PATHS[q.portrait]} alt={q.giverName} className="quest-avatar" />
+                      <div>
+                        <strong>{q.title}</strong>
+                        <small>{q.category === 'main' ? '👑 Ana Sefer' : `🤝 ${q.giverName}`} • {q.shortObjective}</small>
+                      </div>
+                    </div>
+                    <span className="lv-pill done-text">Tamam ✓</span>
+                  </div>
+                </div>
+              ))
             )}
           </div>
         )}

@@ -264,8 +264,22 @@ export function clearSave() {
   }
 }
 
+export function isQuestUnlocked(state: GameState, q: Quest): boolean {
+  if (q.accepted || q.claimed) return true;
+  if (q.unlockAfterQuestId) {
+    const req = state.quests.find((x) => x.id === q.unlockAfterQuestId);
+    if (req && !req.claimed) return false;
+  }
+  if (q.minNam && state.nam < q.minNam) return false;
+  if (q.minBattlesWon && state.battlesWon < q.minBattlesWon) return false;
+  return true;
+}
+
 export function getActiveMainQuest(state: GameState): Quest | null {
-  return state.quests.find((q) => q.category === 'main' && !q.claimed) || null;
+  return (
+    state.quests.find((q) => q.category === 'main' && !q.claimed && isQuestUnlocked(state, q)) ||
+    null
+  );
 }
 
 export function getSquadCap(state: GameState): number {
@@ -400,9 +414,16 @@ export function syncRankAndQuests(state: GameState): GameState {
   next.nodes = next.nodes.map((n) => (n.id === 'player_oba' ? { ...n, name: obaName } : n));
 
   const totalBuildings = getTotalObaLevel(next);
+  const allyCount = Object.values(next.tribes).filter((t) => t.relation >= 60).length;
 
   next.quests = next.quests.map((q) => {
-    if (!q.accepted || q.completed) return q;
+    // Auto-unlock and accept Main Story chapters as previous chapters are completed!
+    let accepted = q.accepted;
+    if (q.category === 'main' && !accepted && !q.claimed && isQuestUnlocked(next, q)) {
+      accepted = true;
+    }
+    if (!accepted || q.completed) return accepted !== q.accepted ? { ...q, accepted } : q;
+
     let progress = q.progress;
     if (q.kind === 'capture_node' && q.targetNodeId) {
       const target = next.nodes.find((n) => n.id === q.targetNodeId);
@@ -419,9 +440,27 @@ export function syncRankAndQuests(state: GameState): GameState {
       if (next.insideNodeId === q.targetNodeId || next.currentNodeId === q.targetNodeId) {
         progress = 1;
       }
+    } else if (q.kind === 'supply_azik') {
+      progress = Math.min(q.targetCount, next.azik);
+    } else if (q.kind === 'win_tournament') {
+      progress = Math.min(q.targetCount, next.tournamentsWon || 0);
+    } else if (q.kind === 'recruit_companion') {
+      progress = Math.min(q.targetCount, (next.companions || ['turgut']).length);
+    } else if (q.kind === 'launch_caravan') {
+      progress = Math.min(q.targetCount, (next.caravans || []).length);
+    } else if (q.kind === 'ally_tribe') {
+      progress = Math.min(q.targetCount, allyCount);
+    } else if (q.kind === 'reach_squad_size') {
+      progress = Math.min(q.targetCount, next.soldiers.length);
+    } else if (q.kind === 'reach_nam') {
+      progress = Math.min(q.targetCount, next.nam);
+    } else if (q.kind === 'win_battles') {
+      progress = Math.min(q.targetCount, next.battlesWon);
+    } else if (q.kind === 'hoard_akce') {
+      progress = Math.min(q.targetCount, next.akce);
     }
     const completed = progress >= q.targetCount;
-    return { ...q, progress, completed };
+    return { ...q, accepted, progress, completed };
   });
 
   const mogol = next.nodes.find((n) => n.id === 'mogol_karargah');
@@ -1135,12 +1174,12 @@ export function recruitSoldier(state: GameState, role: SoldierRole): GameState {
     return state;
   }
   const sol = createSoldier(role);
-  return {
+  return syncRankAndQuests({
     ...state,
     akce: state.akce - def.recruitCost,
     soldiers: [...state.soldiers, sol],
     logs: addLog(state, `${sol.name} (${def.name}) bölüğüne katıldı (-${def.recruitCost} Akçe).`, 'good'),
-  };
+  });
 }
 
 export function promoteSoldier(state: GameState, soldierId: string, targetRole: SoldierRole): GameState {
@@ -1195,12 +1234,12 @@ export function buyTradeGood(state: GameState, goodId: TradeGoodId, price: numbe
 
 export function sellTradeGood(state: GameState, goodId: TradeGoodId, price: number): GameState {
   if (state.cargo[goodId] <= 0) return state;
-  return {
+  return syncRankAndQuests({
     ...state,
     akce: state.akce + price,
     cargo: { ...state.cargo, [goodId]: state.cargo[goodId] - 1 },
     logs: addLog(state, `1 ${TRADE_GOODS[goodId].name} satıldı (+${price} Akçe).`, 'good'),
-  };
+  });
 }
 
 export function buySupply(
@@ -1210,12 +1249,12 @@ export function buySupply(
   cost: number
 ): GameState {
   if (state.akce < cost) return state;
-  return {
+  return syncRankAndQuests({
     ...state,
     akce: state.akce - cost,
     [kind]: state[kind] + amount,
     logs: addLog(state, `+${amount} ${kind === 'azik' ? 'Azık' : kind === 'demir' ? 'Demir' : 'Kereste'} alındı.`, 'info'),
-  };
+  });
 }
 
 export function equipItem(state: GameState, itemId: string): GameState {
@@ -1353,12 +1392,12 @@ export function sellInventoryItem(state: GameState, index: number): GameState {
   const sellVal = Math.round(item.value * 0.6 * (state.companions?.includes('yunus') ? 1.15 : 1));
   const nextInv = [...state.inventory];
   nextInv.splice(index, 1);
-  return {
+  return syncRankAndQuests({
     ...state,
     akce: state.akce + sellVal,
     inventory: nextInv,
     logs: addLog(state, `${item.name} satıldı (+${sellVal} Akçe).`, 'good'),
-  };
+  });
 }
 
 export function launchPlayerCaravan(state: GameState): GameState {

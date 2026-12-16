@@ -1725,14 +1725,15 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 7px 6px;
+  gap: 4px;
+  padding: 7px 4px;
   border-radius: 9px;
   background: rgba(0, 0, 0, 0.32);
   border: 1px solid rgba(212, 175, 114, 0.18);
   color: var(--text-dim);
-  font-size: 11.5px;
+  font-size: 10.8px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .tab-strip button.active {

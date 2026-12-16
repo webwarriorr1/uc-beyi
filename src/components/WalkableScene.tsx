@@ -3,7 +3,7 @@ import { GameState, MapNode } from '../types/game';
 import { SCENE_ASSETS, SETTLEMENT_SCENE_ASSETS } from '../data/worldData';
 import { drawAnimatedWarrior, drawTownNPC } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
-import { getTotalObaLevel } from '../engine/gameLogic';
+import { getTotalObaLevel, isQuestUnlocked } from '../engine/gameLogic';
 import { sound } from '../engine/sound';
 import { ArrowLeft, ChevronLeft, ChevronRight, MessageSquare } from 'lucide-react';
 
@@ -78,11 +78,29 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
     );
     if (turnIn) return '?';
     const avail = state.quests.find(
-      (q) => q.category === 'npc' && q.giverNodeId === node.id && !q.accepted && !q.claimed
+      (q) =>
+        q.category === 'npc' &&
+        q.giverNodeId === node.id &&
+        !q.accepted &&
+        !q.claimed &&
+        isQuestUnlocked(state, q)
     );
     if (avail) return '!';
     return null;
-  }, [state.quests, node.id]);
+  }, [state, node.id]);
+
+  const bilgeQuestIcon = useMemo<'!' | '?' | null>(() => {
+    if (node.id !== 'player_oba') return null;
+    const turnIn = state.quests.find(
+      (q) => q.category === 'npc' && q.giverNodeId === 'player_oba' && q.accepted && q.completed && !q.claimed
+    );
+    if (turnIn) return '?';
+    const avail = state.quests.find(
+      (q) => q.category === 'npc' && q.giverNodeId === 'player_oba' && !q.accepted && !q.claimed && isQuestUnlocked(state, q)
+    );
+    if (avail) return '!';
+    return null;
+  }, [state, node.id]);
 
   const hotspots = useMemo<Hotspot[]>(() => {
     if (node.type === 'oba') {
@@ -117,7 +135,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
           label: 'Aksakallı Dede',
           actionLabel: 'Bilge ile Konuş',
           action: 'talk_bilge',
-          npc: { robeColor: '#3f6212', trimColor: '#e7e5e4', hasBeard: true, hasTurban: true },
+          npc: { robeColor: '#3f6212', trimColor: '#e7e5e4', hasBeard: true, hasTurban: true, questIcon: bilgeQuestIcon },
         },
       ];
     }
@@ -200,7 +218,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         },
       },
     ];
-  }, [node, state.tribes, state.buildings.otag, lordQuestIcon]);
+  }, [node, state.tribes, state.buildings.otag, lordQuestIcon, bilgeQuestIcon]);
 
   const hotspotsRef = useRef(hotspots);
   hotspotsRef.current = hotspots;
