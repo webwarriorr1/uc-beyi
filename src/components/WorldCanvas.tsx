@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { GameState, MapNode, RegionId, RoamingEntity } from '../types/game';
-import { getRankDef, REGION_MAP_ASSETS, REGIONS, SCENE_ASSETS } from '../data/worldData';
+import { getEnemyFactionVisuals, getRankDef, REGION_MAP_ASSETS, REGIONS, SCENE_ASSETS } from '../data/worldData';
 import { getActiveMainQuest, getTotalObaLevel, isQuestUnlocked } from '../engine/gameLogic';
 import { drawAnimatedWarrior } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
@@ -565,15 +565,15 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         } else if (n.type === 'fortress') {
           drawFortressIcon(p.sx, p.sy, n.controlledBy === 'player' ? '#dc2626' : '#7c3aed', t);
         } else if (n.type === 'mongol') {
-          drawYurtCluster(p.sx, p.sy, n.controlledBy === 'player' ? '#dc2626' : '#111827', 3, t);
+          drawYurtCluster(p.sx, p.sy, n.controlledBy === 'player' ? '#dc2626' : '#1d4ed8', 3, t);
         } else if (n.type === 'bandit') {
-          drawYurtCluster(p.sx, p.sy, n.controlledBy === 'player' ? '#dc2626' : '#7f1d1d', 2, t);
+          drawYurtCluster(p.sx, p.sy, n.controlledBy === 'player' ? '#dc2626' : '#9f1239', 2, t);
         } else if (n.type === 'mine') {
           ctx.fillStyle = 'rgba(28, 25, 23, 0.85)';
           ctx.beginPath();
           ctx.arc(p.sx, p.sy, 17, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = n.controlledBy === 'player' ? '#4ade80' : '#f87171';
+          ctx.strokeStyle = n.controlledBy === 'player' ? '#4ade80' : '#a855f7';
           ctx.lineWidth = 2;
           ctx.stroke();
           ctx.font = '15px Inter, sans-serif';
@@ -632,17 +632,18 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         );
 
         if (n.controlledBy === 'enemy') {
-          ctx.fillStyle = '#b91c1c';
+          const efv = getEnemyFactionVisuals(n.name, n.type);
+          ctx.fillStyle = efv.primary;
           ctx.beginPath();
-          ctx.arc(p.sx + 18, p.sy - 14, 9, 0, Math.PI * 2);
+          ctx.arc(p.sx + 18, p.sy - 14, 9.5, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = '#fef2f2';
+          ctx.strokeStyle = efv.trim;
           ctx.lineWidth = 1.4;
           ctx.stroke();
           ctx.fillStyle = '#fff';
-          ctx.font = 'bold 10px Inter, sans-serif';
+          ctx.font = 'bold 9.5px Inter, sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText('⚔', p.sx + 18, p.sy - 10.5);
+          ctx.fillText(efv.icon, p.sx + 18, p.sy - 10.5);
         } else if (hasNpcQuest) {
           ctx.fillStyle = '#f59e0b';
           ctx.beginPath();
@@ -1067,8 +1068,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           ctx.textAlign = 'center';
           ctx.fillText(cTag, pt.x, pt.y + 23.5);
         } else {
+          const fv = getEnemyFactionVisuals(r.name);
           if (r.isElite) {
-            ctx.fillStyle = 'rgba(220, 38, 38, 0.25)';
+            ctx.fillStyle = fv.aura;
             ctx.beginPath();
             ctx.arc(pt.x, pt.y - 2, 18 + Math.sin(t * 4.5) * 2.5, 0, Math.PI * 2);
             ctx.fill();
@@ -1076,29 +1078,29 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           drawAnimatedWarrior(ctx, {
             x: pt.x,
             y: pt.y + 2,
-            scale: r.isElite ? 0.86 : 0.74,
+            scale: r.isElite ? 0.86 : 0.76,
             facing: dir,
             mounted: true,
             isEnemy: true,
-            primaryColor: r.isElite ? '#581c87' : '#7f1d1d',
-            trimColor: r.isElite ? '#fbbf24' : '#fca5a5',
+            primaryColor: fv.primary,
+            trimColor: fv.trim,
             walkPhase: t * 6.5,
             bannerPhase: t * 2.4,
             attackSwing: 0,
             hitFlash: 0,
-            hasBanner: Boolean(r.isElite),
+            hasBanner: Boolean(r.isElite) || fv.faction === 'byzantine' || fv.faction === 'mongol',
           });
-          const tag = r.isElite ? `🦅 ${r.power}` : `⚔ ${r.power}`;
+          const tag = `${fv.icon} ${r.power}`;
           ctx.font = '800 9.5px Inter, sans-serif';
           const tw = ctx.measureText(tag).width + 12;
-          ctx.fillStyle = r.isElite ? 'rgba(76, 16, 88, 0.95)' : 'rgba(90, 14, 14, 0.94)';
+          ctx.fillStyle = fv.badgeBg;
           ctx.beginPath();
           ctx.roundRect(pt.x - tw / 2, pt.y + 8, tw, 15, 6);
           ctx.fill();
-          ctx.strokeStyle = r.isElite ? '#fbbf24' : '#f87171';
-          ctx.lineWidth = r.isElite ? 1.4 : 1.1;
+          ctx.strokeStyle = fv.badgeBorder;
+          ctx.lineWidth = r.isElite ? 1.5 : 1.2;
           ctx.stroke();
-          ctx.fillStyle = r.isElite ? '#fef3c7' : '#fecaca';
+          ctx.fillStyle = fv.badgeText;
           ctx.textAlign = 'center';
           ctx.fillText(tag, pt.x, pt.y + 18.5);
         }

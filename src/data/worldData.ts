@@ -44,7 +44,97 @@ export const BATTLEFIELD_ASSETS = {
   forestClear: './assets/battle_forest_clear.jpg',
   fortressClear: './assets/battle_fortress_clear.jpg',
   nightFire: './assets/battle_night_fire.jpg',
+  siegeCourtyard: './assets/battle_siege_courtyard.jpg',
+  siegeKeep: './assets/battle_siege_keep.jpg',
+  campAssault: './assets/battle_camp_assault.jpg',
 };
+
+export interface EnemyFactionVisuals {
+  faction: 'byzantine' | 'mongol' | 'rebel' | 'bandit';
+  label: string;
+  icon: string;
+  primary: string;
+  trim: string;
+  badgeBg: string;
+  badgeBorder: string;
+  badgeText: string;
+  aura: string;
+}
+
+export function getEnemyFactionVisuals(name: string, nodeType?: string): EnemyFactionVisuals {
+  const lower = name.toLocaleLowerCase('tr-TR');
+  if (
+    nodeType === 'mongol' ||
+    lower.includes('moğol') ||
+    lower.includes('mogol') ||
+    lower.includes('noyan') ||
+    lower.includes('bozkır ordugâh')
+  ) {
+    return {
+      faction: 'mongol',
+      label: 'Moğol',
+      icon: '🐺',
+      primary: '#1d4ed8',
+      trim: '#bfdbfe',
+      badgeBg: 'rgba(23, 37, 84, 0.95)',
+      badgeBorder: '#60a5fa',
+      badgeText: '#dbeafe',
+      aura: 'rgba(59, 130, 246, 0.28)',
+    };
+  }
+  if (
+    nodeType === 'fortress' ||
+    nodeType === 'mine' ||
+    lower.includes('tekfur') ||
+    lower.includes('bizans') ||
+    lower.includes('katafrakt') ||
+    lower.includes('imparatorluk') ||
+    lower.includes('iznik') ||
+    lower.includes('demirkapı') ||
+    lower.includes('vasili')
+  ) {
+    return {
+      faction: 'byzantine',
+      label: 'Bizans',
+      icon: '🦅',
+      primary: '#6b21a8',
+      trim: '#facc15',
+      badgeBg: 'rgba(76, 29, 149, 0.95)',
+      badgeBorder: '#c084fc',
+      badgeText: '#f3e8ff',
+      aura: 'rgba(168, 85, 247, 0.28)',
+    };
+  }
+  if (
+    lower.includes('rakip') ||
+    lower.includes('isyancı') ||
+    lower.includes('akıncı') ||
+    lower.includes('uç beyi')
+  ) {
+    return {
+      faction: 'rebel',
+      label: 'Rakip Bey',
+      icon: '🔥',
+      primary: '#c2410c',
+      trim: '#fde047',
+      badgeBg: 'rgba(124, 45, 18, 0.95)',
+      badgeBorder: '#fb923c',
+      badgeText: '#ffedd5',
+      aura: 'rgba(249, 115, 22, 0.28)',
+    };
+  }
+  return {
+    faction: 'bandit',
+    label: 'Harami',
+    icon: '☠️',
+    primary: '#881337',
+    trim: '#fda4af',
+    badgeBg: 'rgba(105, 16, 36, 0.95)',
+    badgeBorder: '#fb7185',
+    badgeText: '#ffe4e6',
+    aura: 'rgba(225, 29, 72, 0.24)',
+  };
+}
 
 export function pickBattlefieldBackground(
   terrain: string,

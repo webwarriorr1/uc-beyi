@@ -2682,3 +2682,19 @@ button:disabled {
   border-color: #2dd4bf;
   color: #f0fdfa;
 }
+
+.siege-stages-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.siege-stage-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 99px;
+  background: rgba(17, 94, 89, 0.34);
+  border: 1px solid rgba(45, 212, 191, 0.52);
+  color: #ccfbf1;
+}

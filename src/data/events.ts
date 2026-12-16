@@ -380,20 +380,28 @@ export function buildRoamingWarbandParley(state: GameState, entity: RoamingEntit
 
   const rDef = getRankDef(state.rank);
   const rIdx = getRankIndex(state.rank);
-  const canSurrender =
-    (playerPower >= warbandPower * 1.45 || (rIdx >= 3 && warbandPower <= 75)) && !entity.isElite;
+  // Deterministic per-warband courage hash: ~45% of weaker warbands are proud/defiant and REFUSE to kneel!
+  let idHash = 0;
+  for (let i = 0; i < entity.id.length; i++) {
+    idHash = (idHash * 31 + entity.id.charCodeAt(i)) % 1000;
+  }
+  const isWeaker = (playerPower >= warbandPower * 1.45 || (rIdx >= 3 && warbandPower <= 75)) && !entity.isElite;
+  const isDefiant = isWeaker && idHash % 100 < 45;
+  const canSurrender = isWeaker && !isDefiant;
   const surrenderAkce = Math.round(28 + warbandPower * 0.48);
   const surrenderNam = Math.round(8 + warbandPower * 0.12);
 
   const roamText = canSurrender
     ? `"Aman ${rDef.honorific}! ${rDef.title} ${state.playerName} olduğunu bilmiyorduk! ${entity.name} olarak karşında duracak halimiz yok; canımızı bağışla, ganimetimizi bırakıp dağılalım!"`
-    : rIdx === 0
-      ? `"Haha, atı bile olmayan yaya bir acemi! ${entity.name} topraklarında ne arıyorsun? Kılıcın varsa meydana çık!"`
-      : entity.isElite
-        ? `"Demek namı yürüyen ${rDef.title} ${state.playerName} sensin! ${entity.name} senin gibi beyleri çok gördü — çeliğini konuştur!"`
-        : rIdx >= 4
-          ? `"Durun! Gelen ${rDef.title} ${state.playerName}! ${entity.name} olarak geri adım atmayız ama bu iş kanlı olacak!"`
-          : `"Dur bakalım ${rDef.honorific}! ${entity.name} topraklarında izinsiz dolaşıyorsun. Kılıçların keskinse meydana çık, yoksa toz ol!"`;
+    : isDefiant
+      ? `"Ünün büyük olabilir ${rDef.title} ${state.playerName}, ama ${entity.name} kimseye diz çöküp baş eğmez! Sayımız az olsa da ölürüz de kılıcımızı bırakmayız — gel bakalım!"`
+      : rIdx === 0
+        ? `"Haha, atı bile olmayan yaya bir acemi! ${entity.name} topraklarında ne arıyorsun? Kılıcın varsa meydana çık!"`
+        : entity.isElite
+          ? `"Demek namı yürüyen ${rDef.title} ${state.playerName} sensin! ${entity.name} senin gibi beyleri çok gördü — çeliğini konuştur!"`
+          : rIdx >= 4
+            ? `"Durun! Gelen ${rDef.title} ${state.playerName}! ${entity.name} olarak geri adım atmayız ama bu iş kanlı olacak!"`
+            : `"Dur bakalım ${rDef.honorific}! ${entity.name} topraklarında izinsiz dolaşıyorsun. Kılıçların keskinse meydana çık, yoksa toz ol!"`;
 
   const choices: DialogueChoice[] = [];
   if (canSurrender) {

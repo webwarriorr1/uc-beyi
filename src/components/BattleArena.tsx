@@ -1,7 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BattleCombatStats, BattleFormation, GameState, MapNode, SkirmishTarget, TribeId } from '../types/game';
 import { computeQuickSquadPower } from '../engine/gameLogic';
-import { getRankDef, hasReachedRank, pickBattlefieldBackground, TIME_INFO, WAR_TACTICS, WEATHER_INFO } from '../data/worldData';
+import {
+  BATTLEFIELD_ASSETS,
+  getEnemyFactionVisuals,
+  getRankDef,
+  hasReachedRank,
+  pickBattlefieldBackground,
+  TIME_INFO,
+  WAR_TACTICS,
+  WEATHER_INFO,
+} from '../data/worldData';
 import { drawAnimatedWarrior } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
 import { sound } from '../engine/sound';
@@ -25,6 +34,18 @@ type ArcherOrder = 'yaylim' | 'serbest' | 'geri';
 type CavalryOrder = 'kanat' | 'yarma' | 'ricat';
 type EnemyPhase = 'duzen' | 'kalkan' | 'hucum' | 'kanat';
 type BossSpecialKind = 'ok_tufani' | 'demir_yarma' | 'kalkan_kenet';
+
+interface AssaultStage {
+  index: number;
+  title: string;
+  bgSrc: string;
+  groundTopRatio: number;
+  groundHRatio: number;
+  enemyPowerScale: number;
+  enemyCountScale: number;
+  bossActive: boolean;
+  breachText: string;
+}
 
 interface Fighter {
   id: number;
@@ -81,17 +102,108 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
   const enemyPower = node?.enemyPower || skirmish?.enemyPower || 48;
   const enemyRawCount = node?.enemyCount || skirmish?.enemyCount || 6;
   const isFortress = targetTerrain === 'kale' || node?.type === 'fortress';
-  const hasBossMechanics = Boolean(node?.isBoss || isFortress || enemyPower >= 82);
+  const enemyFaction = getEnemyFactionVisuals(targetName, node?.type);
+  const battlefieldBg = pickBattlefieldBackground(
+    isFortress ? 'kale' : targetTerrain,
+    state.weather || 'acik',
+    state.timeOfDay || 'ogle',
+    state.season
+  );
+
+  // Layered Multi-Stage Siege & Stronghold Assaults (distinct from open-field roaming battles!)
+  const assaultStages: AssaultStage[] = node
+    ? isFortress
+      ? [
+          {
+            index: 0,
+            title: 'Dış Surlar & Kale Kapısı',
+            bgSrc: BATTLEFIELD_ASSETS.fortressClear,
+            groundTopRatio: 0.56,
+            groundHRatio: 0.36,
+            enemyPowerScale: 0.72,
+            enemyCountScale: 0.74,
+            bossActive: false,
+            breachText: '🔥 KOÇBAŞI KALE KAPISINI PARÇALADI! Askerlerin surlardan içeri akıyor!',
+          },
+          {
+            index: 1,
+            title: 'Kale İç Avlusu',
+            bgSrc: BATTLEFIELD_ASSETS.siegeCourtyard,
+            groundTopRatio: 0.7,
+            groundHRatio: 0.25,
+            enemyPowerScale: 0.84,
+            enemyCountScale: 0.82,
+            bossActive: true,
+            breachText: '⚔️ İÇ AVLU ELE GEÇİRİLDİ! Sırada son savunma hattı: Tekfur İç Kalesi!',
+          },
+          {
+            index: 2,
+            title: 'İç Kale & Tekfur Burcu',
+            bgSrc: BATTLEFIELD_ASSETS.siegeKeep,
+            groundTopRatio: 0.7,
+            groundHRatio: 0.21,
+            enemyPowerScale: 0.96,
+            enemyCountScale: 0.9,
+            bossActive: true,
+            breachText: '🚩 TEKFUR BURCU DÜŞTÜ! Sancağın kalenin en yüksek burcuna çekildi!',
+          },
+        ]
+      : [
+          {
+            index: 0,
+            title: 'Dış Nöbet & Siper Hattı',
+            bgSrc: battlefieldBg.src,
+            groundTopRatio: 0.56,
+            groundHRatio: 0.36,
+            enemyPowerScale: 0.7,
+            enemyCountScale: 0.72,
+            bossActive: false,
+            breachText: '🔥 DIŞ SİPERLER YARILDI! Düşman kampının merkezine hücum zamanı!',
+          },
+          {
+            index: 1,
+            title: 'Ordugâh & Komutan Çadırı',
+            bgSrc: BATTLEFIELD_ASSETS.campAssault,
+            groundTopRatio: 0.62,
+            groundHRatio: 0.32,
+            enemyPowerScale: 0.92,
+            enemyCountScale: 0.86,
+            bossActive: true,
+            breachText: '🚩 KOMUTAN ÇADIRI DÜŞTÜ! Yerleşim senin sancağına geçti!',
+          },
+        ]
+    : [
+        {
+          index: 0,
+          title: battlefieldBg.label,
+          bgSrc: battlefieldBg.src,
+          groundTopRatio: 0.55,
+          groundHRatio: 0.37,
+          enemyPowerScale: 1.0,
+          enemyCountScale: 1.0,
+          bossActive: enemyPower >= 82,
+          breachText: '🏆 MEYDAN ZAFERİ!',
+        },
+      ];
 
   // Only show tactics the player has ACTUALLY learned (ZERO spoilers about hidden/unlearned tactics!)
   const knownTacticIds: BattleFormation[] =
     state.unlockedTactics && state.unlockedTactics.length > 0 ? state.unlockedTactics : ['hucum'];
   const availableFormations = knownTacticIds.map((id) => WAR_TACTICS[id]).filter(Boolean);
 
-  const [phase, setPhase] = useState<'prep' | 'fighting'>('prep');
+  const [phase, setPhase] = useState<'prep' | 'fighting' | 'stage_clear'>('prep');
+  const [stageIdx, setStageIdx] = useState(0);
   const [formation, setFormation] = useState<BattleFormation>(knownTacticIds[0] || 'hucum');
   const [selectedAlly, setSelectedAlly] = useState<TribeId | null>(null);
   const [paused, setPaused] = useState(false);
+
+  const currentStage = assaultStages[Math.min(stageIdx, assaultStages.length - 1)];
+  const stageRef = useRef<AssaultStage>(currentStage);
+  stageRef.current = currentStage;
+  const stageIdxRef = useRef(0);
+  stageIdxRef.current = stageIdx;
+  const totalStagesRef = useRef(assaultStages.length);
+  totalStagesRef.current = assaultStages.length;
 
   const initDef = WAR_TACTICS[knownTacticIds[0] || 'hucum'];
   // Separate live commands for all 3 unit classes!
@@ -131,6 +243,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
   const initMaxEnemyHpRef = useRef(1);
   const initPlayerCountRef = useRef(1);
   const initEnemyCountRef = useRef(1);
+  const cumulativeEnemiesTotalRef = useRef(0);
+  const cumulativeEnemiesDefeatedRef = useRef(0);
   const arrowsFiredRef = useRef(0);
   const tacticScoreRef = useRef<Record<string, number>>({
     'Piyade Kalkan Duvarı': 1,
@@ -150,7 +264,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     const fighters = fightersRef.current;
     const pAlive = fighters.filter((f) => f.side !== 'enemy' && f.hp > 0).length;
     const eAlive = fighters.filter((f) => f.side === 'enemy' && f.hp > 0).length;
-    const enemiesDefeated = Math.max(0, initEnemyCountRef.current - eAlive);
+    const stageDefeated = Math.max(0, initEnemyCountRef.current - eAlive);
+    const enemiesDefeated = cumulativeEnemiesDefeatedRef.current + stageDefeated;
+    const enemyTotal = Math.max(enemiesDefeated, cumulativeEnemiesTotalRef.current);
     const dur = Math.max(1, Math.round(elapsedRef.current));
 
     let bestTactic = 'Piyade Kalkan Duvarı';
@@ -172,7 +288,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     return {
       durationSec: dur,
       enemiesDefeated,
-      enemyTotal: initEnemyCountRef.current,
+      enemyTotal,
       playerSurvived: pAlive,
       playerTotal: initPlayerCountRef.current,
       arrowsFired: arrowsFiredRef.current,
@@ -203,20 +319,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     weatherDef.rangedAtkMult * (state.timeOfDay === 'gece' ? 0.85 : 1.0) * (gokceActive ? 1.2 : 1.0);
   const cavWeatherMult = weatherDef.mountedSpeedMult;
 
-  const battlefieldBg = pickBattlefieldBackground(
-    isFortress ? 'kale' : targetTerrain,
-    state.weather || 'acik',
-    state.timeOfDay || 'ogle',
-    state.season
-  );
-
   useEffect(() => {
     const img = new Image();
-    img.src = battlefieldBg.src;
+    img.src = currentStage.bgSrc;
     img.onload = () => {
       bgImgRef.current = img;
     };
-  }, [battlefieldBg.src]);
+  }, [currentStage.bgSrc]);
 
   const spawnSparks = (x: number, y: number, color: string, count = 5) => {
     for (let i = 0; i < count; i++) {
@@ -402,90 +511,103 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       }
     }
 
-    // 4. Enemy Army (11–22 warriors across Infantry, Archers, and Cavalry for rich tactical counterplay!)
-    const totalVisEnemy = Math.max(10, Math.min(22, Math.round(enemyRawCount * 1.7 + 4)));
-    const eInf = Math.max(5, Math.round(totalVisEnemy * 0.5));
-    const eArc = Math.max(3, Math.round(totalVisEnemy * 0.28));
-    const eCav = Math.max(2, totalVisEnemy - eInf - eArc);
-    const ePerUnitPower = Math.max(10, enemyPower / totalVisEnemy);
-    const eColor = isFortress ? '#334155' : node?.type === 'mongol' ? '#581c87' : '#7f1d1d';
+    // Helper to spawn a stage's enemy garrison in their authentic Nation/Faction colors!
+    const buildEnemyWave = (stage: AssaultStage, startId: number): Fighter[] => {
+      const wave: Fighter[] = [];
+      let idCur = startId;
+      const stagePower = Math.max(24, Math.round(enemyPower * stage.enemyPowerScale));
+      const totalVisEnemy = Math.max(
+        7,
+        Math.min(20, Math.round((enemyRawCount * 1.6 + 4) * stage.enemyCountScale))
+      );
+      const eInf = Math.max(4, Math.round(totalVisEnemy * 0.5));
+      const eArc = Math.max(2, Math.round(totalVisEnemy * 0.28));
+      const eCav = Math.max(1, totalVisEnemy - eInf - eArc);
+      const ePerUnitPower = Math.max(9, stagePower / totalVisEnemy);
+      const eColor = enemyFaction.primary;
 
-    for (let i = 0; i < eInf; i++) {
-      const lane = 0.18 + (i / Math.max(1, eInf - 1)) * 0.64;
-      const maxHp = Math.round(205 + ePerUnitPower * 4.4);
-      list.push({
-        id: nextId++,
-        side: 'enemy',
-        unitClass: 'infantry',
-        x: 0.74 - (i % 2) * 0.03,
-        y: lane,
-        laneY: lane,
-        flankSide: i < eInf / 2 ? -1 : 1,
-        hp: maxHp,
-        maxHp,
-        atk: Math.round(7.4 + ePerUnitPower * 0.27),
-        ranged: false,
-        mounted: false,
-        isHero: false,
-        color: eColor,
-        cooldown: Math.random() * 0.6,
-        walkPhase: Math.random() * 6,
-        attackSwing: 0,
-        hitFlash: 0,
-        hasBanner: i === Math.floor(eInf / 2),
-      });
-    }
-    for (let i = 0; i < eArc; i++) {
-      const lane = 0.22 + (i / Math.max(1, eArc - 1)) * 0.56;
-      const maxHp = Math.round(135 + ePerUnitPower * 2.6);
-      list.push({
-        id: nextId++,
-        side: 'enemy',
-        unitClass: 'archer',
-        x: 0.88 - (i % 2) * 0.03,
-        y: lane,
-        laneY: lane,
-        flankSide: i < eArc / 2 ? -1 : 1,
-        hp: maxHp,
-        maxHp,
-        atk: Math.round((6.8 + ePerUnitPower * 0.26) * weatherDef.rangedAtkMult),
-        ranged: true,
-        mounted: false,
-        isHero: false,
-        color: '#475569',
-        cooldown: Math.random() * 0.8,
-        walkPhase: Math.random() * 6,
-        attackSwing: 0,
-        hitFlash: 0,
-        hasBanner: false,
-      });
-    }
-    for (let i = 0; i < eCav; i++) {
-      const flankSide: -1 | 1 = i % 2 === 0 ? -1 : 1;
-      const lane = flankSide === -1 ? 0.14 : 0.86;
-      const maxHp = Math.round(215 + ePerUnitPower * 4.2);
-      list.push({
-        id: nextId++,
-        side: 'enemy',
-        unitClass: 'cavalry',
-        x: 0.81,
-        y: lane,
-        laneY: lane,
-        flankSide,
-        hp: maxHp,
-        maxHp,
-        atk: Math.round((8.8 + ePerUnitPower * 0.3) * cavWeatherMult),
-        ranged: false,
-        mounted: true,
-        isHero: i === 0,
-        color: '#991b1b',
-        cooldown: Math.random() * 0.6,
-        walkPhase: Math.random() * 6,
-        attackSwing: 0,
-        hitFlash: 0,
-        hasBanner: i === 0,
-      });
-    }
+      for (let i = 0; i < eInf; i++) {
+        const lane = 0.18 + (i / Math.max(1, eInf - 1)) * 0.64;
+        const maxHp = Math.round(185 + ePerUnitPower * 4.1);
+        wave.push({
+          id: idCur++,
+          side: 'enemy',
+          unitClass: 'infantry',
+          x: 0.74 - (i % 2) * 0.03,
+          y: lane,
+          laneY: lane,
+          flankSide: i < eInf / 2 ? -1 : 1,
+          hp: maxHp,
+          maxHp,
+          atk: Math.round(7.0 + ePerUnitPower * 0.26),
+          ranged: false,
+          mounted: false,
+          isHero: false,
+          color: eColor,
+          cooldown: Math.random() * 0.6,
+          walkPhase: Math.random() * 6,
+          attackSwing: 0,
+          hitFlash: 0,
+          hasBanner: i === Math.floor(eInf / 2),
+        });
+      }
+      for (let i = 0; i < eArc; i++) {
+        const lane = 0.22 + (i / Math.max(1, eArc - 1)) * 0.56;
+        const maxHp = Math.round(125 + ePerUnitPower * 2.5);
+        wave.push({
+          id: idCur++,
+          side: 'enemy',
+          unitClass: 'archer',
+          x: 0.88 - (i % 2) * 0.03,
+          y: lane,
+          laneY: lane,
+          flankSide: i < eArc / 2 ? -1 : 1,
+          hp: maxHp,
+          maxHp,
+          atk: Math.round((6.6 + ePerUnitPower * 0.25) * weatherDef.rangedAtkMult),
+          ranged: true,
+          mounted: false,
+          isHero: false,
+          color: eColor,
+          cooldown: Math.random() * 0.8,
+          walkPhase: Math.random() * 6,
+          attackSwing: 0,
+          hitFlash: 0,
+          hasBanner: false,
+        });
+      }
+      for (let i = 0; i < eCav; i++) {
+        const flankSide: -1 | 1 = i % 2 === 0 ? -1 : 1;
+        const lane = flankSide === -1 ? 0.14 : 0.86;
+        const maxHp = Math.round(205 + ePerUnitPower * 4.0);
+        wave.push({
+          id: idCur++,
+          side: 'enemy',
+          unitClass: 'cavalry',
+          x: 0.81,
+          y: lane,
+          laneY: lane,
+          flankSide,
+          hp: maxHp,
+          maxHp,
+          atk: Math.round((8.4 + ePerUnitPower * 0.29) * cavWeatherMult),
+          ranged: false,
+          mounted: true,
+          isHero: i === 0,
+          color: eColor,
+          cooldown: Math.random() * 0.6,
+          walkPhase: Math.random() * 6,
+          attackSwing: 0,
+          hitFlash: 0,
+          hasBanner: i === 0,
+        });
+      }
+      return wave;
+    };
+
+    const stage0 = assaultStages[0];
+    const enemyWave = buildEnemyWave(stage0, nextId);
+    list.push(...enemyWave);
 
     fightersRef.current = list;
     projectilesRef.current = [];
@@ -493,10 +615,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     floatsRef.current = [];
 
     initMaxPlayerHpRef.current = list.filter((f) => f.side !== 'enemy').reduce((a, b) => a + b.maxHp, 0);
-    initMaxEnemyHpRef.current = list.filter((f) => f.side === 'enemy').reduce((a, b) => a + b.maxHp, 0);
+    initMaxEnemyHpRef.current = enemyWave.reduce((a, b) => a + b.maxHp, 0);
     initPlayerCountRef.current = list.filter((f) => f.side !== 'enemy').length;
-    initEnemyCountRef.current = list.filter((f) => f.side === 'enemy').length;
+    initEnemyCountRef.current = enemyWave.length;
+    cumulativeEnemiesTotalRef.current = enemyWave.length;
+    cumulativeEnemiesDefeatedRef.current = 0;
     arrowsFiredRef.current = 0;
+    setStageIdx(0);
+    stageIdxRef.current = 0;
+    stageRef.current = stage0;
     tacticScoreRef.current = {
       'Piyade Kalkan Duvarı': 1,
       'Piyade İleri Hücumu': 0,
@@ -526,7 +653,145 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     bossChargeRef.current = null;
     setBossWarning(null);
     finishedRef.current = false;
-    setBannerMsg('⚔️ Çarpışma başladı! Piyade, Okçu ve Süvari emirlerini canlı yönet!');
+    setBannerMsg(
+      assaultStages.length > 1
+        ? `🏰 AŞAMA 1/${assaultStages.length}: ${stage0.title} — Hattı yar!`
+        : '⚔️ Çarpışma başladı! Piyade, Okçu ve Süvari emirlerini canlı yönet!'
+    );
+    setPhase('fighting');
+  };
+
+  /** Advance surviving army into the next layered Siege / Assault stage with rally recovery! */
+  const advanceToNextStage = () => {
+    const nextIdx = stageIdx + 1;
+    const nextStage = assaultStages[nextIdx];
+    if (!nextStage) return;
+
+    sound.playBattleCry();
+    // Carry over surviving player & ally fighters, reposition left, and rally-heal +26% HP!
+    const survivors = fightersRef.current
+      .filter((f) => f.side !== 'enemy' && f.hp > 0)
+      .map((f, idx) => ({
+        ...f,
+        x: f.ranged ? 0.1 + (idx % 2) * 0.03 : f.mounted ? 0.18 : 0.24 + (idx % 2) * 0.03,
+        y: f.laneY,
+        hp: Math.min(f.maxHp, Math.round(f.hp + f.maxHp * 0.26)),
+        cooldown: Math.random() * 0.5,
+        hitFlash: 0,
+        attackSwing: 0,
+      }));
+
+    const stagePower = Math.max(26, Math.round(enemyPower * nextStage.enemyPowerScale));
+    const totalVisEnemy = Math.max(
+      7,
+      Math.min(20, Math.round((enemyRawCount * 1.6 + 4) * nextStage.enemyCountScale))
+    );
+    const eInf = Math.max(4, Math.round(totalVisEnemy * 0.52));
+    const eArc = Math.max(2, Math.round(totalVisEnemy * 0.28));
+    const eCav = Math.max(1, totalVisEnemy - eInf - eArc);
+    const ePerUnitPower = Math.max(10, stagePower / totalVisEnemy);
+    const eColor = enemyFaction.primary;
+
+    let idCur = 500 + nextIdx * 100;
+    const nextWave: Fighter[] = [];
+    for (let i = 0; i < eInf; i++) {
+      const lane = 0.18 + (i / Math.max(1, eInf - 1)) * 0.64;
+      const maxHp = Math.round(190 + ePerUnitPower * 4.2);
+      nextWave.push({
+        id: idCur++,
+        side: 'enemy',
+        unitClass: 'infantry',
+        x: 0.74 - (i % 2) * 0.03,
+        y: lane,
+        laneY: lane,
+        flankSide: i < eInf / 2 ? -1 : 1,
+        hp: maxHp,
+        maxHp,
+        atk: Math.round(7.2 + ePerUnitPower * 0.27),
+        ranged: false,
+        mounted: false,
+        isHero: false,
+        color: eColor,
+        cooldown: Math.random() * 0.6,
+        walkPhase: Math.random() * 6,
+        attackSwing: 0,
+        hitFlash: 0,
+        hasBanner: i === Math.floor(eInf / 2),
+      });
+    }
+    for (let i = 0; i < eArc; i++) {
+      const lane = 0.22 + (i / Math.max(1, eArc - 1)) * 0.56;
+      const maxHp = Math.round(130 + ePerUnitPower * 2.6);
+      nextWave.push({
+        id: idCur++,
+        side: 'enemy',
+        unitClass: 'archer',
+        x: 0.88 - (i % 2) * 0.03,
+        y: lane,
+        laneY: lane,
+        flankSide: i < eArc / 2 ? -1 : 1,
+        hp: maxHp,
+        maxHp,
+        atk: Math.round((6.8 + ePerUnitPower * 0.26) * weatherDef.rangedAtkMult),
+        ranged: true,
+        mounted: false,
+        isHero: false,
+        color: eColor,
+        cooldown: Math.random() * 0.8,
+        walkPhase: Math.random() * 6,
+        attackSwing: 0,
+        hitFlash: 0,
+        hasBanner: false,
+      });
+    }
+    for (let i = 0; i < eCav; i++) {
+      const flankSide: -1 | 1 = i % 2 === 0 ? -1 : 1;
+      const lane = flankSide === -1 ? 0.14 : 0.86;
+      const maxHp = Math.round(220 + ePerUnitPower * 4.2);
+      nextWave.push({
+        id: idCur++,
+        side: 'enemy',
+        unitClass: 'cavalry',
+        x: 0.81,
+        y: lane,
+        laneY: lane,
+        flankSide,
+        hp: maxHp,
+        maxHp,
+        atk: Math.round((8.8 + ePerUnitPower * 0.3) * cavWeatherMult),
+        ranged: false,
+        mounted: true,
+        isHero: i === 0,
+        color: eColor,
+        cooldown: Math.random() * 0.6,
+        walkPhase: Math.random() * 6,
+        attackSwing: 0,
+        hitFlash: 0,
+        hasBanner: i === 0,
+      });
+    }
+
+    fightersRef.current = [...survivors, ...nextWave];
+    projectilesRef.current = [];
+    sparksRef.current = [];
+    floatsRef.current = [];
+    initMaxEnemyHpRef.current = nextWave.reduce((a, b) => a + b.maxHp, 0);
+    initEnemyCountRef.current = nextWave.length;
+    cumulativeEnemiesTotalRef.current += nextWave.length;
+    kpRef.current = Math.min(10, kpRef.current + 3);
+    setKp(Math.floor(kpRef.current));
+    setEnemyPct(100);
+    setStageIdx(nextIdx);
+    stageIdxRef.current = nextIdx;
+    stageRef.current = nextStage;
+    enemyPhaseRef.current = 'duzen';
+    setEnemyPhase('duzen');
+    enemyPhaseTimerRef.current = 8.5;
+    bossNextTimerRef.current = 10.5;
+    bossChargeRef.current = null;
+    setBossWarning(null);
+    finishedRef.current = false;
+    setBannerMsg(`🏰 AŞAMA ${nextIdx + 1}/${assaultStages.length}: ${nextStage.title} — Sonuna kadar ilerle!`);
     setPhase('fighting');
   };
 
@@ -719,7 +984,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         }
 
         // Boss / Elite Enemy Commander Telegraphed Special Attacks (counter with right unit order for +2 KP!)
-        if (hasBossMechanics) {
+        if (stageRef.current.bossActive) {
           if (bossChargeRef.current) {
             bossChargeRef.current.timeLeft -= dt;
             if (bossChargeRef.current.timeLeft <= 0) {
@@ -1052,17 +1317,26 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         if (eHp <= 0 || pHp <= 0) {
           finishedRef.current = true;
           const win = eHp <= 0 && pHp > 0;
-          if (win) sound.playVictory();
-          else sound.playDefeat();
-          const finalStats = buildCombatStats(win ? 'victory' : 'defeat');
-          setTimeout(() => {
-            onFinish(
-              win ? 'victory' : 'defeat',
-              selectedAlly,
-              pHp / Math.max(1, initMaxPlayerHpRef.current),
-              finalStats
-            );
-          }, 700);
+          if (win && stageIdxRef.current + 1 < totalStagesRef.current) {
+            // Stage Cleared -> Breach Intermission into Next Siege Layer!
+            cumulativeEnemiesDefeatedRef.current += initEnemyCountRef.current;
+            sound.playVictory();
+            setTimeout(() => {
+              setPhase('stage_clear');
+            }, 650);
+          } else {
+            if (win) sound.playVictory();
+            else sound.playDefeat();
+            const finalStats = buildCombatStats(win ? 'victory' : 'defeat');
+            setTimeout(() => {
+              onFinish(
+                win ? 'victory' : 'defeat',
+                selectedAlly,
+                pHp / Math.max(1, initMaxPlayerHpRef.current),
+                finalStats
+              );
+            }, 700);
+          }
         }
       }
 
@@ -1093,9 +1367,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         ctx.fillRect(0, 0, w, h);
       }
 
-      // Align strictly to the flat 2D side-view ground plane (lower ~44% of painted battlefields!)
-      const groundTop = h * 0.55;
-      const groundH = h * 0.37;
+      // Align strictly to each stage's painted flat 2D side-view ground plane!
+      const groundTop = h * stageRef.current.groundTopRatio;
+      const groundH = h * stageRef.current.groundHRatio;
 
       const sorted = [...fightersRef.current].filter((f) => f.hp > 0).sort((a, b) => a.y - b.y);
       for (const f of sorted) {
@@ -1146,7 +1420,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           isHero: f.isHero,
           isEnemy: f.side === 'enemy',
           primaryColor: f.color,
-          trimColor: f.side === 'enemy' ? '#cbd5e1' : '#fbbf24',
+          trimColor: f.side === 'enemy' ? enemyFaction.trim : '#fbbf24',
           walkPhase: f.walkPhase,
           attackSwing: f.attackSwing,
           hitFlash: f.hitFlash,
@@ -1219,13 +1493,27 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         <div className="sheet-card battle-prep">
           <div className="sheet-header">
             <div>
-              <div className="eyebrow">KOMUTA PLANI • {battlefieldBg.label.toLocaleUpperCase('tr-TR')}</div>
+              <div className="eyebrow">
+                {assaultStages.length > 1
+                  ? `${isFortress ? '🏰 3 KATMANLI KALE KUŞATMASI' : '🔥 2 KATMANLI YERLEŞİM BASKINI'} • ${enemyFaction.icon} ${enemyFaction.label.toLocaleUpperCase('tr-TR')}`
+                  : `MEYDAN MUHAREBESİ • ${enemyFaction.icon} ${enemyFaction.label.toLocaleUpperCase('tr-TR')}`}
+              </div>
               <h2>{targetName}</h2>
             </div>
             <span className="pill-badge" style={{ borderColor: verdict.color, color: verdict.color }}>
               {verdict.text}
             </span>
           </div>
+
+          {assaultStages.length > 1 && (
+            <div className="siege-stages-preview">
+              {assaultStages.map((stItem, idx) => (
+                <span key={stItem.index} className="siege-stage-pill">
+                  {idx + 1}. {stItem.title}
+                </span>
+              ))}
+            </div>
+          )}
 
           <div className="versus-bar">
             <div className="vs-box player">
@@ -1292,7 +1580,59 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           <div className="sheet-actions">
             <button className="btn-secondary" onClick={() => onFinish('retreat', null, 1)}>Vazgeç</button>
             <button className="btn-primary" onClick={startBattle}>
-              <Swords size={16} /> Meydana Çık!
+              <Swords size={16} /> {assaultStages.length > 1 ? 'Kuşatmayı Başlat!' : 'Meydana Çık!'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (phase === 'stage_clear') {
+    const nextStage = assaultStages[stageIdx + 1];
+    const survivors = fightersRef.current.filter((f) => f.side !== 'enemy' && f.hp > 0).length;
+    return (
+      <div className="modal-backdrop">
+        <div className="sheet-card rankup-card">
+          <div className="rankup-banner">
+            <div className="rankup-emblem">🔥</div>
+            <div className="eyebrow" style={{ color: '#5eead4' }}>
+              AŞAMA {stageIdx + 1}/{assaultStages.length} GEÇİLDİ!
+            </div>
+            <h2>{currentStage.title.toLocaleUpperCase('tr-TR')} DÜŞTÜ</h2>
+          </div>
+
+          <p className="rankup-quote">{currentStage.breachText}</p>
+
+          <div className="chronicle-section">
+            <div className="chronicle-title pos">⚔️ SIRADAKİ KATMAN: AŞAMA {stageIdx + 2}/{assaultStages.length}</div>
+            <div className="res-highlight info">
+              🏰 <strong>{nextStage?.title}</strong> — Düşmanın iç savunma hattı bekliyor!
+            </div>
+            <div className="res-highlight good">
+              🛡️ Ayakta Kalan Birlik: <strong>{survivors} savaşçı</strong> • Toparlanma: <strong>+%26 Can & +3 KP</strong>
+            </div>
+          </div>
+
+          <div className="sheet-actions">
+            <button
+              className="btn-secondary"
+              onClick={() => {
+                const aliveHp = fightersRef.current
+                  .filter((f) => f.side !== 'enemy' && f.hp > 0)
+                  .reduce((a, b) => a + b.hp, 0);
+                onFinish(
+                  'retreat',
+                  selectedAlly,
+                  aliveHp / Math.max(1, initMaxPlayerHpRef.current),
+                  buildCombatStats('retreat')
+                );
+              }}
+            >
+              Geri Çekil
+            </button>
+            <button className="btn-primary" onClick={advanceToNextStage}>
+              <Swords size={16} /> İleri Hücum Et!
             </button>
           </div>
         </div>
@@ -1316,7 +1656,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         </button>
         <div className="hp-col right">
           <div className="hp-label">
-            DÜŞMAN ({unitCounts.eTotal}) • {enemyPhase === 'hucum' ? 'HÜCUM!' : enemyPhase === 'kalkan' ? 'KALKAN' : enemyPhase === 'kanat' ? 'KANAT!' : 'DÜZEN'} • {elapsedSec}s
+            {assaultStages.length > 1 ? `AŞAMA ${stageIdx + 1}/${assaultStages.length} • ` : ''}
+            {enemyFaction.icon} ({unitCounts.eTotal}) • {elapsedSec}s
           </div>
           <div className="hp-track">
             <div className="hp-fill enemy" style={{ width: `${enemyPct}%` }} />
