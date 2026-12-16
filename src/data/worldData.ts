@@ -32,9 +32,42 @@ export const SCENE_ASSETS = {
   regionMap: './assets/bg_region_frontier.jpg',
   obaScene: './assets/scene_oba.jpg',
   cityScene: './assets/scene_sogut.jpg',
-  battleSteppe: './assets/battle_steppe.jpg',
-  battleFortress: './assets/battle_fortress.jpg',
+  battleSteppe: './assets/battle_steppe_clear.jpg',
+  battleFortress: './assets/battle_fortress_clear.jpg',
 };
+
+export const BATTLEFIELD_ASSETS = {
+  steppeClear: './assets/battle_steppe_clear.jpg',
+  steppeRain: './assets/battle_steppe_rain.jpg',
+  steppeSnow: './assets/battle_steppe_snow.jpg',
+  forestClear: './assets/battle_forest_clear.jpg',
+  fortressClear: './assets/battle_fortress_clear.jpg',
+  nightFire: './assets/battle_night_fire.jpg',
+};
+
+export function pickBattlefieldBackground(
+  terrain: string,
+  weather: WeatherType,
+  timeOfDay: TimeOfDay,
+  season: Season
+): { src: string; label: string } {
+  if (timeOfDay === 'gece') {
+    return { src: BATTLEFIELD_ASSETS.nightFire, label: 'Gece Meşaleli Meydan' };
+  }
+  if (weather === 'kar' || weather === 'tipi' || season === 'kis') {
+    return { src: BATTLEFIELD_ASSETS.steppeSnow, label: 'Karlı Kış Meydanı' };
+  }
+  if (weather === 'yagmur') {
+    return { src: BATTLEFIELD_ASSETS.steppeRain, label: 'Yağmurlu & Çamurlu Meydan' };
+  }
+  if (terrain === 'kale') {
+    return { src: BATTLEFIELD_ASSETS.fortressClear, label: 'Selçuklu Hisarı Kuşatma Önü' };
+  }
+  if (terrain === 'orman') {
+    return { src: BATTLEFIELD_ASSETS.forestClear, label: 'Anadolu Çam Ormanı Açıklığı' };
+  }
+  return { src: BATTLEFIELD_ASSETS.steppeClear, label: 'Güneşli Anadolu Bozkırı' };
+}
 
 export const REGION_MAP_ASSETS: Record<RegionId, string> = {
   bati_uc: './assets/bg_region_frontier.jpg',

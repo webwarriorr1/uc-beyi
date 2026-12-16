@@ -807,23 +807,124 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         ctx.save();
         ctx.globalAlpha = visAlpha;
         const isCaravan = r.kind === 'caravan';
+        const dir: 1 | -1 = (goingForward ? pB.sx >= pA.sx : pA.sx >= pB.sx) ? 1 : -1;
         if (isCaravan) {
-          ctx.fillStyle = 'rgba(24, 18, 12, 0.92)';
+          // Pulsing golden Silk Road beacon so caravans are immediately unmistakable on the map!
+          const pulse = 0.5 + 0.5 * Math.sin(t * 4.2 + pt.x);
+          const halo = ctx.createRadialGradient(pt.x, pt.y - 2, 4, pt.x, pt.y - 2, 26 + pulse * 6);
+          halo.addColorStop(0, 'rgba(251, 191, 36, 0.52)');
+          halo.addColorStop(0.55, 'rgba(245, 158, 11, 0.22)');
+          halo.addColorStop(1, 'rgba(245, 158, 11, 0)');
+          ctx.fillStyle = halo;
           ctx.beginPath();
-          ctx.roundRect(pt.x - 19, pt.y - 12, 38, 22, 9);
+          ctx.arc(pt.x, pt.y - 2, 26 + pulse * 6, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Soft pulsing gold ring
+          ctx.strokeStyle = `rgba(253, 224, 71, ${0.42 + pulse * 0.42})`;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y - 2, 17 + pulse * 4, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Ground shadow
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+          ctx.beginPath();
+          ctx.ellipse(pt.x, pt.y + 8, 17, 5, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Covered Anatolian Silk Road Caravan Wagon + Camel Emblem
+          ctx.save();
+          ctx.translate(pt.x, pt.y - 2);
+          ctx.scale(dir, 1);
+
+          // Wagon wooden bed
+          ctx.fillStyle = '#6b3e1b';
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.roundRect(-14, -2, 25, 8, 2.5);
+          ctx.fill();
+          ctx.stroke();
+
+          // Arched ivory-cream silk canopy with Seljuk turquoise stripe
+          ctx.fillStyle = '#fef3c7';
+          ctx.strokeStyle = '#b45309';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.moveTo(-13, -2);
+          ctx.quadraticCurveTo(-12, -16, -1, -16);
+          ctx.quadraticCurveTo(10, -16, 10, -2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Turquoise decorative arch band on canopy
+          ctx.strokeStyle = '#14b8a6';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(-8, -3);
+          ctx.quadraticCurveTo(-1, -14, 5, -3);
+          ctx.stroke();
+
+          // Two wooden wheels with gold hubs
+          const wheelRot = t * 5;
+          [-8, 5].forEach((wx) => {
+            ctx.fillStyle = '#3b2110';
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.arc(wx, 7, 4.4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.strokeStyle = '#fde68a';
+            ctx.lineWidth = 0.8;
+            ctx.beginPath();
+            ctx.moveTo(wx + Math.cos(wheelRot) * 3.5, 7 + Math.sin(wheelRot) * 3.5);
+            ctx.lineTo(wx - Math.cos(wheelRot) * 3.5, 7 - Math.sin(wheelRot) * 3.5);
+            ctx.stroke();
+          });
+
+          // Tall golden silk pennant fluttering above wagon
+          const wave = Math.sin(t * 6.5) * 2.2;
+          ctx.strokeStyle = '#fde68a';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(-1, -16);
+          ctx.lineTo(-1, -26);
+          ctx.stroke();
+          ctx.fillStyle = '#0d9488';
+          ctx.beginPath();
+          ctx.moveTo(-1, -26);
+          ctx.lineTo(-13, -23 + wave);
+          ctx.lineTo(-1, -19);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 0.9;
+          ctx.stroke();
+
+          ctx.restore();
+
+          // Crisp golden-turquoise readable badge below caravan
+          const cTag = '🐪 Kervan';
+          ctx.font = '800 10px Inter, sans-serif';
+          const cw = ctx.measureText(cTag).width + 14;
+          ctx.fillStyle = 'rgba(13, 62, 61, 0.95)';
+          ctx.beginPath();
+          ctx.roundRect(pt.x - cw / 2, pt.y + 11, cw, 16, 6);
           ctx.fill();
           ctx.strokeStyle = '#fbbf24';
-          ctx.lineWidth = 1.6;
+          ctx.lineWidth = 1.4;
           ctx.stroke();
-          ctx.font = '13px Inter, sans-serif';
+          ctx.fillStyle = '#fef3c7';
           ctx.textAlign = 'center';
-          ctx.fillText('🐪', pt.x, pt.y + 4);
+          ctx.fillText(cTag, pt.x, pt.y + 22.5);
         } else {
-          const dir: 1 | -1 = (goingForward ? pB.sx >= pA.sx : pA.sx >= pB.sx) ? 1 : -1;
           drawAnimatedWarrior(ctx, {
             x: pt.x,
             y: pt.y + 2,
-            scale: 0.72,
+            scale: 0.76,
             facing: dir,
             mounted: true,
             isEnemy: true,

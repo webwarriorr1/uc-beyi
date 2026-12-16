@@ -225,13 +225,60 @@ function addWarHorn(out: Float32Array, startSec: number, freq: number, durSec: n
   const len = Math.floor(durSec * SR);
   for (let n = 0; n < len; n++) {
     const t = n / SR;
-    const env = Math.min(1, t / 0.16) * Math.min(1, (durSec - t) / 0.24);
+    const env = Math.min(1, t / 0.14) * Math.min(1, (durSec - t) / 0.22);
     const s =
-      Math.sin(2 * Math.PI * freq * t) * 0.54 +
+      Math.sin(2 * Math.PI * freq * t) * 0.48 +
       Math.sin(2 * Math.PI * freq * 2 * t) * 0.28 +
-      Math.sin(2 * Math.PI * freq * 3 * t) * 0.12 +
-      Math.sin(2 * Math.PI * freq * 4 * t) * 0.05;
+      Math.sin(2 * Math.PI * freq * 3 * t) * 0.15 +
+      Math.sin(2 * Math.PI * freq * 4 * t) * 0.08 +
+      Math.sin(2 * Math.PI * freq * 5 * t) * 0.04;
     out[(startIdx + n) % total] += s * env * gain;
+  }
+}
+
+/** Heroic Anatolian Mehter Zurna / Battle Reed Lead (piercing, energetic war melody) */
+function addZurnaLead(out: Float32Array, startSec: number, freq: number, durSec: number, gain: number) {
+  const total = out.length;
+  const startIdx = Math.floor(startSec * SR);
+  const len = Math.floor(durSec * SR);
+  let phase = 0;
+  for (let n = 0; n < len; n++) {
+    const t = n / SR;
+    const vib = 1 + Math.sin(2 * Math.PI * 6.2 * t) * 0.014 * Math.min(1, t / 0.12);
+    phase += (2 * Math.PI * freq * vib) / SR;
+    const atk = Math.min(1, t / 0.04);
+    const rel = Math.min(1, (durSec - t) / 0.09);
+    const env = atk * rel;
+    // Nasal reedy harmonic profile reminiscent of Seljuk/Mehter Zurna
+    const s =
+      Math.sin(phase) * 0.34 +
+      Math.sin(phase * 2) * 0.3 +
+      Math.sin(phase * 3) * 0.22 +
+      Math.sin(phase * 4) * 0.12 +
+      Math.sin(phase * 5) * 0.06;
+    out[(startIdx + n) % total] += s * env * gain;
+  }
+}
+
+/** Bronze Mehter Zil (Battle Cymbal Clash / Shimmer) */
+function addMehterZil(out: Float32Array, startSec: number, durSec: number, gain: number) {
+  const total = out.length;
+  const startIdx = Math.floor(startSec * SR);
+  const len = Math.floor(durSec * SR);
+  const modes = [1640, 2380, 3190, 4420, 5780, 7120];
+  let hpPrev = 0;
+  for (let n = 0; n < len; n++) {
+    const t = n / SR;
+    const atk = n < 18 ? n / 18 : 1;
+    const env = Math.exp(-t * (4.8 / Math.max(0.25, durSec))) * atk;
+    const white = Math.random() * 2 - 1;
+    const hp = white - hpPrev * 0.72;
+    hpPrev = white;
+    let ring = 0;
+    for (let m = 0; m < modes.length; m++) {
+      ring += Math.sin(2 * Math.PI * modes[m] * t) * (0.24 / (m + 1));
+    }
+    out[(startIdx + n) % total] += (hp * 0.36 + ring * 0.64) * env * gain;
   }
 }
 
@@ -514,78 +561,114 @@ function renderSceneVariant(scene: AmbienceScene, variant: 0 | 1 | 2, weather: W
     return out;
   }
 
-  // ==================== 4. SAVAŞ MEYDANI (3 FARKLI HARP & MEHTER AMBİYANSI) ====================
+  // ==================== 4. SAVAŞ MEYDANI (3 COŞKULU HARP & MEHTER MARŞI) ====================
   if (variant === 0) {
-    // Track 1: Mehter Köş Yürüyüşü & Savaş Borusu
-    const beat = 60 / 116;
+    // Track 1: Mehter Hücum Marşı — 126 BPM Köş Davulu, Tunç Zil, Hicaz Zurna & Harp Bağlaması
+    const beat = 60 / 126;
     const total = Math.floor(16 * beat * SR);
     const out = new Float32Array(total);
     for (let bar = 0; bar < 4; bar++) {
       const o = bar * 4;
-      addFrameDrum(out, (o + 0) * beat, 'kos', 0.42);
-      addFrameDrum(out, (o + 1.5) * beat, 'dum', 0.26);
-      addFrameDrum(out, (o + 2) * beat, 'kos', 0.38);
-      addFrameDrum(out, (o + 3) * beat, 'tek', 0.18);
-      addFrameDrum(out, (o + 3.5) * beat, 'dum', 0.24);
+      addFrameDrum(out, (o + 0) * beat, 'kos', 0.52);
+      addMehterZil(out, (o + 0) * beat, 0.55, 0.15);
+      addFrameDrum(out, (o + 0.5) * beat, 'tek', 0.18);
+      addFrameDrum(out, (o + 1.0) * beat, 'dum', 0.34);
+      addFrameDrum(out, (o + 1.5) * beat, 'ka', 0.18);
+      addFrameDrum(out, (o + 2.0) * beat, 'kos', 0.48);
+      addMehterZil(out, (o + 2.0) * beat, 0.4, 0.11);
+      addFrameDrum(out, (o + 2.5) * beat, 'tek', 0.2);
+      addFrameDrum(out, (o + 3.0) * beat, 'dum', 0.36);
+      addFrameDrum(out, (o + 3.25) * beat, 'tek', 0.16);
+      addFrameDrum(out, (o + 3.5) * beat, 'kos', 0.42);
     }
-    addWarHorn(out, 0.0 * beat, 146.83, 2.4 * beat, 0.15);
-    addWarHorn(out, 4.0 * beat, 164.81, 2.0 * beat, 0.14);
-    addWarHorn(out, 8.0 * beat, 174.61, 2.6 * beat, 0.15);
-    addWarHorn(out, 12.0 * beat, 146.83, 2.8 * beat, 0.16);
-    for (let b = 0; b < 16; b++) {
-      const f = b % 4 === 2 ? A2 : b % 8 === 6 ? C3 : D2;
-      addPluck(out, b * beat, f, 0.65, 0.22, 0.62, 0.994);
+    // Roaring low brass foundation
+    addWarHorn(out, 0 * beat, D3, 3.6 * beat, 0.18);
+    addWarHorn(out, 4 * beat, Fs3, 3.6 * beat, 0.16);
+    addWarHorn(out, 8 * beat, G3, 3.6 * beat, 0.18);
+    addWarHorn(out, 12 * beat, D3, 3.8 * beat, 0.2);
+
+    // Fierce Hicaz Zurna war melody cutting above the drums
+    const zurna: Array<[number, number, number]> = [
+      [0.0, D4, 0.85], [1.0, Fs4, 0.45], [1.5, G4, 0.45], [2.0, A4, 1.3], [3.5, G4, 0.45],
+      [4.0, Fs4, 0.9], [5.0, G4, 0.45], [5.5, Fs4, 0.45], [6.0, Eb4, 0.9], [7.0, D4, 0.9],
+      [8.0, G4, 0.9], [9.0, A4, 0.9], [10.0, G4, 0.45], [10.5, Fs4, 0.45], [11.0, G4, 0.9],
+      [12.0, A4, 0.9], [13.0, G4, 0.45], [13.5, Fs4, 0.45], [14.0, Eb4, 0.7], [14.75, D4, 1.2],
+    ];
+    zurna.forEach(([b, f, d]) => addZurnaLead(out, b * beat, f, d * beat, 0.15));
+
+    // Driving 8th-note Kopuz war ostinato
+    for (let s = 0; s < 32; s++) {
+      const f = s % 8 === 6 ? C3 : s % 4 === 2 ? A2 : D2;
+      addPluck(out, s * 0.5 * beat, f, 0.38, s % 2 === 0 ? 0.25 : 0.16, 0.68, 0.9935);
     }
     applyWrapReverb(out, 0.22);
     return out;
   }
 
   if (variant === 1) {
-    // Track 2: Akıncı Hücumu — Hızlı Süvari Davulu & Sert Hicaz Harp Bağlaması
-    const beat = 60 / 134;
+    // Track 2: Akıncı Süvari Akını — 140 BPM Dörtnala Savaş Davulu, Hicaz Bağlama & Borazan
+    const beat = 60 / 140;
     const total = Math.floor(16 * beat * SR);
     const out = new Float32Array(total);
     for (let bar = 0; bar < 4; bar++) {
       const o = bar * 4;
-      addFrameDrum(out, (o + 0) * beat, 'kos', 0.38);
-      addFrameDrum(out, (o + 0.5) * beat, 'tek', 0.16);
-      addFrameDrum(out, (o + 1) * beat, 'dum', 0.28);
-      addFrameDrum(out, (o + 2) * beat, 'kos', 0.36);
-      addFrameDrum(out, (o + 2.5) * beat, 'ka', 0.15);
-      addFrameDrum(out, (o + 3) * beat, 'dum', 0.26);
-      addFrameDrum(out, (o + 3.5) * beat, 'tek', 0.18);
+      addFrameDrum(out, (o + 0) * beat, 'kos', 0.48);
+      addMehterZil(out, (o + 0) * beat, 0.38, 0.12);
+      addFrameDrum(out, (o + 0.5) * beat, 'dum', 0.26);
+      addFrameDrum(out, (o + 1.0) * beat, 'tek', 0.2);
+      addFrameDrum(out, (o + 1.5) * beat, 'kos', 0.42);
+      addFrameDrum(out, (o + 2.0) * beat, 'dum', 0.34);
+      addFrameDrum(out, (o + 2.5) * beat, 'ka', 0.19);
+      addFrameDrum(out, (o + 3.0) * beat, 'kos', 0.45);
+      addFrameDrum(out, (o + 3.5) * beat, 'dum', 0.32);
+      addFrameDrum(out, (o + 3.75) * beat, 'tek', 0.2);
     }
     const chargeRiff: Array<[number, number]> = [
       [0, D3], [0.5, D3], [1, Eb3], [1.5, Fs3], [2, G3], [2.5, Fs3], [3, Eb3], [3.5, D3],
-      [4, A2], [4.5, D3], [5, Fs3], [5.5, G3], [6, A3], [7, G3], [7.5, Fs3],
+      [4, A2], [4.5, D3], [5, Fs3], [5.5, G3], [6, A3], [6.5, G3], [7, Fs3], [7.5, Eb3],
       [8, D3], [8.5, Fs3], [9, A3], [9.5, Bb3], [10, A3], [10.5, G3], [11, Fs3], [11.5, Eb3],
-      [12, D3], [12.5, A2], [13, D3], [13.5, Eb3], [14, D3], [15, A2],
+      [12, D3], [12.5, A2], [13, D3], [13.5, Fs3], [14, D3], [14.5, A2], [15, D3], [15.5, A2],
     ];
-    chargeRiff.forEach(([b, f]) => addPluck(out, b * beat, f, 0.45, 0.25, 0.68, 0.9935));
+    chargeRiff.forEach(([b, f]) => addPluck(out, b * beat, f, 0.38, 0.28, 0.72, 0.993));
+    addZurnaLead(out, 0 * beat, A4, 1.8 * beat, 0.14);
+    addZurnaLead(out, 2 * beat, G4, 0.85 * beat, 0.13);
+    addZurnaLead(out, 3 * beat, Fs4, 0.9 * beat, 0.13);
+    addZurnaLead(out, 8 * beat, A4, 1.4 * beat, 0.15);
+    addZurnaLead(out, 9.5 * beat, Bb3 * 2, 0.9 * beat, 0.14);
+    addZurnaLead(out, 10.5 * beat, A4, 1.4 * beat, 0.14);
+    addWarHorn(out, 4 * beat, D3, 3.2 * beat, 0.18);
+    addWarHorn(out, 12 * beat, A2 * 2, 3.4 * beat, 0.19);
     applyWrapReverb(out, 0.2);
     return out;
   }
 
-  // Track 3: Kale Kuşatması — Ağır Görkemli Köş Davulu & Çift Sesli Borazan
-  const beat = 60 / 92;
+  // Track 3: Kale Kuşatması — 108 BPM Ağır Görkemli Köş, Çift Borazan, Tunç Zil & Zurna
+  const beat = 60 / 108;
   const total = Math.floor(16 * beat * SR);
   const out = new Float32Array(total);
   for (let bar = 0; bar < 4; bar++) {
     const o = bar * 4;
-    addFrameDrum(out, (o + 0) * beat, 'kos', 0.46);
-    addFrameDrum(out, (o + 2) * beat, 'kos', 0.42);
-    addFrameDrum(out, (o + 3.25) * beat, 'dum', 0.26);
-    addFrameDrum(out, (o + 3.6) * beat, 'dum', 0.28);
+    addFrameDrum(out, (o + 0) * beat, 'kos', 0.54);
+    addMehterZil(out, (o + 0) * beat, 0.65, 0.16);
+    addFrameDrum(out, (o + 1.5) * beat, 'dum', 0.32);
+    addFrameDrum(out, (o + 2) * beat, 'kos', 0.5);
+    addFrameDrum(out, (o + 2.75) * beat, 'tek', 0.2);
+    addFrameDrum(out, (o + 3.25) * beat, 'dum', 0.34);
+    addFrameDrum(out, (o + 3.6) * beat, 'kos', 0.42);
   }
-  addWarHorn(out, 0 * beat, E2 * 2, 3.4 * beat, 0.16);
-  addWarHorn(out, 0.1 * beat, B3 * 0.5, 3.2 * beat, 0.11);
-  addWarHorn(out, 4 * beat, G2 * 2, 3.2 * beat, 0.15);
-  addWarHorn(out, 8 * beat, A2 * 2, 3.4 * beat, 0.16);
-  addWarHorn(out, 12 * beat, E2 * 2, 3.6 * beat, 0.17);
-  [0, 2, 4, 6, 8, 10, 12, 14].forEach((b, i) => {
-    addPluck(out, b * beat, i % 4 === 2 ? G2 : E2, 1.4, 0.24, 0.45, 0.9955);
-  });
-  applyWrapReverb(out, 0.28);
+  addWarHorn(out, 0 * beat, E2 * 2, 3.6 * beat, 0.2);
+  addWarHorn(out, 0.1 * beat, B3 * 0.5, 3.4 * beat, 0.14);
+  addWarHorn(out, 4 * beat, G2 * 2, 3.5 * beat, 0.19);
+  addWarHorn(out, 8 * beat, A2 * 2, 3.6 * beat, 0.2);
+  addWarHorn(out, 12 * beat, E2 * 2, 3.8 * beat, 0.21);
+  addZurnaLead(out, 2 * beat, E4, 1.6 * beat, 0.14);
+  addZurnaLead(out, 6 * beat, G4, 1.6 * beat, 0.14);
+  addZurnaLead(out, 10 * beat, A4, 1.6 * beat, 0.15);
+  addZurnaLead(out, 14 * beat, E4, 1.8 * beat, 0.15);
+  for (let b = 0; b < 16; b++) {
+    addPluck(out, b * beat, b % 4 === 2 ? G2 : E2, 0.85, 0.27, 0.56, 0.9948);
+  }
+  applyWrapReverb(out, 0.26);
   return out;
 }
 
@@ -757,7 +840,7 @@ class SoundEngine {
     src.loop = true;
 
     const gain = ctx.createGain();
-    const targetVol = scene === 'battle' ? 0.33 : scene === 'city' ? 0.25 : 0.28;
+    const targetVol = scene === 'battle' ? 0.44 : scene === 'city' ? 0.25 : 0.28;
     const now = ctx.currentTime;
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.linearRampToValueAtTime(targetVol, now + 0.8);
@@ -954,29 +1037,73 @@ class SoundEngine {
     setTimeout(() => this.stopMarchLoop(), 650);
   }
 
+  /** Realistic physical steel-on-steel blade clash: metallic transient scrape + randomized tempered-steel ring */
   playSword() {
+    if (this._muted) return;
+    const j = 0.88 + Math.random() * 0.24;
+    // 1. Crisp metallic edge impact & scrape transient
+    this.foleyImpulse(0, 0.028, 'bandpass', 3400 * j, 1.8, 0.34, 1750 * j);
+    this.foleyImpulse(0.004, 0.045, 'highpass', 4800 * j, 1.2, 0.18);
+    this.foleyImpulse(0, 0.032, 'lowpass', 240 * j, 0.9, 0.22, 110);
+    // 2. Tempered Anatolian steel blade ringing partials (inharmonic, fast natural damping)
     this.playModal(
       [
-        [1140, 0.45, 22],
-        [2630, 0.4, 28],
-        [4760, 0.28, 36],
-        [210, 0.4, 52],
+        [1240 * j, 0.42, 18],
+        [2480 * j, 0.48, 22],
+        [3890 * j, 0.34, 28],
+        [5420 * j, 0.22, 38],
       ],
-      0.18,
-      0.22
+      0.24,
+      0.28
     );
   }
 
+  /** Realistic wooden/leather shield thud + iron boss clank */
   playShieldBlock() {
-    const pcm = new Float32Array(Math.floor(0.22 * SR));
-    addFrameDrum(pcm, 0, 'kos', 0.52);
-    this.playSnippet(pcm, 0.5);
+    if (this._muted) return;
+    const j = 0.9 + Math.random() * 0.2;
+    this.foleyImpulse(0, 0.068, 'lowpass', 185 * j, 1.1, 0.42, 62);
+    this.foleyImpulse(0.003, 0.042, 'bandpass', 520 * j, 1.6, 0.26, 260);
+    this.playModal(
+      [
+        [920 * j, 0.34, 34],
+        [2180 * j, 0.24, 48],
+      ],
+      0.11,
+      0.2
+    );
   }
 
+  /** Realistic bowstring release snap + arrow air-whoosh */
   playBow() {
-    const pcm = new Float32Array(Math.floor(0.28 * SR));
-    addPluck(pcm, 0, 155, 0.25, 0.55, 0.65, 0.992);
-    this.playSnippet(pcm, 0.45);
+    if (this._muted) return;
+    const j = 0.9 + Math.random() * 0.2;
+    const pcm = new Float32Array(Math.floor(0.18 * SR));
+    addPluck(pcm, 0, 148 * j, 0.16, 0.46, 0.62, 0.99);
+    this.playSnippet(pcm, 0.34);
+    this.foleyImpulse(0.015, 0.095, 'bandpass', 2600 * j, 2.2, 0.18, 920 * j);
+  }
+
+  /** Arrow thwack impacting wood/armor */
+  playArrowHit() {
+    if (this._muted) return;
+    const j = 0.9 + Math.random() * 0.2;
+    this.foleyImpulse(0, 0.036, 'bandpass', 740 * j, 1.5, 0.26, 320);
+    this.foleyImpulse(0, 0.04, 'lowpass', 210 * j, 1.0, 0.24, 90);
+  }
+
+  /** Fierce Cavalry / Battle Cry horn + rolling Köş war-drum thunder */
+  playBattleCry() {
+    if (this._muted) return;
+    const pcm = new Float32Array(Math.floor(1.15 * SR));
+    addFrameDrum(pcm, 0.0, 'kos', 0.56);
+    addFrameDrum(pcm, 0.14, 'dum', 0.42);
+    addFrameDrum(pcm, 0.28, 'kos', 0.6);
+    addMehterZil(pcm, 0.28, 0.65, 0.2);
+    addWarHorn(pcm, 0.04, 146.83, 0.42, 0.46);
+    addWarHorn(pcm, 0.28, 220.0, 0.72, 0.52);
+    addZurnaLead(pcm, 0.32, 440.0, 0.64, 0.24);
+    this.playSnippet(pcm, 0.52);
   }
 
   playHorn() {

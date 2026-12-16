@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BattleCombatStats, BattleFormation, GameState, MapNode, SkirmishTarget, TribeId } from '../types/game';
 import { computeQuickSquadPower } from '../engine/gameLogic';
-import { SCENE_ASSETS, TIME_INFO, WEATHER_INFO } from '../data/worldData';
+import { pickBattlefieldBackground, TIME_INFO, WEATHER_INFO } from '../data/worldData';
 import { drawAnimatedWarrior } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
 import { sound } from '../engine/sound';
@@ -168,6 +168,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
   });
   const shakeRef = useRef(0);
   const elapsedRef = useRef(0);
+  const lastMeleeSfxRef = useRef(0);
+  const lastBowSfxRef = useRef(0);
+  const lastHitSfxRef = useRef(0);
 
   const buildCombatStats = (outcome: 'victory' | 'defeat' | 'retreat'): BattleCombatStats => {
     const fighters = fightersRef.current;
@@ -226,13 +229,20 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     weatherDef.rangedAtkMult * (state.timeOfDay === 'gece' ? 0.85 : 1.0) * (gokceActive ? 1.2 : 1.0);
   const cavWeatherMult = weatherDef.mountedSpeedMult;
 
+  const battlefieldBg = pickBattlefieldBackground(
+    isFortress ? 'kale' : targetTerrain,
+    state.weather || 'acik',
+    state.timeOfDay || 'ogle',
+    state.season
+  );
+
   useEffect(() => {
     const img = new Image();
-    img.src = isFortress ? SCENE_ASSETS.battleFortress : SCENE_ASSETS.battleSteppe;
+    img.src = battlefieldBg.src;
     img.onload = () => {
       bgImgRef.current = img;
     };
-  }, [isFortress]);
+  }, [battlefieldBg.src]);
 
   const spawnSparks = (x: number, y: number, color: string, count = 5) => {
     for (let i = 0; i < count; i++) {
@@ -260,7 +270,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
   };
 
   const startBattle = () => {
-    sound.playHorn();
+    sound.playBattleCry();
     const list: Fighter[] = [];
     let nextId = 1;
 
@@ -617,7 +627,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         floatsRef.current.push({ x: e.x, y: e.y - 0.06, text: `-${dmg}`, color: '#fde047', life: 0.9 });
       });
     } else if (order === 'rage') {
-      sound.playHorn();
+      sound.playBattleCry();
       rageRef.current = 6.5;
       setRageActive(6.5);
       setBannerMsg('🔥 BÖRÜ NARASI! 6.5 sn tüm birlikler +%50 hasar ve şifa!');
@@ -869,10 +879,23 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
                 progress: 0,
                 side: f.side === 'enemy' ? 'enemy' : 'player',
               });
-              if (Math.random() < 0.14) sound.playBow();
+              if (now - lastBowSfxRef.current > 240) {
+                lastBowSfxRef.current = now;
+                sound.playBow();
+              }
             } else {
               spawnSparks((f.x + target.x) * 0.5, (f.y + target.y) * 0.5, '#fde047', 4);
-              if (Math.random() < 0.16) sound.playSword();
+              const isShielded =
+                (target.side !== 'enemy' && target.unitClass === 'infantry' && curInf === 'duvar') ||
+                (target.side === 'enemy' && target.unitClass === 'infantry' && ePhase === 'kalkan');
+              if (now - lastMeleeSfxRef.current > 165) {
+                lastMeleeSfxRef.current = now;
+                if (isShielded && Math.random() < 0.58) {
+                  sound.playShieldBlock();
+                } else {
+                  sound.playSword();
+                }
+              }
             }
 
             target.hp = Math.max(0, target.hp - dmg);
@@ -890,9 +913,17 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         }
 
         // Update projectiles, sparks, floats
-        projectilesRef.current = projectilesRef.current
-          .map((p) => ({ ...p, progress: p.progress + dt * 2.5 }))
-          .filter((p) => p.progress < 1);
+        const nextProjectiles: Projectile[] = [];
+        for (const p of projectilesRef.current) {
+          const np = p.progress + dt * 2.5;
+          if (np < 1) {
+            nextProjectiles.push({ ...p, progress: np });
+          } else if (now - lastHitSfxRef.current > 260) {
+            lastHitSfxRef.current = now;
+            sound.playArrowHit();
+          }
+        }
+        projectilesRef.current = nextProjectiles;
         sparksRef.current = sparksRef.current
           .map((sp) => ({ ...sp, x: sp.x + sp.vx * dt, y: sp.y + sp.vy * dt, life: sp.life - dt }))
           .filter((sp) => sp.life > 0);
@@ -963,14 +994,48 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         ctx.fillRect(0, 0, w, h);
       }
 
-      const groundTop = h * 0.34;
-      const groundH = h * 0.62;
+      // Align strictly to the flat 2D side-view ground plane (lower ~44% of painted battlefields!)
+      const groundTop = h * 0.55;
+      const groundH = h * 0.37;
 
       const sorted = [...fightersRef.current].filter((f) => f.hp > 0).sort((a, b) => a.y - b.y);
       for (const f of sorted) {
         const fx = f.x * w;
         const fy = groundTop + f.y * groundH;
-        const scale = (0.76 + f.y * 0.24) * (f.isHero ? 1.15 : 0.94);
+        const scale = (0.76 + f.y * 0.34) * (f.isHero ? 1.14 : 0.96);
+
+        // Ground contact shadow anchors every 2D warrior & horse naturally onto the terrain!
+        ctx.fillStyle = state.timeOfDay === 'gece' ? 'rgba(0, 0, 0, 0.52)' : 'rgba(18, 12, 6, 0.38)';
+        ctx.beginPath();
+        ctx.ellipse(
+          fx,
+          fy + 2 * scale,
+          (f.mounted ? 15 : 8.5) * scale,
+          (f.mounted ? 4.2 : 2.9) * scale,
+          0,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+
+        // Subtle hoof dust / snow spray when cavalry charges!
+        if (f.mounted && Math.random() < 0.08 && !pausedRef.current) {
+          const puffCol =
+            state.weather === 'kar' || state.season === 'kis'
+              ? 'rgba(226, 232, 240, 0.7)'
+              : state.weather === 'yagmur'
+                ? 'rgba(100, 82, 60, 0.65)'
+                : 'rgba(218, 192, 146, 0.65)';
+          sparksRef.current.push({
+            x: f.x + (f.side === 'enemy' ? 0.015 : -0.015),
+            y: f.y + 0.01,
+            vx: (f.side === 'enemy' ? 0.04 : -0.04) + (Math.random() - 0.5) * 0.02,
+            vy: -0.02 - Math.random() * 0.02,
+            life: 0.34,
+            color: puffCol,
+            size: 2.2 + Math.random() * 2.2,
+          });
+        }
 
         drawAnimatedWarrior(ctx, {
           x: fx,
@@ -1055,7 +1120,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         <div className="sheet-card battle-prep">
           <div className="sheet-header">
             <div>
-              <div className="eyebrow">KOMUTA PLANI • {targetTerrain.toLocaleUpperCase('tr-TR')}</div>
+              <div className="eyebrow">KOMUTA PLANI • {battlefieldBg.label.toLocaleUpperCase('tr-TR')}</div>
               <h2>{targetName}</h2>
             </div>
             <span className="pill-badge" style={{ borderColor: verdict.color, color: verdict.color }}>
