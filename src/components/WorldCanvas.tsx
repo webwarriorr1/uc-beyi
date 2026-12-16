@@ -14,6 +14,7 @@ export interface ActiveMarch {
   startTime: number;
   durationMs: number;
   subLabel?: string;
+  frozenProgress?: number; // Halts horses mid-road while a 1300s Road Encounter plays!
 }
 
 interface WorldCanvasProps {
@@ -383,9 +384,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           sy: topOffset + r.y * h * 0.76,
         }));
 
-        // If marching between regions, draw elegant route + galloping bannerman
+        // If marching between regions, draw elegant route + galloping (or mid-road halted) bannerman
         if (march) {
-          const p = Math.min(1, (performance.now() - march.startTime) / march.durationMs);
+          const isHalted = march.frozenProgress !== undefined;
+          const p = isHalted
+            ? march.frozenProgress!
+            : Math.min(1, (performance.now() - march.startTime) / march.durationMs);
           const x1 = march.fromX * w;
           const y1 = topOffset + march.fromY * h * 0.76;
           const x2 = march.toX * w;
@@ -401,7 +405,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             isHero: true,
             primaryColor: '#b91c1c',
             trimColor: '#fde047',
-            walkPhase: t * 18,
+            walkPhase: isHalted ? 0 : t * 18,
+            bannerPhase: t * 2.4,
             attackSwing: 0,
             hitFlash: 0,
             hasBanner: true,
@@ -667,12 +672,16 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       if (march) {
         const p1 = toScreen(march.fromX, march.fromY);
         const p2 = toScreen(march.toX, march.toY);
-        const prog = Math.min(1, (performance.now() - march.startTime) / march.durationMs);
+        const prog =
+          march.frozenProgress !== undefined
+            ? march.frozenProgress
+            : Math.min(1, (performance.now() - march.startTime) / march.durationMs);
         const pos = evalQuad(p1.sx, p1.sy, p2.sx, p2.sy, prog);
         const facing: 1 | -1 = p2.sx >= p1.sx ? 1 : -1;
+        const isHalted = march.frozenProgress !== undefined;
 
-        // Kick up hoof dust clouds!
-        if (Math.random() < 0.45) {
+        // Kick up hoof dust clouds only while moving!
+        if (!isHalted && Math.random() < 0.45) {
           dustRef.current.push({
             x: pos.x - facing * 10 + (Math.random() - 0.5) * 6,
             y: pos.y + 4 + (Math.random() - 0.5) * 4,
@@ -693,7 +702,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             isHero: false,
             primaryColor: '#7c2d12',
             trimColor: '#e7cba0',
-            walkPhase: t * 18 + 1.4,
+            walkPhase: isHalted ? 0 : t * 18 + 1.4,
             attackSwing: 0,
             hitFlash: 0,
           });
@@ -709,7 +718,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           isHero: true,
           primaryColor: '#b91c1c',
           trimColor: '#fde047',
-          walkPhase: t * 18,
+          walkPhase: isHalted ? 0 : t * 18,
+          bannerPhase: t * 2.4,
           attackSwing: 0,
           hitFlash: 0,
           hasBanner: true,
@@ -746,7 +756,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         return true;
       });
 
-      // Dynamic One-Way Roaming Caravans & Patrols (only when spawned on random routes, disappear on arrival!)
+      // Live Patrolling Enemy Warbands & Passing Caravans — tappable for FULL 40-60s battles!
       const activeRoamers = (st.roamingEntities || []).filter((r) => r.regionId === st.activeRegionId);
       const hitList: { entity: RoamingEntity; x: number; y: number }[] = [];
       for (const r of activeRoamers) {
@@ -757,10 +767,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         if (roamingAnimRef.current[r.id] === undefined) {
           roamingAnimRef.current[r.id] = r.progress;
         } else {
-          roamingAnimRef.current[r.id] += r.speed * 0.016;
+          roamingAnimRef.current[r.id] += r.speed * 0.014;
         }
-        const u = roamingAnimRef.current[r.id];
-        if (u >= 0.98) continue; // Reached destination & left the road!
+        // Smooth ping-pong patrol along route so warbands stay visibly alive on the map until defeated!
+        const raw = roamingAnimRef.current[r.id] % 2;
+        const u = raw <= 1 ? raw : 2 - raw;
+        const goingForward = raw <= 1;
 
         const pA = toScreen(nFrom.x, nFrom.y);
         const pB = toScreen(nTo.x, nTo.y);
@@ -768,16 +780,47 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         hitList.push({ entity: r, x: pt.x, y: pt.y });
 
         const isCaravan = r.kind === 'caravan';
-        ctx.fillStyle = isCaravan ? 'rgba(24, 18, 12, 0.9)' : 'rgba(85, 16, 16, 0.92)';
-        ctx.beginPath();
-        ctx.roundRect(pt.x - 16, pt.y - 12, 32, 22, 9);
-        ctx.fill();
-        ctx.strokeStyle = isCaravan ? '#fbbf24' : '#f87171';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        ctx.font = '13px Inter, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(isCaravan ? '🐪' : '☠️', pt.x, pt.y + 4);
+        if (isCaravan) {
+          ctx.fillStyle = 'rgba(24, 18, 12, 0.92)';
+          ctx.beginPath();
+          ctx.roundRect(pt.x - 19, pt.y - 12, 38, 22, 9);
+          ctx.fill();
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.font = '13px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('🐪', pt.x, pt.y + 4);
+        } else {
+          // Animated mounted Enemy Warband Rider + clear crimson Power Pill!
+          const dir: 1 | -1 = (goingForward ? pB.sx >= pA.sx : pA.sx >= pB.sx) ? 1 : -1;
+          drawAnimatedWarrior(ctx, {
+            x: pt.x,
+            y: pt.y + 2,
+            scale: 0.72,
+            facing: dir,
+            mounted: true,
+            isEnemy: true,
+            primaryColor: '#7f1d1d',
+            trimColor: '#fca5a5',
+            walkPhase: t * 12,
+            attackSwing: 0,
+            hitFlash: 0,
+          });
+          const tag = `⚔ ${r.power}`;
+          ctx.font = '700 9.5px Inter, sans-serif';
+          const tw = ctx.measureText(tag).width + 12;
+          ctx.fillStyle = 'rgba(90, 14, 14, 0.94)';
+          ctx.beginPath();
+          ctx.roundRect(pt.x - tw / 2, pt.y + 8, tw, 15, 6);
+          ctx.fill();
+          ctx.strokeStyle = '#f87171';
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+          ctx.fillStyle = '#fecaca';
+          ctx.textAlign = 'center';
+          ctx.fillText(tag, pt.x, pt.y + 18.5);
+        }
       }
       roamingHitsRef.current = hitList;
 

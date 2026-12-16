@@ -2,6 +2,8 @@ import {
   BuildingId,
   CompanionDef,
   CompanionId,
+  ConsumableDef,
+  ConsumableId,
   EquipmentItem,
   MapNode,
   PortraitKey,
@@ -352,6 +354,49 @@ export interface TradeGoodDef {
   basePrice: number;
   hint: string;
 }
+
+export const CONSUMABLES: Record<ConsumableId, ConsumableDef> = {
+  merhem: {
+    id: 'merhem',
+    name: 'Şifa Merhemi',
+    icon: '🌿',
+    price: 22,
+    description: 'Tüm askerlere anında +35 Can verir ve yaralı iyileşmesini 2 gün hızlandırır.',
+    useLabel: 'Sür (+35 Can)',
+  },
+  bileme: {
+    id: 'bileme',
+    name: 'Kılıç Bileme Taşı',
+    icon: '🪨',
+    price: 28,
+    description: 'Bir sonraki meydan savaşında tüm birliğine +%25 Saldırı Hasarı kazandırır!',
+    useLabel: 'Bile (+%25 Hasar)',
+  },
+  kimiz: {
+    id: 'kimiz',
+    name: 'Kımız & Bal Tulumu',
+    icon: '🍯',
+    price: 20,
+    description: 'Birliğe anında +22 Dirlik ve yüksek savaş morali kazandırır.',
+    useLabel: 'İkram Et (+22 Dirlik)',
+  },
+  boru: {
+    id: 'boru',
+    name: 'Altın Savaş Borusu',
+    icon: '📯',
+    price: 35,
+    description: 'Bir sonraki savaşa +4 Komutan Puanı (KP) dolu başlayıp erken emir verirsin!',
+    useLabel: 'Hazırla (+4 KP)',
+  },
+  sandik: {
+    id: 'sandik',
+    name: 'Ganimet Sandığı',
+    icon: '🎁',
+    price: 999,
+    description: 'Savaşlardan ve yol olaylarından düşen kilitli sandık — açınca Akçe, Demir ve sürpriz ekipman çıkar!',
+    useLabel: 'Sandığı Aç!',
+  },
+};
 
 export const TRADE_GOODS: Record<TradeGoodId, TradeGoodDef> = {
   tuz: { id: 'tuz', name: 'Kaya Tuzu', icon: '🧂', basePrice: 18, hint: 'Büyük şehir ve hanlarda ucuz, obalarda kârlı.' },

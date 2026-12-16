@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BattleFormation, GameState, MapNode, TribeId } from '../types/game';
+import { BattleFormation, GameState, MapNode, SkirmishTarget, TribeId } from '../types/game';
 import { computeQuickSquadPower } from '../engine/gameLogic';
-import { SCENE_ASSETS, SOLDIER_ROLES, TIME_INFO, WEATHER_INFO } from '../data/worldData';
+import { SCENE_ASSETS, TIME_INFO, WEATHER_INFO } from '../data/worldData';
 import { drawAnimatedWarrior } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
 import { sound } from '../engine/sound';
@@ -9,7 +9,8 @@ import { Pause, Play, Shield, Swords, Flag, Wind, Flame } from 'lucide-react';
 
 interface BattleArenaProps {
   state: GameState;
-  node: MapNode;
+  node?: MapNode | null;
+  skirmish?: SkirmishTarget | null;
   onFinish: (
     outcome: 'victory' | 'defeat' | 'retreat',
     allyTribeId: TribeId | null,
@@ -17,14 +18,20 @@ interface BattleArenaProps {
   ) => void;
 }
 
-type LiveStance = 'hilal' | 'kalkan' | 'hucum' | 'ricat_vur';
-type EnemyStance = 'duzen' | 'hucum' | 'kalkan';
+type UnitClass = 'infantry' | 'archer' | 'cavalry';
+type InfantryOrder = 'duvar' | 'hucum' | 'geri';
+type ArcherOrder = 'yaylim' | 'serbest' | 'geri';
+type CavalryOrder = 'kanat' | 'yarma' | 'ricat';
+type EnemyPhase = 'duzen' | 'kalkan' | 'hucum' | 'kanat';
 
 interface Fighter {
   id: number;
   side: 'player' | 'ally' | 'enemy';
+  unitClass: UnitClass;
   x: number;
   y: number;
+  laneY: number;
+  flankSide: -1 | 1;
   hp: number;
   maxHp: number;
   atk: number;
@@ -66,151 +73,118 @@ interface FloatingText {
   life: number;
 }
 
-const FORMATIONS: {
-  id: BattleFormation;
-  name: string;
-  desc: string;
-  bonus: string;
-  initialStance: LiveStance;
-}[] = [
-  {
-    id: 'hilal',
-    name: 'Hilal (Turan)',
-    desc: 'Okçu ve akıncılarla düşmanı sarıp yıpratır.',
-    bonus: '+%15 Saldırı & Hızlı KP',
-    initialStance: 'hilal',
-  },
-  {
-    id: 'kalkan',
-    name: 'Kalkan Duvarı',
-    desc: 'Sıkı savunma hattı; kayıpları azaltır.',
-    bonus: '-%22 Alınan Hasar',
-    initialStance: 'kalkan',
-  },
-  {
-    id: 'hucum',
-    name: 'Yıldırım Hücumu',
-    desc: 'Sert ilk taarruzla düşman düzenini kırar.',
-    bonus: '+%22 İlk Taarruz',
-    initialStance: 'hucum',
-  },
-  {
-    id: 'pusu',
-    name: 'Arazi Pususu',
-    desc: 'Orman ve dağda ilk vuruş avantajı verir.',
-    bonus: 'Orman/Dağ +%28 Güç',
-    initialStance: 'ricat_vur',
-  },
+const PREP_FORMATIONS: { id: BattleFormation; name: string; desc: string; defaults: [InfantryOrder, ArcherOrder, CavalryOrder] }[] = [
+  { id: 'hilal', name: 'Hilal & Kanat', desc: 'Piyade tutar, süvari kanattan okçulara dalar', defaults: ['duvar', 'serbest', 'kanat'] },
+  { id: 'kalkan', name: 'Kalkan Duvarı', desc: 'Sıkı savunma + yoğun yaylım ateşi', defaults: ['duvar', 'yaylim', 'ricat'] },
+  { id: 'hucum', name: 'Topyekûn Hücum', desc: 'Tüm birliklerle sert yarma harekâtı', defaults: ['hucum', 'yaylim', 'yarma'] },
+  { id: 'pusu', name: 'Sahte Ricat', desc: 'Düşmanı ok menziline çekip kanattan çevir', defaults: ['geri', 'yaylim', 'ricat'] },
 ];
 
-const LIVE_STANCES: {
-  id: LiveStance;
-  icon: string;
-  label: string;
-  tip: string;
-}[] = [
-  { id: 'hilal', icon: '🌙', label: 'Hilal', tip: 'Okçular mesafe korur, hızlı KP dolumu (+%18 ok)' },
-  { id: 'kalkan', icon: '🛡', label: 'Kalkan', tip: 'Sıkı savunma hattı (-%35 alınan hasar, hücumu kırar!)' },
-  { id: 'hucum', icon: '⚔️', label: 'Hücum', tip: 'Tam ileri taarruz (+%32 yakın saldırı, hız artar!)' },
-  { id: 'ricat_vur', icon: '🐎', label: 'Sahte Ricat', tip: 'Çekilip okla yıprat (+%25 karşı vuruş, kalkanı bozar!)' },
-];
+export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish, onFinish }) => {
+  const targetName = node?.name || skirmish?.name || 'Meydan Muharebesi';
+  const targetTerrain = node?.terrain || skirmish?.terrain || 'bozkir';
+  const enemyPower = node?.enemyPower || skirmish?.enemyPower || 48;
+  const enemyRawCount = node?.enemyCount || skirmish?.enemyCount || 6;
+  const isFortress = targetTerrain === 'kale' || node?.type === 'fortress';
 
-export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, onFinish }) => {
-  const [phase, setPhase] = useState<'prep' | 'live'>('prep');
+  const [phase, setPhase] = useState<'prep' | 'fighting'>('prep');
   const [formation, setFormation] = useState<BattleFormation>('hilal');
   const [selectedAlly, setSelectedAlly] = useState<TribeId | null>(null);
   const [paused, setPaused] = useState(false);
 
-  // Live dynamic battle HUD
-  const [liveStance, setLiveStance] = useState<LiveStance>('hilal');
-  const [stanceCd, setStanceCd] = useState(0);
-  const [enemyStance, setEnemyStance] = useState<EnemyStance>('duzen');
-  const [kp, setKp] = useState(4);
+  // Separate live commands for all 3 unit classes!
+  const [infOrder, setInfOrder] = useState<InfantryOrder>('duvar');
+  const [arcOrder, setArcOrder] = useState<ArcherOrder>('serbest');
+  const [cavOrder, setCavOrder] = useState<CavalryOrder>('kanat');
+  const [enemyPhase, setEnemyPhase] = useState<EnemyPhase>('duzen');
+
+  const [kp, setKp] = useState(2);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [playerPct, setPlayerPct] = useState(100);
   const [enemyPct, setEnemyPct] = useState(100);
-  const [bannerMsg, setBannerMsg] = useState<string>('Ana taktik planınla çatışma başladı! Duruma göre taktik değiştirebilirsin.');
-  const [shieldActive, setShieldActive] = useState(0);
+  const [unitCounts, setUnitCounts] = useState({ pInf: 0, pArc: 0, pCav: 0, eTotal: 0 });
+  const [bannerMsg, setBannerMsg] = useState('Birlikler saf tuttu! Piyade, Okçu ve Süvariye canlı emir ver!');
   const [rageActive, setRageActive] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const bgImgRef = useRef<HTMLImageElement | null>(null);
   const fightersRef = useRef<Fighter[]>([]);
-  const arrowsRef = useRef<Projectile[]>([]);
+  const projectilesRef = useRef<Projectile[]>([]);
   const sparksRef = useRef<Spark[]>([]);
   const floatsRef = useRef<FloatingText[]>([]);
 
-  const kpRef = useRef(4);
-  const stanceRef = useRef<LiveStance>('hilal');
-  const stanceCdRef = useRef(0);
-  const enemyStanceRef = useRef<EnemyStance>('duzen');
-  const enemyShiftTimerRef = useRef(5.5);
-  const shieldRef = useRef(0);
-  const rageRef = useRef(0);
-  const shakeRef = useRef(0);
   const pausedRef = useRef(false);
-  const endedRef = useRef(false);
+  const infOrderRef = useRef<InfantryOrder>('duvar');
+  const arcOrderRef = useRef<ArcherOrder>('serbest');
+  const cavOrderRef = useRef<CavalryOrder>('kanat');
+  const enemyPhaseRef = useRef<EnemyPhase>('duzen');
+  const enemyPhaseTimerRef = useRef(9.5);
+  const rageRef = useRef(0);
+  const kpRef = useRef(2);
+  const finishedRef = useRef(false);
   const initMaxPlayerHpRef = useRef(1);
   const initMaxEnemyHpRef = useRef(1);
+  const shakeRef = useRef(0);
+  const elapsedRef = useRef(0);
 
   pausedRef.current = paused;
+  infOrderRef.current = infOrder;
+  arcOrderRef.current = arcOrder;
+  cavOrderRef.current = cavOrder;
 
-  useEffect(() => {
-    const img = new Image();
-    img.src = node.terrain === 'kale' ? SCENE_ASSETS.battleFortress : SCENE_ASSETS.battleSteppe;
-    img.onload = () => {
-      bgImgRef.current = img;
-    };
-  }, [node.terrain]);
-
-  const availableAllies = (Object.keys(state.tribes) as TribeId[])
+  const readyAllies = (Object.keys(state.tribes) as TribeId[])
     .map((id) => state.tribes[id])
     .filter((t) => t.relation >= 60 && t.allyCooldownDays === 0);
 
-  const squadPower = computeQuickSquadPower(state);
+  const playerBasePower = computeQuickSquadPower(state);
   const allyBonus = selectedAlly ? state.tribes[selectedAlly].allyBonusPower : 0;
-  const totalPlayerPower = squadPower + allyBonus;
-  const enemyPower = node.enemyPower || 48;
+  const buffAtkMult = state.battleBuffs?.atkBoost ? 1.25 : 1.0;
+  const totalPlayerPower = Math.round((playerBasePower + allyBonus) * buffAtkMult);
 
-  const spawnSparks = (nx: number, ny: number, color: string, count = 7) => {
+  const weatherDef = WEATHER_INFO[state.weather || 'acik'];
+  const timeDef = TIME_INFO[state.timeOfDay || 'ogle'];
+  const gokceActive = state.companions?.includes('gokce');
+  const rangedWeatherMult =
+    weatherDef.rangedAtkMult * (state.timeOfDay === 'gece' ? 0.85 : 1.0) * (gokceActive ? 1.2 : 1.0);
+  const cavWeatherMult = weatherDef.mountedSpeedMult;
+
+  useEffect(() => {
+    const img = new Image();
+    img.src = isFortress ? SCENE_ASSETS.battleFortress : SCENE_ASSETS.battleSteppe;
+    img.onload = () => {
+      bgImgRef.current = img;
+    };
+  }, [isFortress]);
+
+  const spawnSparks = (x: number, y: number, color: string, count = 5) => {
     for (let i = 0; i < count; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const spd = 0.04 + Math.random() * 0.1;
       sparksRef.current.push({
-        x: nx,
-        y: ny,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 0.04,
-        life: 0.35 + Math.random() * 0.25,
+        x,
+        y,
+        vx: (Math.random() - 0.5) * 0.2,
+        vy: (Math.random() - 0.5) * 0.25,
+        life: 0.35 + Math.random() * 0.2,
         color,
-        size: 1.8 + Math.random() * 2,
+        size: 1.6 + Math.random() * 2.2,
       });
     }
   };
 
-  const switchLiveStance = (newStance: LiveStance) => {
-    if (endedRef.current || paused || stanceCdRef.current > 0 || stanceRef.current === newStance) return;
-    sound.playHorn();
-    stanceRef.current = newStance;
-    stanceCdRef.current = 3.5;
-    setLiveStance(newStance);
-    setStanceCd(3.5);
-    const meta = LIVE_STANCES.find((s) => s.id === newStance)!;
-    setBannerMsg(`TAKTİK DEĞİŞTİ: ${meta.icon} ${meta.label} — ${meta.tip}`);
+  const applyPrepFormation = (f: BattleFormation) => {
+    sound.playClick();
+    setFormation(f);
+    const meta = PREP_FORMATIONS.find((x) => x.id === f);
+    if (meta) {
+      setInfOrder(meta.defaults[0]);
+      setArcOrder(meta.defaults[1]);
+      setCavOrder(meta.defaults[2]);
+    }
   };
-
-  const weatherDef = WEATHER_INFO[state.weather || 'acik'];
-  const timeDef = TIME_INFO[state.timeOfDay || 'ogle'];
 
   const startBattle = () => {
     sound.playHorn();
-    const formSpec = FORMATIONS.find((f) => f.id === formation) || FORMATIONS[0];
-    stanceRef.current = formSpec.initialStance;
-    setLiveStance(formSpec.initialStance);
-    stanceCdRef.current = 0;
-    setStanceCd(0);
-    enemyStanceRef.current = 'duzen';
-    setEnemyStance('duzen');
-    enemyShiftTimerRef.current = 5.5;
+    const list: Fighter[] = [];
+    let nextId = 1;
 
     const smithAtk =
       (state.buildings.demirci === 1 ? 3 : state.buildings.demirci === 2 ? 6 : state.buildings.demirci >= 3 ? 10 : 0) +
@@ -226,85 +200,214 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, onFinish 
       (state.equipped.helmet?.defBonus || 0) +
       (state.equipped.mount?.defBonus || 0);
 
-    const terrainPusu =
-      formation === 'pusu' && (node.terrain === 'orman' || node.terrain === 'dag')
-        ? 1.28 + weatherDef.ambushBonus + timeDef.ambushBonus
-        : 1.0 + (formation === 'pusu' ? weatherDef.ambushBonus + timeDef.ambushBonus : 0);
-    const formAtkMult =
-      (formation === 'hilal' ? 1.12 : formation === 'hucum' ? 1.18 : 1.0) * terrainPusu;
-    const formHpMult = formation === 'kalkan' ? 1.2 : 1.0;
-    const moraleMult = 0.85 + (state.moral / 100) * 0.3;
-
-    const list: Fighter[] = [];
-    let nextId = 1;
-
+    // Scale army visually into full 10–22 warrior formations (each squad slot brings a real manga!)
     const activeSoldiers = state.soldiers.filter((s) => s.woundedDays === 0 || s.isHero);
-    activeSoldiers.forEach((s, idx) => {
-      const roleDef = SOLDIER_ROLES[s.role];
-      const maxHp = Math.round((s.hp + (s.isHero ? eqDef * 3 : 0)) * formHpMult);
-      const atk = Math.round((s.atk + smithAtk + (s.isHero ? eqAtk : 0)) * formAtkMult * moraleMult);
+    const rawInfCount = activeSoldiers.filter((s) => s.role === 'acemi' || s.role === 'alp' || s.role === 'bolukbasi').length;
+    const rawArcCount = activeSoldiers.filter((s) => s.role === 'kemankes').length;
+    const rawCavCount = activeSoldiers.filter((s) => s.role === 'akinci' || s.role === 'sipahi' || s.role === 'bey').length;
+
+    const visInf = Math.max(4, Math.min(10, rawInfCount * 2 + 2));
+    const visArc = Math.max(3, Math.min(7, rawArcCount * 2 + 2));
+    const visCav = Math.max(2, Math.min(6, rawCavCount + 1));
+
+    // Distribute real player power cleanly across all visible warriors with 40–60s pacing HP!
+    const totalVisPlayer = visInf + visArc + visCav;
+    const perUnitPower = Math.max(12, totalPlayerPower / totalVisPlayer);
+
+    // 1. Player Frontline Infantry (Piyade)
+    for (let i = 0; i < visInf; i++) {
+      const lane = 0.2 + (i / Math.max(1, visInf - 1)) * 0.6;
+      const maxHp = Math.round((215 + eqDef * 3 + perUnitPower * 4.5));
       list.push({
         id: nextId++,
         side: 'player',
-        x: roleDef.isRanged ? 0.12 + (idx % 2) * 0.05 : 0.22 + (idx % 2) * 0.05,
-        y: 0.22 + ((idx + 0.5) / Math.max(1, activeSoldiers.length)) * 0.62,
+        unitClass: 'infantry',
+        x: 0.24 + (i % 2) * 0.03,
+        y: lane,
+        laneY: lane,
+        flankSide: i < visInf / 2 ? -1 : 1,
         hp: maxHp,
         maxHp,
-        atk,
-        ranged: !!roleDef.isRanged,
-        mounted: !!roleDef.isMounted,
-        isHero: !!s.isHero,
-        color: s.isHero ? '#b91c1c' : roleDef.isRanged ? '#047857' : '#991b1b',
-        cooldown: Math.random() * 0.4,
+        atk: Math.round((7.5 + (smithAtk + perUnitPower * 0.28)) * buffAtkMult),
+        ranged: false,
+        mounted: false,
+        isHero: false,
+        color: '#b91c1c',
+        cooldown: Math.random() * 0.6,
         walkPhase: Math.random() * 6,
         attackSwing: 0,
         hitFlash: 0,
-        hasBanner: !!s.isHero,
+        hasBanner: i === Math.floor(visInf / 2),
       });
-    });
+    }
 
+    // 2. Player Archers (Okçu)
+    for (let i = 0; i < visArc; i++) {
+      const lane = 0.22 + (i / Math.max(1, visArc - 1)) * 0.56;
+      const maxHp = Math.round(145 + perUnitPower * 2.8);
+      list.push({
+        id: nextId++,
+        side: 'player',
+        unitClass: 'archer',
+        x: 0.1 + (i % 2) * 0.03,
+        y: lane,
+        laneY: lane,
+        flankSide: i < visArc / 2 ? -1 : 1,
+        hp: maxHp,
+        maxHp,
+        atk: Math.round((7.2 + perUnitPower * 0.28) * rangedWeatherMult * buffAtkMult),
+        ranged: true,
+        mounted: false,
+        isHero: false,
+        color: '#d97706',
+        cooldown: Math.random() * 0.8,
+        walkPhase: Math.random() * 6,
+        attackSwing: 0,
+        hitFlash: 0,
+        hasBanner: false,
+      });
+    }
+
+    // 3. Player Cavalry + Hero Bey (Süvari)
+    for (let i = 0; i < visCav; i++) {
+      const isHero = i === 0;
+      const flankSide: -1 | 1 = i % 2 === 0 ? -1 : 1;
+      const lane = flankSide === -1 ? 0.14 + i * 0.03 : 0.84 - i * 0.03;
+      const maxHp = Math.round((isHero ? 340 + eqDef * 6 : 225) + perUnitPower * 4.4);
+      list.push({
+        id: nextId++,
+        side: 'player',
+        unitClass: 'cavalry',
+        x: isHero ? 0.19 : 0.15,
+        y: lane,
+        laneY: lane,
+        flankSide,
+        hp: maxHp,
+        maxHp,
+        atk: Math.round((isHero ? 12 + eqAtk * 0.55 + smithAtk : 9.5 + perUnitPower * 0.32) * cavWeatherMult * buffAtkMult),
+        ranged: false,
+        mounted: true,
+        isHero,
+        color: isHero ? '#dc2626' : '#991b1b',
+        cooldown: Math.random() * 0.5,
+        walkPhase: Math.random() * 6,
+        attackSwing: 0,
+        hitFlash: 0,
+        hasBanner: isHero,
+      });
+    }
+
+    // Optional Allied Tribe Reinforcements!
     if (selectedAlly) {
       const tr = state.tribes[selectedAlly];
-      for (let i = 0; i < 4; i++) {
+      for (let a = 0; a < 4; a++) {
+        const mounted = selectedAlly === 'bozok';
+        const ranged = selectedAlly === 'yaylaci';
+        const uClass: UnitClass = mounted ? 'cavalry' : ranged ? 'archer' : 'infantry';
+        const lane = 0.22 + a * 0.18;
+        const hp = Math.round(190 + tr.allyBonusPower * 1.4);
         list.push({
           id: nextId++,
           side: 'ally',
-          x: 0.16 + (i % 2) * 0.05,
-          y: 0.2 + ((i + 0.5) / 4) * 0.64,
-          hp: 98,
-          maxHp: 98,
-          atk: Math.round(tr.allyBonusPower / 3.4),
-          ranged: selectedAlly === 'yaylaci',
-          mounted: selectedAlly === 'bozok',
+          unitClass: uClass,
+          x: ranged ? 0.09 : 0.18,
+          y: lane,
+          laneY: lane,
+          flankSide: a < 2 ? -1 : 1,
+          hp,
+          maxHp: hp,
+          atk: Math.round(8.5 + tr.allyBonusPower * 0.12),
+          ranged,
+          mounted,
           isHero: false,
           color: tr.bannerColor,
-          cooldown: Math.random() * 0.4,
+          cooldown: Math.random() * 0.6,
           walkPhase: Math.random() * 6,
           attackSwing: 0,
           hitFlash: 0,
-          hasBanner: i === 0,
+          hasBanner: a === 0,
         });
       }
     }
 
-    const eCount = node.enemyCount || Math.max(3, Math.round(enemyPower / 18));
-    const perUnitHp = Math.round(64 + enemyPower * 0.45);
-    const perUnitAtk = Math.max(7, Math.round((enemyPower * 1.06) / eCount));
-    for (let i = 0; i < eCount; i++) {
-      const isRanged = i >= eCount - Math.floor(eCount / 3);
+    // 4. Enemy Army (11–22 warriors across Infantry, Archers, and Cavalry for rich tactical counterplay!)
+    const totalVisEnemy = Math.max(10, Math.min(22, Math.round(enemyRawCount * 1.7 + 4)));
+    const eInf = Math.max(5, Math.round(totalVisEnemy * 0.5));
+    const eArc = Math.max(3, Math.round(totalVisEnemy * 0.28));
+    const eCav = Math.max(2, totalVisEnemy - eInf - eArc);
+    const ePerUnitPower = Math.max(10, enemyPower / totalVisEnemy);
+    const eColor = isFortress ? '#334155' : node?.type === 'mongol' ? '#581c87' : '#7f1d1d';
+
+    for (let i = 0; i < eInf; i++) {
+      const lane = 0.18 + (i / Math.max(1, eInf - 1)) * 0.64;
+      const maxHp = Math.round(205 + ePerUnitPower * 4.4);
       list.push({
         id: nextId++,
         side: 'enemy',
-        x: isRanged ? 0.85 - (i % 2) * 0.04 : 0.76 - (i % 2) * 0.04,
-        y: 0.2 + ((i + 0.5) / eCount) * 0.64,
-        hp: perUnitHp,
-        maxHp: perUnitHp,
-        atk: perUnitAtk,
-        ranged: isRanged,
-        mounted: node.type === 'mongol' || (node.type === 'fortress' && i < 2),
+        unitClass: 'infantry',
+        x: 0.74 - (i % 2) * 0.03,
+        y: lane,
+        laneY: lane,
+        flankSide: i < eInf / 2 ? -1 : 1,
+        hp: maxHp,
+        maxHp,
+        atk: Math.round(7.4 + ePerUnitPower * 0.27),
+        ranged: false,
+        mounted: false,
         isHero: false,
-        color: node.type === 'mongol' ? '#374151' : node.type === 'fortress' ? '#5b21b6' : '#7f1d1d',
-        cooldown: Math.random() * 0.4,
+        color: eColor,
+        cooldown: Math.random() * 0.6,
+        walkPhase: Math.random() * 6,
+        attackSwing: 0,
+        hitFlash: 0,
+        hasBanner: i === Math.floor(eInf / 2),
+      });
+    }
+    for (let i = 0; i < eArc; i++) {
+      const lane = 0.22 + (i / Math.max(1, eArc - 1)) * 0.56;
+      const maxHp = Math.round(135 + ePerUnitPower * 2.6);
+      list.push({
+        id: nextId++,
+        side: 'enemy',
+        unitClass: 'archer',
+        x: 0.88 - (i % 2) * 0.03,
+        y: lane,
+        laneY: lane,
+        flankSide: i < eArc / 2 ? -1 : 1,
+        hp: maxHp,
+        maxHp,
+        atk: Math.round((6.8 + ePerUnitPower * 0.26) * weatherDef.rangedAtkMult),
+        ranged: true,
+        mounted: false,
+        isHero: false,
+        color: '#475569',
+        cooldown: Math.random() * 0.8,
+        walkPhase: Math.random() * 6,
+        attackSwing: 0,
+        hitFlash: 0,
+        hasBanner: false,
+      });
+    }
+    for (let i = 0; i < eCav; i++) {
+      const flankSide: -1 | 1 = i % 2 === 0 ? -1 : 1;
+      const lane = flankSide === -1 ? 0.14 : 0.86;
+      const maxHp = Math.round(215 + ePerUnitPower * 4.2);
+      list.push({
+        id: nextId++,
+        side: 'enemy',
+        unitClass: 'cavalry',
+        x: 0.81,
+        y: lane,
+        laneY: lane,
+        flankSide,
+        hp: maxHp,
+        maxHp,
+        atk: Math.round((8.8 + ePerUnitPower * 0.3) * cavWeatherMult),
+        ranged: false,
+        mounted: true,
+        isHero: i === 0,
+        color: '#991b1b',
+        cooldown: Math.random() * 0.6,
         walkPhase: Math.random() * 6,
         attackSwing: 0,
         hitFlash: 0,
@@ -313,379 +416,451 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, onFinish 
     }
 
     fightersRef.current = list;
-    arrowsRef.current = [];
+    projectilesRef.current = [];
     sparksRef.current = [];
     floatsRef.current = [];
-    initMaxPlayerHpRef.current = list.filter((f) => f.side !== 'enemy').reduce((acc, f) => acc + f.maxHp, 0);
-    initMaxEnemyHpRef.current = list.filter((f) => f.side === 'enemy').reduce((acc, f) => acc + f.maxHp, 0);
 
-    kpRef.current = 4;
-    setKp(4);
-    shieldRef.current = 0;
+    initMaxPlayerHpRef.current = list.filter((f) => f.side !== 'enemy').reduce((a, b) => a + b.maxHp, 0);
+    initMaxEnemyHpRef.current = list.filter((f) => f.side === 'enemy').reduce((a, b) => a + b.maxHp, 0);
+
+    const startKp = Math.min(10, 2 + (state.battleBuffs?.startKpBonus || 0));
+    kpRef.current = startKp;
+    setKp(startKp);
     rageRef.current = 0;
-    shakeRef.current = 0;
-    endedRef.current = false;
-    setPhase('live');
+    setRageActive(0);
+    elapsedRef.current = 0;
+    setElapsedSec(0);
+    enemyPhaseRef.current = 'duzen';
+    setEnemyPhase('duzen');
+    enemyPhaseTimerRef.current = 9.0;
+    finishedRef.current = false;
+    setBannerMsg('⚔️ Çarpışma başladı! Piyade, Okçu ve Süvari emirlerini canlı yönet!');
+    setPhase('fighting');
   };
 
-  const castOrder = (order: 'arrows' | 'shield' | 'flank' | 'roar' | 'retreat') => {
-    if (endedRef.current) return;
+  const changeInfOrder = (next: InfantryOrder) => {
+    if (infOrder === next) return;
+    sound.playShieldBlock();
+    setInfOrder(next);
+    const msgs: Record<InfantryOrder, string> = {
+      duvar: '🛡 PİYADE: Kalkan Duvarı! (-%52 hasar, düşman hücumunu kırar)',
+      hucum: '⚔️ PİYADE: İleri Hücum! (+%42 kılıç hasarı)',
+      geri: '↩️ PİYADE: Geri Çekilip Okçuları Koru!',
+    };
+    setBannerMsg(msgs[next]);
+  };
+
+  const changeArcOrder = (next: ArcherOrder) => {
+    if (arcOrder === next) return;
+    sound.playBow();
+    setArcOrder(next);
+    const msgs: Record<ArcherOrder, string> = {
+      yaylim: '🏹 OKÇU: Yaylım Ateşi! (+%55 atış hızı)',
+      serbest: '🎯 OKÇU: Dengeli Nişan Atışı',
+      geri: '↩️ OKÇU: Güvenli Mevziye Çekil!',
+    };
+    setBannerMsg(msgs[next]);
+  };
+
+  const changeCavOrder = (next: CavalryOrder) => {
+    if (cavOrder === next) return;
+    sound.playMarch();
+    setCavOrder(next);
+    const msgs: Record<CavalryOrder, string> = {
+      kanat: '🐎 SÜVARİ: Kanattan Kuşat — Düşman Okçularına Dal!',
+      yarma: '💥 SÜVARİ: Merkezden Yarma Hücumu!',
+      ricat: '🌪️ SÜVARİ: Sahte Ricat — Düşmanı Pusu Menziline Çek!',
+    };
+    setBannerMsg(msgs[next]);
+  };
+
+  const triggerCommanderOrder = (order: 'volley' | 'rage' | 'retreat') => {
+    if (finishedRef.current) return;
     if (order === 'retreat') {
-      endedRef.current = true;
       sound.playDefeat();
-      onFinish('retreat', selectedAlly, playerPct / 100);
+      finishedRef.current = true;
+      const alivePlayerHp = fightersRef.current
+        .filter((f) => f.side !== 'enemy' && f.hp > 0)
+        .reduce((a, b) => a + b.hp, 0);
+      onFinish('retreat', selectedAlly, alivePlayerHp / Math.max(1, initMaxPlayerHpRef.current));
       return;
     }
 
-    const costs = { arrows: 3, shield: 3, flank: 4, roar: 4 };
-    const cost = costs[order];
+    const cost = order === 'volley' ? 3 : 4;
     if (kpRef.current < cost) return;
     kpRef.current -= cost;
-    setKp(kpRef.current);
+    setKp(Math.floor(kpRef.current));
 
     const enemies = fightersRef.current.filter((f) => f.side === 'enemy' && f.hp > 0);
 
-    if (order === 'arrows') {
+    if (order === 'volley') {
       sound.playBow();
       shakeRef.current = 0.25;
-      setBannerMsg('OK YAĞMURU! Gökyüzü oklarla karardı!');
+      setBannerMsg('🏹 GÖK YARILDI! Yoğun Ok Yağmuru düşman saflarını biçti!');
       enemies.forEach((e) => {
-        const dmg = 22 + state.buildings.demirci * 4 + (state.companions?.includes('gokce') ? 10 : 0);
+        const dmg = Math.round((32 + state.buildings.demirci * 4) * rangedWeatherMult);
         e.hp = Math.max(0, e.hp - dmg);
-        e.hitFlash = 0.35;
+        e.hitFlash = 0.45;
         for (let k = 0; k < 2; k++) {
-          arrowsRef.current.push({
-            x: 0.04,
-            y: 0.15 + Math.random() * 0.65,
+          projectilesRef.current.push({
+            x: 0.08 + Math.random() * 0.08,
+            y: 0.18 + Math.random() * 0.64,
             tx: e.x + (Math.random() - 0.5) * 0.03,
             ty: e.y + (Math.random() - 0.5) * 0.03,
             progress: Math.random() * 0.15,
             side: 'player',
           });
         }
-        spawnSparks(e.x, e.y, '#fde047', 6);
+        spawnSparks(e.x, e.y, '#fde047', 4);
         floatsRef.current.push({ x: e.x, y: e.y - 0.06, text: `-${dmg}`, color: '#fde047', life: 0.9 });
       });
-    } else if (order === 'shield') {
-      sound.playShieldBlock();
-      shieldRef.current = 5.0;
-      setShieldActive(5.0);
-      setBannerMsg('KALKAN KALDIR! Birliğin 5 sn yüksek koruma altında.');
-    } else if (order === 'flank') {
-      sound.playSword();
-      shakeRef.current = 0.35;
-      setBannerMsg('KANATTAN KUŞATMA! Düşman safları yarıldı!');
-      const targets = enemies.slice(0, Math.max(2, Math.ceil(enemies.length / 2)));
-      targets.forEach((e) => {
-        const dmg = 36 + state.buildings.demirci * 5;
-        e.hp = Math.max(0, e.hp - dmg);
-        e.hitFlash = 0.45;
-        e.cooldown += 1.0;
-        spawnSparks(e.x, e.y, '#fb923c', 10);
-        floatsRef.current.push({ x: e.x, y: e.y - 0.07, text: `-${dmg}!`, color: '#fb923c', life: 1.0 });
-      });
-    } else if (order === 'roar') {
+    } else if (order === 'rage') {
       sound.playHorn();
-      shakeRef.current = 0.22;
-      rageRef.current = 6.0;
-      setRageActive(6.0);
-      setBannerMsg('BÖRÜ NARASI! Alplerin coştu, saldırı hızı arttı!');
-      fightersRef.current
-        .filter((f) => f.side !== 'enemy' && f.hp > 0)
-        .forEach((f) => {
-          f.hp = Math.min(f.maxHp, f.hp + 14);
-          spawnSparks(f.x, f.y, '#4ade80', 5);
-          floatsRef.current.push({ x: f.x, y: f.y - 0.07, text: '+14', color: '#4ade80', life: 0.85 });
-        });
+      rageRef.current = 6.5;
+      setRageActive(6.5);
+      setBannerMsg('🔥 BÖRÜ NARASI! 6.5 sn tüm birlikler +%50 hasar ve şifa!');
+      fightersRef.current.forEach((f) => {
+        if (f.side !== 'enemy' && f.hp > 0) {
+          f.hp = Math.min(f.maxHp, f.hp + 28);
+          floatsRef.current.push({ x: f.x, y: f.y - 0.05, text: '+28', color: '#4ade80', life: 0.85 });
+        }
+      });
     }
   };
 
   useEffect(() => {
-    if (phase !== 'live') return;
+    if (phase !== 'fighting') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const resize = () => {
-      const p = canvas.parentElement;
-      if (!p) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, Math.floor(p.clientWidth * dpr));
-      canvas.height = Math.max(1, Math.floor(p.clientHeight * dpr));
-      canvas.style.width = `${p.clientWidth}px`;
-      canvas.style.height = `${p.clientHeight}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-    resize();
-
-    let last = performance.now();
-    let hudTimer = 0;
     let raf = 0;
+    let last = performance.now();
+    let uiTick = 0;
 
     const step = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
+      if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+        canvas.width = Math.max(1, Math.floor(w * dpr));
+        canvas.height = Math.max(1, Math.floor(h * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
 
-      if (!pausedRef.current && !endedRef.current) {
-        const curStance = stanceRef.current;
-        const turgutKpBoost = state.companions?.includes('turgut') ? 1.12 : 1.0;
-        const kpRate = (curStance === 'hilal' ? 1.25 : 0.92) * turgutKpBoost;
-        kpRef.current = Math.min(10, kpRef.current + dt * kpRate);
-        stanceCdRef.current = Math.max(0, stanceCdRef.current - dt);
-        shieldRef.current = Math.max(0, shieldRef.current - dt);
-        rageRef.current = Math.max(0, rageRef.current - dt);
-        shakeRef.current = Math.max(0, shakeRef.current - dt);
+      if (!pausedRef.current && !finishedRef.current) {
+        elapsedRef.current += dt;
+        kpRef.current = Math.min(10, kpRef.current + dt * 0.58);
+        if (rageRef.current > 0) rageRef.current = Math.max(0, rageRef.current - dt);
+        if (shakeRef.current > 0) shakeRef.current = Math.max(0, shakeRef.current - dt);
 
-        // Dynamic Enemy Tactical Shifts every ~6.5 seconds!
-        enemyShiftTimerRef.current -= dt;
-        if (enemyShiftTimerRef.current <= 0) {
-          enemyShiftTimerRef.current = 6.5;
-          const opts: EnemyStance[] = ['hucum', 'kalkan', 'duzen'];
-          const nextE = opts[Math.floor(Math.random() * opts.length)];
-          enemyStanceRef.current = nextE;
-          setEnemyStance(nextE);
-          if (nextE === 'hucum') {
-            setBannerMsg('⚠️ Düşman HÜCUMA kalktı! 🛡 Kalkan taktiğiyle karşıla!');
-          } else if (nextE === 'kalkan') {
-            setBannerMsg('⚠️ Düşman KALKAN DUVARI kurdu! 🐎 Sahte Ricat veya 🌙 Hilal ile kır!');
+        // Dynamic Enemy AI Phase Shifts with clear tactical counterplay telegraphs!
+        enemyPhaseTimerRef.current -= dt;
+        if (enemyPhaseTimerRef.current <= 0) {
+          enemyPhaseTimerRef.current = 8.5 + Math.random() * 4.0;
+          const nextPhases: EnemyPhase[] = ['kalkan', 'hucum', 'kanat', 'duzen'];
+          const picked = nextPhases[Math.floor(Math.random() * nextPhases.length)];
+          enemyPhaseRef.current = picked;
+          setEnemyPhase(picked);
+          if (picked === 'hucum') {
+            setBannerMsg('⚠️ DÜŞMAN HÜCUMA KALKTI! Piyadeyi Kalkan Duvarına + Okçuyu Yaylıma al!');
+          } else if (picked === 'kalkan') {
+            setBannerMsg('⚠️ DÜŞMAN KALKAN DUVARI KURDU! Süvariyle Kanattan Kuşat!');
+          } else if (picked === 'kanat') {
+            setBannerMsg('⚠️ DÜŞMAN KANATTAN SARMAYA ÇALIŞIYOR! Piyade/Süvariyle karşıla!');
           } else {
-            setBannerMsg('Düşman yeniden saflarını topluyor — ⚔️ Hücum fırsatı!');
+            setBannerMsg('⚔️ Düşman yeniden saf tuttu — fırsat yarat!');
           }
         }
 
-        const aliveFriendly = fightersRef.current.filter((f) => f.side !== 'enemy' && f.hp > 0);
-        const aliveEnemy = fightersRef.current.filter((f) => f.side === 'enemy' && f.hp > 0);
+        const fighters = fightersRef.current;
+        const aliveP = fighters.filter((f) => f.side !== 'enemy' && f.hp > 0);
+        const aliveE = fighters.filter((f) => f.side === 'enemy' && f.hp > 0);
 
-        for (const f of fightersRef.current) {
+        const curInf = infOrderRef.current;
+        const curArc = arcOrderRef.current;
+        const curCav = cavOrderRef.current;
+        const ePhase = enemyPhaseRef.current;
+
+        for (const f of fighters) {
           if (f.hp <= 0) continue;
-          f.hitFlash = Math.max(0, f.hitFlash - dt * 2.5);
-          f.attackSwing = Math.max(0, f.attackSwing - dt * 3.2);
+          if (f.attackSwing > 0) f.attackSwing = Math.max(0, f.attackSwing - dt * 3.0);
+          if (f.hitFlash > 0) f.hitFlash = Math.max(0, f.hitFlash - dt * 3.0);
 
-          const isFriendly = f.side !== 'enemy';
-          const atkSpeedBoost =
-            isFriendly && (rageRef.current > 0 || curStance === 'hucum') ? 1.38 : 1;
-          f.cooldown = Math.max(0, f.cooldown - dt * atkSpeedBoost);
-
-          const foes = isFriendly ? aliveEnemy : aliveFriendly;
+          const foes = f.side === 'enemy' ? aliveP : aliveE;
           if (foes.length === 0) continue;
 
-          let nearest = foes[0];
-          let bestD = Infinity;
+          // Target selection: Flanking cavalry specifically hunts enemy backline archers!
+          let target = foes[0];
+          let bestScore = Infinity;
           for (const foe of foes) {
-            const d = Math.hypot(foe.x - f.x, foe.y - f.y);
-            if (d < bestD) {
-              bestD = d;
-              nearest = foe;
+            let d = Math.hypot(foe.x - f.x, foe.y - f.y);
+            if (f.side !== 'enemy' && f.unitClass === 'cavalry' && curCav === 'kanat' && foe.unitClass === 'archer') {
+              d *= 0.42; // Strongly prioritizes enemy archers!
+            }
+            if (f.side === 'enemy' && f.unitClass === 'cavalry' && ePhase === 'kanat' && foe.unitClass === 'archer') {
+              d *= 0.5;
+            }
+            if (d < bestScore) {
+              bestScore = d;
+              target = foe;
             }
           }
 
-          // Dynamic physical positioning based on live player stance!
-          const range = f.ranged ? 0.36 : 0.085;
-          if (isFriendly && curStance === 'ricat_vur' && bestD < 0.24 && f.x > 0.14) {
-            // Pull back tactically while kiting!
-            f.x -= dt * (f.mounted ? 0.12 : 0.07);
-            f.walkPhase += dt * 12;
-          } else if (isFriendly && curStance === 'kalkan' && !f.ranged && f.x > 0.42 && bestD > range) {
-            // Hold disciplined defensive line near center-left
-            f.walkPhase += dt * 2;
-          } else if (bestD > range) {
-            const stanceSpeed =
-              isFriendly && curStance === 'hucum'
-                ? 1.35
-                : !isFriendly && enemyStanceRef.current === 'hucum'
-                  ? 1.25
-                  : 1.0;
-            const weatherSpeed = f.mounted ? weatherDef.mountedSpeedMult : state.weather === 'tipi' ? 0.8 : 1.0;
-            const speed = (f.mounted ? 0.13 : 0.08) * stanceSpeed * weatherSpeed * dt;
-            f.x += ((nearest.x - f.x) / bestD) * speed;
-            f.y += ((nearest.y - f.y) / bestD) * speed;
-            f.walkPhase += dt * (f.mounted ? 14 : 10);
-            if (f.mounted && Math.random() < 0.18) {
-              sparksRef.current.push({
-                x: f.x - (f.side === 'enemy' ? -0.02 : 0.02),
-                y: f.y + 0.02,
-                vx: (Math.random() - 0.5) * 0.02,
-                vy: -0.015,
-                life: 0.35,
-                color: 'rgba(215, 195, 155, 0.5)',
-                size: 3.5,
-              });
-            }
-          }
+          const dx = target.x - f.x;
+          const dy = target.y - f.y;
+          const dist = Math.hypot(dx, dy) || 0.001;
 
-          // Attack when in range (or during Sahte Ricat for ranged/mounted)
-          const canAttackNow =
-            bestD <= range || (isFriendly && curStance === 'ricat_vur' && (f.ranged || f.mounted) && bestD < 0.42);
+          const baseRange = f.ranged ? 0.42 : f.mounted ? 0.068 : 0.056;
+          let moveSpeed = f.mounted ? 0.135 : f.ranged ? 0.055 : 0.072;
+          let atkMult = 1.0;
+          let cdMult = 1.0;
 
-          if (canAttackNow && f.cooldown <= 0) {
-            f.cooldown = f.ranged ? 1.3 : 0.95;
-            f.attackSwing = 1.0;
-            let dmg = Math.round(f.atk * (0.85 + Math.random() * 0.3));
-            // Real Climate & Weather Combat Effects (wet bowstrings in rain, snow penalties, clear-sky bonus!)
-            if (f.ranged) dmg = Math.round(dmg * weatherDef.rangedAtkMult);
-            else dmg = Math.round(dmg * weatherDef.meleeAtkMult);
+          if (f.side !== 'enemy') {
+            if (rageRef.current > 0) atkMult *= 1.5;
 
-            // Apply Live Player Stance + Enemy Counter Matchups!
-            if (isFriendly) {
-              if (f.ranged && state.companions?.includes('gokce')) dmg = Math.round(dmg * 1.22);
-              if (curStance === 'hucum' && !f.ranged) dmg = Math.round(dmg * 1.32);
-              if (curStance === 'hilal' && f.ranged) dmg = Math.round(dmg * 1.18);
-              if (curStance === 'ricat_vur') dmg = Math.round(dmg * 1.24);
-              if (rageRef.current > 0) dmg = Math.round(dmg * 1.22);
-
-              // Countering enemy's stance!
-              if (enemyStanceRef.current === 'kalkan') {
-                dmg = Math.round(dmg * (curStance === 'ricat_vur' || curStance === 'hilal' ? 1.18 : 0.72));
+            if (f.unitClass === 'infantry') {
+              if (curInf === 'duvar') {
+                moveSpeed *= 0.35;
+                atkMult *= 0.92;
+                // Hold crisp disciplined shield line around x = 0.40
+                if (f.x < 0.38) f.x += moveSpeed * dt;
+                else if (f.x > 0.44 && dist > baseRange) f.x -= moveSpeed * dt * 0.7;
+                f.y += (f.laneY - f.y) * dt * 1.4;
+              } else if (curInf === 'hucum') {
+                moveSpeed *= 1.3;
+                atkMult *= 1.42;
+                if (dist > baseRange) {
+                  f.x += (dx / dist) * moveSpeed * dt;
+                  f.y += (dy / dist) * moveSpeed * dt * 0.85;
+                }
+              } else {
+                // geri: fall back to protect archers around x = 0.24
+                const homeX = 0.24;
+                if (f.x > homeX) {
+                  f.x -= moveSpeed * dt * 1.15;
+                  f.y += (f.laneY - f.y) * dt * 1.2;
+                } else if (dist < 0.22 && dist > baseRange) {
+                  f.x += (dx / dist) * moveSpeed * dt * 0.9;
+                  f.y += (dy / dist) * moveSpeed * dt * 0.9;
+                }
+              }
+            } else if (f.unitClass === 'archer') {
+              if (curArc === 'yaylim') {
+                cdMult = 0.65; // +55% faster arrow volleys!
+                atkMult *= 1.08;
+                if (dist > baseRange + 0.06) f.x += moveSpeed * dt * 0.5;
+              } else if (curArc === 'geri') {
+                if (f.x > 0.08) f.x -= moveSpeed * dt * 1.35;
+              } else {
+                if (dist < 0.16 && f.x > 0.08) f.x -= moveSpeed * dt;
+                else if (dist > baseRange) f.x += (dx / dist) * moveSpeed * dt * 0.6;
               }
             } else {
-              if (enemyStanceRef.current === 'hucum') dmg = Math.round(dmg * 1.22);
-              if (curStance === 'kalkan') dmg = Math.round(dmg * 0.65);
-              if (curStance === 'hucum') dmg = Math.round(dmg * 1.15);
-              if (shieldRef.current > 0) dmg = Math.round(dmg * 0.5);
+              // Cavalry (Süvari)
+              if (curCav === 'kanat') {
+                moveSpeed *= 1.25;
+                atkMult *= target.unitClass === 'archer' ? 1.65 : 1.22;
+                // Wide flank around top/bottom edge until past enemy frontline (x > 0.65)
+                const flankY = f.flankSide === -1 ? 0.1 : 0.9;
+                if (f.x < 0.64 && Math.abs(f.y - flankY) > 0.12) {
+                  f.y += Math.sign(flankY - f.y) * moveSpeed * dt * 1.25;
+                  f.x += moveSpeed * dt * 0.72;
+                } else if (dist > baseRange) {
+                  f.x += (dx / dist) * moveSpeed * dt;
+                  f.y += (dy / dist) * moveSpeed * dt;
+                }
+              } else if (curCav === 'yarma') {
+                moveSpeed *= 1.35;
+                atkMult *= ePhase === 'kalkan' ? 0.72 : 1.48;
+                if (dist > baseRange) {
+                  f.x += (dx / dist) * moveSpeed * dt;
+                  f.y += (dy / dist) * moveSpeed * dt * 0.9;
+                }
+              } else {
+                // Sahte Ricat: skirmish & kite back toward x = 0.20
+                if (dist < 0.24 && f.x > 0.12) {
+                  f.x -= moveSpeed * dt * 1.1;
+                } else if (dist > 0.32) {
+                  f.x += (dx / dist) * moveSpeed * dt * 0.75;
+                  f.y += (dy / dist) * moveSpeed * dt * 0.7;
+                }
+              }
             }
+          } else {
+            // Enemy AI movement & tactics
+            if (ePhase === 'kalkan' && f.unitClass === 'infantry') {
+              moveSpeed *= 0.45;
+              if (f.x > 0.6) f.x -= moveSpeed * dt;
+            } else if (ePhase === 'hucum') {
+              moveSpeed *= 1.25;
+              atkMult *= 1.25;
+              if (dist > baseRange) {
+                f.x += (dx / dist) * moveSpeed * dt;
+                f.y += (dy / dist) * moveSpeed * dt * 0.85;
+              }
+            } else if (ePhase === 'kanat' && f.unitClass === 'cavalry') {
+              moveSpeed *= 1.22;
+              const flankY = f.flankSide === -1 ? 0.11 : 0.89;
+              if (f.x > 0.36 && Math.abs(f.y - flankY) > 0.12) {
+                f.y += Math.sign(flankY - f.y) * moveSpeed * dt * 1.2;
+                f.x -= moveSpeed * dt * 0.75;
+              } else if (dist > baseRange) {
+                f.x += (dx / dist) * moveSpeed * dt;
+                f.y += (dy / dist) * moveSpeed * dt;
+              }
+            } else if (dist > baseRange) {
+              f.x += (dx / dist) * moveSpeed * dt;
+              f.y += (dy / dist) * moveSpeed * dt * 0.8;
+            }
+          }
 
-            nearest.hp = Math.max(0, nearest.hp - dmg);
-            nearest.hitFlash = 0.7;
+          f.x = Math.max(0.05, Math.min(0.95, f.x));
+          f.y = Math.max(0.08, Math.min(0.92, f.y));
+          f.walkPhase += dt * (f.mounted ? 10 : 7);
+
+          // Combat exchange (deliberate 40-60s pacing!)
+          f.cooldown -= dt;
+          if (dist <= baseRange + 0.03 && f.cooldown <= 0) {
+            f.cooldown = (f.ranged ? 1.55 : f.mounted ? 1.15 : 1.05) * cdMult + Math.random() * 0.3;
+            f.attackSwing = 1.0;
+
+            let dmg = Math.max(3, Math.round(f.atk * atkMult * (0.85 + Math.random() * 0.3)));
+
+            // Tactical Counterplay Modifiers (makes your live orders truly decisive!)
+            if (target.side !== 'enemy') {
+              if (target.unitClass === 'infantry' && curInf === 'duvar') {
+                dmg = Math.round(dmg * (f.mounted ? 0.38 : 0.48)); // Shieldwall crushes cavalry charges!
+              }
+              if (target.unitClass === 'infantry' && curInf === 'hucum') {
+                dmg = Math.round(dmg * 1.18);
+              }
+            } else {
+              if (target.unitClass === 'infantry' && ePhase === 'kalkan' && !f.mounted) {
+                dmg = Math.round(dmg * 0.56);
+              }
+              if (f.unitClass === 'archer' && curArc === 'yaylim' && ePhase === 'hucum') {
+                dmg = Math.round(dmg * 1.32); // Volley melts open charges!
+              }
+              if (f.unitClass === 'cavalry' && curCav === 'kanat' && target.unitClass === 'archer') {
+                dmg = Math.round(dmg * 1.55); // Flanking cavalry devours archers!
+              }
+            }
 
             if (f.ranged) {
-              arrowsRef.current.push({
+              projectilesRef.current.push({
                 x: f.x,
                 y: f.y - 0.03,
-                tx: nearest.x,
-                ty: nearest.y - 0.02,
+                tx: target.x,
+                ty: target.y,
                 progress: 0,
-                side: isFriendly ? 'player' : 'enemy',
+                side: f.side === 'enemy' ? 'enemy' : 'player',
               });
+              if (Math.random() < 0.14) sound.playBow();
             } else {
-              spawnSparks(nearest.x, nearest.y - 0.03, '#fef08a', 5);
-              if (Math.random() < 0.3) sound.playSword();
+              spawnSparks((f.x + target.x) * 0.5, (f.y + target.y) * 0.5, '#fde047', 4);
+              if (Math.random() < 0.16) sound.playSword();
             }
 
-            if (Math.random() < 0.5) {
+            target.hp = Math.max(0, target.hp - dmg);
+            target.hitFlash = 0.55;
+            if (dmg >= 14 || Math.random() < 0.3) {
               floatsRef.current.push({
-                x: nearest.x,
-                y: nearest.y - 0.08,
+                x: target.x,
+                y: target.y - 0.04,
                 text: `-${dmg}`,
-                color: isFriendly ? '#fef08a' : '#f87171',
-                life: 0.75,
+                color: target.side === 'enemy' ? '#fde047' : '#f87171',
+                life: 0.72,
               });
             }
           }
         }
 
-        arrowsRef.current = arrowsRef.current.filter((a) => {
-          a.progress += dt * 2.9;
-          return a.progress < 1;
-        });
-        sparksRef.current = sparksRef.current.filter((sp) => {
-          sp.x += sp.vx * dt;
-          sp.y += sp.vy * dt;
-          sp.life -= dt;
-          return sp.life > 0;
-        });
-        floatsRef.current = floatsRef.current.filter((ft) => {
-          ft.y -= dt * 0.08;
-          ft.life -= dt;
-          return ft.life > 0;
-        });
+        // Update projectiles, sparks, floats
+        projectilesRef.current = projectilesRef.current
+          .map((p) => ({ ...p, progress: p.progress + dt * 2.5 }))
+          .filter((p) => p.progress < 1);
+        sparksRef.current = sparksRef.current
+          .map((sp) => ({ ...sp, x: sp.x + sp.vx * dt, y: sp.y + sp.vy * dt, life: sp.life - dt }))
+          .filter((sp) => sp.life > 0);
+        floatsRef.current = floatsRef.current
+          .map((ft) => ({ ...ft, y: ft.y - dt * 0.075, life: ft.life - dt }))
+          .filter((ft) => ft.life > 0);
 
-        const pHp = aliveFriendly.reduce((s, f) => s + f.hp, 0);
-        const eHp = aliveEnemy.reduce((s, f) => s + f.hp, 0);
-        const pRatio = pHp / Math.max(1, initMaxPlayerHpRef.current);
-        const eRatio = eHp / Math.max(1, initMaxEnemyHpRef.current);
+        const pHp = fighters.filter((f) => f.side !== 'enemy' && f.hp > 0).reduce((a, b) => a + b.hp, 0);
+        const eHp = fighters.filter((f) => f.side === 'enemy' && f.hp > 0).reduce((a, b) => a + b.hp, 0);
 
-        hudTimer += dt;
-        if (hudTimer > 0.1) {
-          hudTimer = 0;
-          setKp(kpRef.current);
-          setStanceCd(stanceCdRef.current);
-          setPlayerPct(Math.round(pRatio * 100));
-          setEnemyPct(Math.round(eRatio * 100));
-          setShieldActive(shieldRef.current);
+        uiTick += dt;
+        if (uiTick > 0.15) {
+          uiTick = 0;
+          setPlayerPct(Math.round((pHp / Math.max(1, initMaxPlayerHpRef.current)) * 100));
+          setEnemyPct(Math.round((eHp / Math.max(1, initMaxEnemyHpRef.current)) * 100));
+          setKp(Math.floor(kpRef.current));
+          setElapsedSec(Math.floor(elapsedRef.current));
           setRageActive(rageRef.current);
+          setUnitCounts({
+            pInf: aliveP.filter((x) => x.unitClass === 'infantry').length,
+            pArc: aliveP.filter((x) => x.unitClass === 'archer').length,
+            pCav: aliveP.filter((x) => x.unitClass === 'cavalry').length,
+            eTotal: aliveE.length,
+          });
         }
 
-        if (aliveEnemy.length === 0) {
-          endedRef.current = true;
-          sound.playVictory();
-          setTimeout(() => onFinish('victory', selectedAlly, pRatio), 600);
-        } else if (aliveFriendly.length === 0) {
-          endedRef.current = true;
-          sound.playDefeat();
-          setTimeout(() => onFinish('defeat', selectedAlly, 0), 600);
+        if (eHp <= 0 || pHp <= 0) {
+          finishedRef.current = true;
+          const win = eHp <= 0 && pHp > 0;
+          if (win) sound.playVictory();
+          else sound.playDefeat();
+          setTimeout(() => {
+            onFinish(win ? 'victory' : 'defeat', selectedAlly, pHp / Math.max(1, initMaxPlayerHpRef.current));
+          }, 700);
         }
       }
 
-      // === RENDER BATTLEFIELD ===
+      /* ================= DRAW CINEMATIC BATTLEFIELD ================= */
       ctx.save();
       if (shakeRef.current > 0) {
-        const mag = shakeRef.current * 14;
-        ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+        ctx.translate((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
       }
 
       const bg = bgImgRef.current;
       if (bg && bg.complete && bg.naturalWidth > 0) {
-        const imgRatio = bg.naturalWidth / bg.naturalHeight;
-        const viewRatio = w / h;
+        const imgR = bg.naturalWidth / bg.naturalHeight;
+        const viewR = w / h;
         let dw = w;
         let dh = h;
         let dx = 0;
         let dy = 0;
-        if (viewRatio > imgRatio) {
-          dw = w;
-          dh = w / imgRatio;
+        if (viewR > imgR) {
+          dh = w / imgR;
           dy = (h - dh) * 0.5;
         } else {
-          dh = h;
-          dw = h * imgRatio;
+          dw = h * imgR;
           dx = (w - dw) * 0.5;
         }
         ctx.drawImage(bg, dx, dy, dw, dh);
       } else {
-        ctx.fillStyle = '#3a3128';
+        ctx.fillStyle = '#3b2e21';
         ctx.fillRect(0, 0, w, h);
       }
 
-      if (state.timeOfDay === 'gece') {
-        ctx.fillStyle = 'rgba(12, 22, 48, 0.44)';
-        ctx.fillRect(0, 0, w, h);
-      } else if (state.season === 'kis') {
-        ctx.fillStyle = 'rgba(195, 220, 245, 0.2)';
-        ctx.fillRect(0, 0, w, h);
-      }
+      const groundTop = h * 0.34;
+      const groundH = h * 0.62;
 
-      const groundTop = h * 0.47;
-      const groundH = h * 0.48;
-
-      if (shieldRef.current > 0 || stanceRef.current === 'kalkan') {
-        const g = ctx.createLinearGradient(0, groundTop, w * 0.55, groundTop);
-        g.addColorStop(0, 'rgba(59, 130, 246, 0.22)');
-        g.addColorStop(1, 'rgba(59, 130, 246, 0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, groundTop, w * 0.55, groundH + 30);
-      }
-      if (rageRef.current > 0 || stanceRef.current === 'hucum') {
-        const g = ctx.createLinearGradient(0, groundTop, w * 0.55, groundTop);
-        g.addColorStop(0, 'rgba(249, 115, 22, 0.2)');
-        g.addColorStop(1, 'rgba(249, 115, 22, 0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, groundTop, w * 0.55, groundH + 30);
-      }
-
-      const sorted = [...fightersRef.current].sort((a, b) => a.y - b.y);
+      const sorted = [...fightersRef.current].filter((f) => f.hp > 0).sort((a, b) => a.y - b.y);
       for (const f of sorted) {
-        if (f.hp <= 0) continue;
         const fx = f.x * w;
         const fy = groundTop + f.y * groundH;
-        const depthScale = 0.85 + f.y * 0.34;
+        const scale = (0.76 + f.y * 0.24) * (f.isHero ? 1.15 : 0.94);
 
         drawAnimatedWarrior(ctx, {
           x: fx,
           y: fy,
-          scale: depthScale,
+          scale,
           facing: f.side === 'enemy' ? -1 : 1,
           mounted: f.mounted,
           ranged: f.ranged,
@@ -699,32 +874,24 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, onFinish 
           hasBanner: f.hasBanner,
         });
 
-        const bw = 24;
-        const bhY = fy - (f.mounted ? 52 : 38) * depthScale;
-        ctx.fillStyle = 'rgba(0,0,0,0.68)';
-        ctx.fillRect(fx - bw / 2, bhY, bw, 3.5);
-        ctx.fillStyle = f.side === 'enemy' ? '#ef4444' : f.side === 'ally' ? '#34d399' : '#facc15';
-        ctx.fillRect(fx - bw / 2, bhY, bw * (f.hp / f.maxHp), 3.5);
+        const bw = f.isHero ? 26 : 18;
+        const hpR = f.hp / f.maxHp;
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(fx - bw / 2, fy - (f.mounted ? 42 : 34) * scale, bw, 3.2);
+        ctx.fillStyle = f.side === 'enemy' ? '#ef4444' : f.side === 'ally' ? '#34d399' : '#4ade80';
+        ctx.fillRect(fx - bw / 2, fy - (f.mounted ? 42 : 34) * scale, bw * hpR, 3.2);
       }
 
-      for (const a of arrowsRef.current) {
-        const ax = (a.x + (a.tx - a.x) * a.progress) * w;
-        const arc = Math.sin(a.progress * Math.PI) * 52;
-        const ay = groundTop + (a.y + (a.ty - a.y) * a.progress) * groundH - arc;
-        const dx = (a.tx - a.x) * w;
-        const dy = (a.ty - a.y) * groundH - Math.cos(a.progress * Math.PI) * 52 * Math.PI;
-        const ang = Math.atan2(dy, dx);
-
-        ctx.save();
-        ctx.translate(ax, ay);
-        ctx.rotate(ang);
-        ctx.strokeStyle = a.side === 'player' ? '#fef08a' : '#fca5a5';
-        ctx.lineWidth = 2.2;
+      for (const p of projectilesRef.current) {
+        const u = p.progress;
+        const px = (p.x + (p.tx - p.x) * u) * w;
+        const py = groundTop + (p.y + (p.ty - p.y) * u) * groundH - Math.sin(u * Math.PI) * 34;
+        ctx.strokeStyle = p.side === 'enemy' ? '#fca5a5' : '#fef08a';
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.moveTo(-12, 0);
-        ctx.lineTo(6, 0);
+        ctx.moveTo(px - (p.side === 'enemy' ? -7 : 7), py - 2);
+        ctx.lineTo(px, py);
         ctx.stroke();
-        ctx.restore();
       }
 
       for (const sp of sparksRef.current) {
@@ -739,7 +906,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, onFinish 
       for (const ft of floatsRef.current) {
         const fx = ft.x * w;
         const fy = groundTop + ft.y * groundH;
-        ctx.font = '800 13px Inter, sans-serif';
+        ctx.font = '800 12px Inter, sans-serif';
         ctx.textAlign = 'center';
         ctx.globalAlpha = Math.min(1, ft.life * 1.4);
         ctx.fillStyle = 'rgba(0,0,0,0.75)';
@@ -749,7 +916,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, onFinish 
         ctx.globalAlpha = 1;
       }
 
-      // Live Rain, Snowstorm, Fog & Night Atmosphere on the Battlefield!
       drawClimateAtmosphere(ctx, w, h, now * 0.001, state.season, state.timeOfDay, state.weather);
 
       ctx.restore();
@@ -758,98 +924,92 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, onFinish 
 
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [phase, formation, selectedAlly, node, state.season, state.timeOfDay, onFinish]);
+  }, [phase, selectedAlly, state.season, state.timeOfDay, state.weather, onFinish]);
 
   if (phase === 'prep') {
     const ratio = totalPlayerPower / Math.max(1, enemyPower);
     const verdict =
-      ratio >= 1.15
+      ratio >= 1.12
         ? { text: 'Üstünlük Sende', color: '#4ade80' }
-        : ratio >= 0.88
-          ? { text: 'Çetin Çarpışma', color: '#facc15' }
-          : { text: 'Çok Riskli! Ağır Kayıp Olabilir', color: '#f87171' };
+        : ratio >= 0.85
+          ? { text: 'Çetin Çarpışma — Taktik Şart', color: '#facc15' }
+          : { text: 'Çok Riskli! Taktikle Çevir', color: '#f87171' };
 
     return (
       <div className="modal-backdrop">
         <div className="sheet-card battle-prep">
           <div className="sheet-header">
             <div>
-              <div className="eyebrow">ANA TAKTİK PLANI • {node.terrain.toUpperCase()}</div>
-              <h2>{node.name}</h2>
+              <div className="eyebrow">KOMUTA PLANI • {targetTerrain.toLocaleUpperCase('tr-TR')}</div>
+              <h2>{targetName}</h2>
             </div>
             <span className="pill-badge" style={{ borderColor: verdict.color, color: verdict.color }}>
               {verdict.text}
             </span>
           </div>
 
-          <div className="versus-bar">
-            <div className="vs-box player">
-              <span>Senin Gücün</span>
-              <strong>{totalPlayerPower}</strong>
-              <small>{state.soldiers.filter((s) => s.woundedDays === 0 || s.isHero).length} hazır alp</small>
+          <div className="power-vs">
+            <div>
+              <span>Senin Birliğin</span>
+              <strong className="pos">⚔ {totalPlayerPower}</strong>
             </div>
             <div className="vs-mid">VS</div>
-            <div className="vs-box enemy">
-              <span>{node.enemyTitle}</span>
-              <strong>{enemyPower}</strong>
-              <small>{node.enemyCount || 4} düşman</small>
+            <div>
+              <span>Düşman Ordusu</span>
+              <strong className="neg">☠ {enemyPower}</strong>
             </div>
           </div>
 
-          <div className="section-label">Açılış Taktiği (Savaş Sırasında Değiştirilebilir!)</div>
+          {(state.battleBuffs?.atkBoost || (state.battleBuffs?.startKpBonus || 0) > 0) && (
+            <div className="res-highlight good" style={{ fontSize: 11 }}>
+              ✨ Aktif Savaş Hazırlığı:
+              {state.battleBuffs?.atkBoost ? ' 🪨 +%25 Hasar' : ''}
+              {(state.battleBuffs?.startKpBonus || 0) > 0 ? ` 📯 +${state.battleBuffs.startKpBonus} Başlangıç KP` : ''}
+            </div>
+          )}
+
+          <div className="climate-battle-note">
+            <strong>{weatherDef.icon} {weatherDef.name} • {timeDef.icon} {timeDef.name}:</strong> {weatherDef.battleTip}
+          </div>
+
+          <div className="section-label">Başlangıç Dizilişi (Savaşta Piyade / Okçu / Süvariyi Ayrı Yönet!)</div>
           <div className="formation-grid">
-            {FORMATIONS.map((f) => (
+            {PREP_FORMATIONS.map((f) => (
               <button
                 key={f.id}
-                className={`formation-btn ${formation === f.id ? 'active' : ''}`}
-                onClick={() => {
-                  sound.playClick();
-                  setFormation(f.id);
-                }}
+                className={`form-card ${formation === f.id ? 'active' : ''}`}
+                onClick={() => applyPrepFormation(f.id)}
               >
-                <div className="f-title">{f.name}</div>
-                <div className="f-bonus">{f.bonus}</div>
-                <div className="f-desc">{f.desc}</div>
+                <strong>{f.name}</strong>
+                <small>{f.desc}</small>
               </button>
             ))}
           </div>
 
-          {availableAllies.length > 0 && (
+          {readyAllies.length > 0 && (
             <>
-              <div className="section-label">Müttefik Oba Çağır (Birlikte Savaş!)</div>
+              <div className="section-label">Müttefik Oba Desteği Çağır</div>
               <div className="ally-row">
-                {availableAllies.map((tr) => {
-                  const active = selectedAlly === tr.id;
-                  return (
-                    <button
-                      key={tr.id}
-                      className={`ally-chip ${active ? 'active' : ''}`}
-                      onClick={() => {
-                        sound.playClick();
-                        setSelectedAlly(active ? null : tr.id);
-                      }}
-                    >
-                      <span className="dot" style={{ background: tr.bannerColor }} />
-                      <span>{tr.name} (+{tr.allyBonusPower} Güç)</span>
-                    </button>
-                  );
-                })}
+                {readyAllies.map((tr) => (
+                  <button
+                    key={tr.id}
+                    className={`ally-chip ${selectedAlly === tr.id ? 'active' : ''}`}
+                    onClick={() => {
+                      sound.playClick();
+                      setSelectedAlly(selectedAlly === tr.id ? null : tr.id);
+                    }}
+                  >
+                    {tr.name} (+{tr.allyBonusPower} Güç)
+                  </button>
+                ))}
               </div>
             </>
           )}
 
-          <div className="climate-battle-note">
-            <span>{weatherDef.icon} <strong>{weatherDef.name}</strong> ({timeDef.icon} {timeDef.name}):</span> {weatherDef.battleTip}
-          </div>
-
-          <div className="warning-note">
-            ⚠️ Savaş sırasında düşman taktik değiştirdiğinde alttan <strong>canlı taktik değiştirerek</strong> karşılık verebilirsin.
-          </div>
-
           <div className="sheet-actions">
             <button className="btn-secondary" onClick={() => onFinish('retreat', null, 1)}>Vazgeç</button>
             <button className="btn-primary" onClick={startBattle}>
-              <Swords size={16} /> Hücum Emri Ver!
+              <Swords size={16} /> Meydana Çık!
             </button>
           </div>
         </div>
@@ -861,17 +1021,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, onFinish 
     <div className="battle-live-overlay">
       <div className="battle-hud-top">
         <div className="hp-col">
-          <div className="hp-label">SENİN BİRLİĞİN • {LIVE_STANCES.find((s) => s.id === liveStance)?.label.toUpperCase()}</div>
+          <div className="hp-label">
+            SENİN ORDUN • 🛡{unitCounts.pInf} 🏹{unitCounts.pArc} 🐎{unitCounts.pCav}
+          </div>
           <div className="hp-track">
             <div className="hp-fill player" style={{ width: `${playerPct}%` }} />
           </div>
         </div>
         <button className="icon-btn-sm" onClick={() => setPaused((p) => !p)} title="Duraklat">
-          {paused ? <Play size={16} /> : <Pause size={16} />}
+          {paused ? <Play size={15} /> : <Pause size={15} />}
         </button>
         <div className="hp-col right">
           <div className="hp-label">
-            DÜŞMAN • {enemyStance === 'hucum' ? 'HÜCUM!' : enemyStance === 'kalkan' ? 'KALKAN' : 'DÜZEN'}
+            DÜŞMAN ({unitCounts.eTotal}) • {enemyPhase === 'hucum' ? 'HÜCUM!' : enemyPhase === 'kalkan' ? 'KALKAN' : enemyPhase === 'kanat' ? 'KANAT!' : 'DÜZEN'} • {elapsedSec}s
           </div>
           <div className="hp-track">
             <div className="hp-fill enemy" style={{ width: `${enemyPct}%` }} />
@@ -882,68 +1044,71 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, onFinish 
       <div className="battle-canvas-wrap">
         <canvas ref={canvasRef} className="battle-canvas" />
         <div className="battle-banner">{bannerMsg}</div>
-        {(shieldActive > 0 || rageActive > 0) && (
+        {rageActive > 0 && (
           <div className="buff-strip">
-            {shieldActive > 0 && <span className="buff-pill blue">🛡 Kalkan {shieldActive.toFixed(1)}s</span>}
-            {rageActive > 0 && <span className="buff-pill orange">🔥 Börü Narası {rageActive.toFixed(1)}s</span>}
+            <span className="buff-pill orange">🔥 Börü Narası {rageActive.toFixed(1)}s</span>
           </div>
         )}
       </div>
 
       <div className="battle-hud-bottom">
-        {/* DYNAMIC MID-BATTLE TACTIC SWITCHER */}
-        <div className="stance-header">
-          <span>CANLI TAKTİK DEĞİŞTİR</span>
-          <small>{stanceCd > 0 ? `Hazır: ${stanceCd.toFixed(1)}s` : 'Anında Değiştir'}</small>
-        </div>
-        <div className="stance-grid">
-          {LIVE_STANCES.map((st) => (
-            <button
-              key={st.id}
-              className={`stance-btn ${liveStance === st.id ? 'active' : ''}`}
-              disabled={paused || (stanceCd > 0 && liveStance !== st.id)}
-              onClick={() => switchLiveStance(st.id)}
-            >
-              <span>{st.icon}</span>
-              <strong>{st.label}</strong>
-            </button>
-          ))}
+        {/* 3 SEPARATE UNIT-CLASS LIVE COMMAND ROWS (PİYADE / OKÇU / SÜVARİ) */}
+        <div className="unit-cmd-panel">
+          <div className="unit-cmd-row">
+            <span className="unit-tag inf"><Shield size={12} /> Piyade</span>
+            <div className="unit-cmd-btns">
+              <button className={infOrder === 'duvar' ? 'active' : ''} onClick={() => changeInfOrder('duvar')}>Kalkan</button>
+              <button className={infOrder === 'hucum' ? 'active' : ''} onClick={() => changeInfOrder('hucum')}>Hücum</button>
+              <button className={infOrder === 'geri' ? 'active' : ''} onClick={() => changeInfOrder('geri')}>Geri</button>
+            </div>
+          </div>
+
+          <div className="unit-cmd-row">
+            <span className="unit-tag arc">🏹 Okçu</span>
+            <div className="unit-cmd-btns">
+              <button className={arcOrder === 'yaylim' ? 'active' : ''} onClick={() => changeArcOrder('yaylim')}>Yaylım</button>
+              <button className={arcOrder === 'serbest' ? 'active' : ''} onClick={() => changeArcOrder('serbest')}>Serbest</button>
+              <button className={arcOrder === 'geri' ? 'active' : ''} onClick={() => changeArcOrder('geri')}>Geri</button>
+            </div>
+          </div>
+
+          <div className="unit-cmd-row">
+            <span className="unit-tag cav">🐎 Süvari</span>
+            <div className="unit-cmd-btns">
+              <button className={cavOrder === 'kanat' ? 'active' : ''} onClick={() => changeCavOrder('kanat')}>Kanat</button>
+              <button className={cavOrder === 'yarma' ? 'active' : ''} onClick={() => changeCavOrder('yarma')}>Yarma</button>
+              <button className={cavOrder === 'ricat' ? 'active' : ''} onClick={() => changeCavOrder('ricat')}>Ricat</button>
+            </div>
+          </div>
         </div>
 
-        <div className="kp-bar-row">
-          <span>KOMUTA EMİRLERİ (KP)</span>
-          <strong>{kp.toFixed(1)} / 10</strong>
-        </div>
-        <div className="kp-track">
-          <div className="kp-fill" style={{ width: `${(kp / 10) * 100}%` }} />
+        {/* COMMANDER SPECIAL POWERS */}
+        <div className="kp-row">
+          <span>Komutan Puanı (KP): <strong>{kp} / 10</strong></span>
+          <div className="kp-pips">
+            {Array.from({ length: 10 }).map((_, i) => (
+              <span key={i} className={`kp-pip ${i < kp ? 'filled' : ''}`} />
+            ))}
+          </div>
         </div>
 
-        <div className="order-grid">
-          <button className="order-btn" disabled={kp < 3 || paused} onClick={() => castOrder('arrows')}>
+        <div className="orders-grid-3">
+          <button className="order-btn" disabled={kp < 3} onClick={() => triggerCommanderOrder('volley')}>
             <Wind size={15} />
             <span>Ok Yağmuru</span>
             <small>3 KP</small>
           </button>
-          <button className="order-btn" disabled={kp < 3 || paused} onClick={() => castOrder('shield')}>
-            <Shield size={15} />
-            <span>Kalkan Kaldır</span>
-            <small>3 KP</small>
-          </button>
-          <button className="order-btn" disabled={kp < 4 || paused} onClick={() => castOrder('flank')}>
-            <Swords size={15} />
-            <span>Kanat Kuşat</span>
-            <small>4 KP</small>
-          </button>
-          <button className="order-btn" disabled={kp < 4 || paused} onClick={() => castOrder('roar')}>
+          <button className="order-btn" disabled={kp < 4} onClick={() => triggerCommanderOrder('rage')}>
             <Flame size={15} />
             <span>Börü Narası</span>
-            <small>4 KP</small>
+            <small>4 KP • Şifa</small>
+          </button>
+          <button className="order-btn retreat-btn" onClick={() => triggerCommanderOrder('retreat')}>
+            <Flag size={15} />
+            <span>Taktik Ricat</span>
+            <small>Güvenli Çekil</small>
           </button>
         </div>
-
-        <button className="retreat-btn" onClick={() => castOrder('retreat')}>
-          <Flag size={14} /> Taktik Ricat (Adamlarını Kurtar & Çekil)
-        </button>
       </div>
     </div>
   );

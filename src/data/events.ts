@@ -1,4 +1,4 @@
-import { DialogueChoice, DialogueEvent, GameState, MapNode } from '../types/game';
+import { DialogueChoice, DialogueEvent, GameState, MapNode, RoamingEntity } from '../types/game';
 
 export function computeQuickSquadPower(state: GameState): number {
   const smithAtk =
@@ -331,119 +331,342 @@ export function buildSettlementNpcDialogue(
   };
 }
 
-export function rollRoadEvent(state: GameState): DialogueEvent | null {
-  if (Math.random() > 0.28) return null;
+/**
+ * Intercepting a live Roaming Warband on the regional map -> launches the FULL 40–60s Battle Arena!
+ */
+export function buildRoamingWarbandParley(state: GameState, entity: RoamingEntity): DialogueEvent {
+  const playerPower = computeQuickSquadPower(state);
+  const warbandPower = entity.power || Math.max(30, Math.round(playerPower * 0.85));
+  const verdict =
+    playerPower >= warbandPower * 1.1
+      ? 'Üstünlük sende — harika ganimet & XP fırsatı!'
+      : playerPower >= warbandPower * 0.82
+        ? 'Denk çarpışma — canlı taktiklerle kazanabilirsin!'
+        : 'Tehlikeli birlik — kalkan & kanat kuşatması şart!';
+
+  const regionTerrain =
+    state.activeRegionId === 'ic_bozkir'
+      ? 'bozkir'
+      : state.activeRegionId === 'kuzey_sinir'
+        ? 'dag'
+        : 'orman';
+
+  return {
+    id: `roam_war_${entity.id}`,
+    title: `${entity.name} — Yol Kesme`,
+    speakerName: 'Çete Başı',
+    speakerRole: 'Gezen Düşman Birliği',
+    portrait: 'komutan',
+    text: `"Dur bakalım! ${entity.name} topraklarında izinsiz dolaşıyorsun. Kılıçların keskinse meydana çık, yoksa toz ol!"`,
+    choices: [
+      {
+        id: 'fight_roaming',
+        label: '⚔️ Meydan Muharebesine Gir! (Canlı Savaş)',
+        hint: `Senin Gücün: ${playerPower} vs Düşman: ${warbandPower} • ${verdict}`,
+        tone: 'bold',
+        action: 'start_skirmish',
+        skirmish: {
+          id: `sk_${entity.id}`,
+          name: entity.name,
+          leaderName: 'Çete Başı',
+          terrain: regionTerrain,
+          enemyPower: warbandPower,
+          enemyCount: Math.max(5, Math.min(14, Math.round(warbandPower / 10))),
+          rewardAkce: Math.round(45 + warbandPower * 0.72),
+          rewardNam: Math.round(14 + warbandPower * 0.2),
+          roamingId: entity.id,
+        },
+      },
+      {
+        id: 'bribe_roaming',
+        label: 'Yol Hakkı Verip Sıyrıl (-20 Akçe)',
+        hint: state.akce >= 20 ? 'Savaşmadan yoluna devam et' : 'Yeterli akçen yok',
+        tone: 'neutral',
+        disabled: state.akce < 20,
+        action: 'event_effect',
+        effect: {
+          akce: -20,
+          logText: `${entity.name} birliğine 20 Akçe bırakıp çatışmadan uzaklaştın.`,
+        },
+      },
+      {
+        id: 'avoid_roaming',
+        label: 'Atları Sür & Uzaklaş',
+        action: 'close',
+      },
+    ],
+  };
+}
+
+export function rollRoadEvent(state: GameState, guaranteed = false): DialogueEvent | null {
+  if (!guaranteed && Math.random() > 0.42) return null;
+
+  const playerPower = computeQuickSquadPower(state);
+  const ambushPower = Math.max(32, Math.round(playerPower * (0.78 + Math.random() * 0.24)));
+  const regionTerrain =
+    state.activeRegionId === 'ic_bozkir'
+      ? 'bozkir'
+      : state.activeRegionId === 'kuzey_sinir'
+        ? 'dag'
+        : 'orman';
 
   const pool: (() => DialogueEvent)[] = [
+    // 1. Real Mid-Road Bandit / Tekfur Ambush -> Full 2D Tactical Battle!
     () => ({
-      id: `evt_caravan_${state.day}`,
-      title: 'Yolda Mahsur Kalan Kervan',
-      speakerName: 'Kervanbaşı Hacı Yunus',
-      speakerRole: 'Anadolu Tüccarı',
-      portrait: 'elci',
-      text: '"Beyim! Tekerimiz kırıldı, kurtlar etrafımızı sardı. Bize yardım edersen kesemi açarım!"',
+      id: `evt_ambush_${Date.now()}`,
+      title: '1300’ler Anadolu Yolu — Pusu!',
+      speakerName: 'Tekfur Öncüsü',
+      speakerRole: 'Yol Kesen Müfreze',
+      portrait: 'komutan',
+      text: '"Geçit tutuldu! Atlılarımız tepeyi sardı; ya tüm keseni bırakırsın ya da bu dar geçitte kılıçlar konuşur!"',
       choices: [
         {
-          id: 'help_caravan',
-          label: 'Kervanı Kurtar (-3 Azık)',
-          hint: '+60 Akçe, +14 Nam, +6 Moral',
+          id: 'fight_ambush',
+          label: '⚔️ Pusuyu Yar! (Canlı Meydan Savaşı)',
+          hint: `Gücün: ${playerPower} vs Pusu: ${ambushPower} • Ganimet Sandığı + Akçe!`,
+          tone: 'bold',
+          action: 'start_skirmish',
+          skirmish: {
+            id: `sk_amb_${Date.now()}`,
+            name: 'Geçit Pususu',
+            leaderName: 'Tekfur Öncüsü',
+            terrain: regionTerrain,
+            enemyPower: ambushPower,
+            enemyCount: Math.max(5, Math.min(12, Math.round(ambushPower / 10))),
+            rewardAkce: Math.round(52 + ambushPower * 0.65),
+            rewardNam: Math.round(16 + ambushPower * 0.2),
+          },
+        },
+        {
+          id: 'pay_ambush',
+          label: 'Geçit Haracı Öde (-28 Akçe)',
+          hint: state.akce >= 28 ? 'Kan dökmeden geç' : 'Yeterli akçen yok',
+          tone: 'neutral',
+          disabled: state.akce < 28,
+          action: 'event_effect',
+          effect: {
+            akce: -28,
+            moral: -4,
+            logText: 'Geçit pususuna 28 Akçe bırakıp yoluna devam ettin.',
+          },
+        },
+        {
+          id: 'sneak_ambush',
+          label: 'Sarp Patikadan Sıyrıl (-3 Azık)',
+          hint: state.azik >= 3 ? 'Savaşmadan dolaş, zaman & azık gider' : 'Yeterli azık yok',
           tone: 'diplomatic',
           disabled: state.azik < 3,
           action: 'event_effect',
           effect: {
             azik: -3,
-            akce: 60,
+            nam: 4,
+            logText: 'Sarp keçi yolundan dolaşarak pusuyu atlattınız.',
+          },
+        },
+      ],
+    }),
+    // 2. Stranded Silk Road Caravan
+    () => ({
+      id: `evt_caravan_${Date.now()}`,
+      title: 'Çamura Saplanan İpek Kervanı',
+      speakerName: 'Kervanbaşı Hacı Yunus',
+      speakerRole: 'Anadolu Tüccarı',
+      portrait: 'elci',
+      text: '"Beyim! Kağnı dingili kırıldı, uzaktan çapulcu sesleri geliyor. Bize yardım edersen hem kesemi açarım hem şifa merhemi veririm!"',
+      choices: [
+        {
+          id: 'help_caravan',
+          label: 'Kervanı Kurtar (-2 Kereste)',
+          hint: '+65 Akçe, +1 Şifa Merhemi, +14 Nam',
+          tone: 'diplomatic',
+          disabled: state.kereste < 2,
+          action: 'event_effect',
+          effect: {
+            kereste: -2,
+            akce: 65,
             nam: 14,
             moral: 6,
-            logText: 'Kervanı kurtardın! Tüccar 60 Akçe kese bıraktı.',
+            giveConsumableId: 'merhem',
+            logText: 'Kervanı kurtardın! Tüccar 65 Akçe ve 1 Şifa Merhemi hediye etti.',
+          },
+        },
+        {
+          id: 'escort_caravan_food',
+          label: 'Askerlerinle Kağnıyı Çek (-2 Azık)',
+          hint: '+50 Akçe, +10 Nam, +5 Dirlik',
+          tone: 'bold',
+          disabled: state.azik < 2,
+          action: 'event_effect',
+          effect: {
+            azik: -2,
+            akce: 50,
+            nam: 10,
+            moral: 5,
+            logText: 'Askerlerin kağnıyı çamurdan çıkardı (+50 Akçe, +10 Nam).',
           },
         },
         {
           id: 'raid_caravan',
-          label: 'Yağmala!',
-          hint: '+90 Akçe, +10 Azık ama -15 Nam, -10 Moral',
+          label: 'Kervanı Yağmala!',
+          hint: '+95 Akçe, +1 Ganimet Sandığı ama -16 Nam, -10 Dirlik',
           tone: 'danger',
           action: 'event_effect',
           effect: {
-            akce: 90,
-            azik: 10,
-            nam: -15,
+            akce: 95,
+            nam: -16,
             moral: -10,
-            logText: 'Kervanı yağmaladın; kesen doldu ama namın lekelendi.',
+            giveConsumableId: 'sandik',
+            logText: 'Kervanı yağmaladın (+95 Akçe, +1 Ganimet Sandığı, -16 Nam).',
           },
-        },
-        {
-          id: 'ignore_caravan',
-          label: 'Yoluna Devam Et',
-          action: 'close',
         },
       ],
     }),
+    // 3. Wounded Seljuk Veteran on the Road
     () => ({
-      id: `evt_volunteer_${state.day}`,
-      title: 'Genç Bir Sınır Gönüllüsü',
-      speakerName: 'Genç Yiğit',
-      speakerRole: 'Gönüllü Er',
+      id: `evt_wounded_alp_${Date.now()}`,
+      title: 'Yol Kenarında Yaralı Selçuklu Alpi',
+      speakerName: 'Yaralı Alp Sungur',
+      speakerRole: 'Dağılmış Sınır Müfrezesi',
       portrait: 'hero',
-      text: '"Beyim! Elim kılıç tutar, beni de bölüğüne al. Ekmeğimi bileğimin hakkıyla kazanayım!"',
+      text: '"Beyim... Eşkıyalar birliğimizi bastı. Yarama bir lokma azık ve sargı verirsen kılıcımla ömür boyu sancağının altında dururum!"',
       choices: [
         {
-          id: 'accept_vol',
-          label: 'Sancağıma Katıl! (Ücretsiz Acemi)',
-          hint: 'Kapasiten varsa ücretsiz 1 Yaya Acemi katılır',
+          id: 'save_alp',
+          label: 'Yarasını Sar & Bölüğüne Al (-2 Azık)',
+          hint: 'Kapasiten varsa ücretsiz 1 asker katılır (+1 Kılıç Bileme Taşı!)',
           tone: 'bold',
+          disabled: state.azik < 2,
           action: 'event_effect',
           effect: {
+            azik: -2,
             addRecruit: true,
-            moral: 6,
-            logText: 'Genç gönüllü bölüğüne katıldı!',
+            moral: 7,
+            giveConsumableId: 'bileme',
+            logText: 'Yaralı alpi kurtardın — bölüğüne katıldı ve sana Bileme Taşı verdi!',
           },
         },
         {
-          id: 'give_coin',
-          label: 'Harçlık Ver (-15 Akçe)',
-          hint: '+10 Nam, +5 Moral',
+          id: 'send_oba',
+          label: 'Harçlık Verip Obaya Yolla (-15 Akçe)',
+          hint: '+12 Nam, +6 Dirlik',
           tone: 'diplomatic',
           disabled: state.akce < 15,
           action: 'event_effect',
           effect: {
             akce: -15,
-            nam: 10,
-            moral: 5,
-            logText: 'Gence harçlık verip obaya yönlendirdin (+10 Nam).',
+            nam: 12,
+            moral: 6,
+            logText: 'Yaralı yiğide harçlık verip güvenli obaya gönderdin (+12 Nam).',
           },
         },
       ],
     }),
+    // 4. Abandoned Battle Wreckage / Scavenge
     () => ({
-      id: `evt_storm_${state.day}`,
-      title: state.season === 'kis' ? 'Sert Tipi Bastırdı!' : 'Ani Dağ Fırtınası',
+      id: `evt_wreck_${Date.now()}`,
+      title: 'Terk Edilmiş Çarpışma Meydanı',
       speakerName: 'Turgut',
       speakerRole: 'Sadık Yoldaşın',
       portrait: 'hero',
-      text: '"Beyim, göz gözü görmüyor! Kuytuda ateş yakıp bekleyelim mi, yoksa yürümeye devam mı?"',
+      text: '"Beyim, burada birkaç gün önce bir kervan çarpışması olmuş. Kırık kalkanlar, demir külçeleri ve kilitli bir sandık duruyor!"',
+      choices: [
+        {
+          id: 'scavenge_all',
+          label: 'Meydanı Tara & Ganimeti Topla',
+          hint: '+3 Demir, +2 Kereste, +1 Ganimet Sandığı!',
+          tone: 'bold',
+          action: 'event_effect',
+          effect: {
+            demir: 3,
+            kereste: 2,
+            giveConsumableId: 'sandik',
+            logText: 'Terk edilmiş meydandan +3 Demir, +2 Kereste ve 1 Ganimet Sandığı topladın!',
+          },
+        },
+        {
+          id: 'bury_fallen',
+          label: 'Önce Şehitleri Defnet, Sonra Demir Al',
+          hint: '+14 Nam, +10 Dirlik, +2 Demir',
+          tone: 'diplomatic',
+          action: 'event_effect',
+          effect: {
+            demir: 2,
+            nam: 14,
+            moral: 10,
+            logText: 'Şehitleri hürmetle defnettin; birliğin morali yükseldi (+14 Nam, +10 Dirlik).',
+          },
+        },
+      ],
+    }),
+    // 5. Wandering Anatolian Dervish & Ozan
+    () => ({
+      id: `evt_dervish_${Date.now()}`,
+      title: 'Gezgin Anadolu Dervişi & Ozan',
+      speakerName: 'Derviş Yunus',
+      speakerRole: 'Horasan Ereni',
+      portrait: 'bilge',
+      text: '"Selam olsun Uç Beyine! Uzun yolda yorulmuşsunuz. Soframıza buyurun; hem kopuz çalıp gönlünüzü açalım hem yaralarınızı saralım."',
+      choices: [
+        {
+          id: 'dervish_feast',
+          label: 'Sofra Kur & Hayır Duası Al (-15 Akçe)',
+          hint: 'Tüm birlik tam iyileşir + 1 Kımız & Bal + 12 Nam!',
+          tone: 'diplomatic',
+          disabled: state.akce < 15,
+          action: 'event_effect',
+          effect: {
+            akce: -15,
+            healAll: true,
+            nam: 12,
+            moral: 10,
+            giveConsumableId: 'kimiz',
+            logText: 'Dervişin duası ve kopuzu birliğe şifa oldu (+1 Kımız & Bal, Tam İyileşme)!',
+          },
+        },
+        {
+          id: 'dervish_talk',
+          label: 'Sohbet Et & Yoluna Devam Et',
+          hint: '+8 Dirlik',
+          tone: 'neutral',
+          action: 'event_effect',
+          effect: {
+            moral: 8,
+            logText: 'Dervişin hikmetli sözleri birliğe ferahlık verdi (+8 Dirlik).',
+          },
+        },
+      ],
+    }),
+    // 6. Mountain Pass Storm / River Flood
+    () => ({
+      id: `evt_storm_${Date.now()}`,
+      title: state.season === 'kis' ? 'Sert Bozkır Tipisi Bastırdı!' : 'Taşkın Nehir & Dağ Fırtınası',
+      speakerName: 'Turgut',
+      speakerRole: 'Sadık Yoldaşın',
+      portrait: 'hero',
+      text: '"Beyim, göz gözü görmüyor, geçit çamura döndü! Odun yakıp fırtınanın dinmesini mi bekleyelim, yoksa atları sürüp geçelim mi?"',
       choices: [
         {
           id: 'camp_storm',
-          label: 'Kuytuda Ateş Yak (-4 Azık)',
-          hint: 'Birlik güvende kalır (+5 Moral)',
+          label: 'Kuytuda Ateş Yak & Bekle (-2 Kereste, -2 Azık)',
+          hint: 'Birlik zarar görmez (+6 Dirlik)',
           tone: 'diplomatic',
-          disabled: state.azik < 4,
+          disabled: state.azik < 2 || state.kereste < 2,
           action: 'event_effect',
           effect: {
-            azik: -4,
-            moral: 5,
-            logText: 'Fırtınayı sıcak ateş başında sağ salim atlattınız.',
+            azik: -2,
+            kereste: -2,
+            moral: 6,
+            logText: 'Fırtınayı sıcak ateş başında sağ salim atlattınız (+6 Dirlik).',
           },
         },
         {
           id: 'push_storm',
           label: 'Durmak Yok, Yürü!',
-          hint: 'Kaynak harcanmaz ama birlik yorulur (-9 Moral)',
+          hint: 'Kaynak harcanmaz ama birlik yorulur (-8 Dirlik, hafif yara)',
           tone: 'danger',
           action: 'event_effect',
           effect: {
-            moral: -9,
+            moral: -8,
             damageSquad: 10,
             logText: 'Fırtınaya karşı yürüdünüz; birlik yoruldu.',
           },

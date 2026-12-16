@@ -2,6 +2,7 @@ import {
   BUILDINGS,
   CARAVAN_COST,
   COMPANIONS,
+  CONSUMABLES,
   DAYS_PER_SEASON,
   EQUIPMENT_CATALOG,
   INITIAL_NODES,
@@ -17,11 +18,12 @@ import {
   TURKMEN_NAMES,
   WEATHER_INFO,
 } from '../data/worldData';
-import { buildPreBattleParley, computeQuickSquadPower, rollRoadEvent } from '../data/events';
+import { buildPreBattleParley, computeQuickSquadPower } from '../data/events';
 import {
   BattleResultSummary,
   BuildingId,
   CompanionId,
+  ConsumableId,
   DialogueChoice,
   EquipmentItem,
   GameState,
@@ -150,9 +152,90 @@ export function getCargoWeightAndCap(state: GameState): { used: number; cap: num
   return { used: tradeWeight + resWeight + invWeight, cap };
 }
 
+export function spawnRegionWarbands(
+  nodes: GameState['nodes'],
+  regionId: RegionId,
+  existing: RoamingEntity[]
+): RoamingEntity[] {
+  const regionNodes = nodes.filter((n) => n.regionId === regionId);
+  if (regionNodes.length < 2) return existing;
+
+  const list = [...existing];
+  const patrolsHere = list.filter((r) => r.regionId === regionId && r.kind === 'patrol');
+  const caravansHere = list.filter((r) => r.regionId === regionId && r.kind === 'caravan');
+
+  const warbandTemplates: Record<RegionId, { names: string[]; minP: number; maxP: number }> = {
+    bati_uc: {
+      names: ['Kızıl Dere Çapulcuları', 'Orman Haydutları', 'Tekfur Öncü Kolu', 'Sınır Yağmacıları'],
+      minP: 34,
+      maxP: 54,
+    },
+    ic_bozkir: {
+      names: ['Sarpkaya Haramiləri', 'Kervan Basan Çete', 'Bozkır Çapulcuları', 'Demir Yolu Eşkıyası'],
+      minP: 68,
+      maxP: 102,
+    },
+    kuzey_sinir: {
+      names: ['Tekfur Keşif Müfrezesi', 'İznik Süvari Kolu', 'Noyan Öncüleri', 'Kuzey Akıncı Haydutları'],
+      minP: 120,
+      maxP: 175,
+    },
+  };
+
+  const tmpl = warbandTemplates[regionId];
+  // Always keep 2 live enemy warbands visibly patrolling every region!
+  let needed = Math.max(0, 2 - patrolsHere.length);
+  while (needed > 0) {
+    const a = regionNodes[Math.floor(Math.random() * regionNodes.length)];
+    const others = regionNodes.filter((n) => n.id !== a.id);
+    const b = others[Math.floor(Math.random() * others.length)];
+    const power = Math.round(tmpl.minP + Math.random() * (tmpl.maxP - tmpl.minP));
+    list.push({
+      id: `roam_pat_${regionId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'patrol',
+      regionId,
+      name: tmpl.names[Math.floor(Math.random() * tmpl.names.length)],
+      power,
+      fromNodeId: a.id,
+      toNodeId: b.id,
+      progress: 0.1 + Math.random() * 0.45,
+      speed: 0.028 + Math.random() * 0.014,
+    });
+    needed--;
+  }
+
+  // Keep 1 passing merchant caravan ~60% of the time
+  const safeNodes = regionNodes.filter((n) => n.controlledBy !== 'enemy');
+  if (caravansHere.length === 0 && safeNodes.length >= 2 && Math.random() < 0.65) {
+    const a = safeNodes[Math.floor(Math.random() * safeNodes.length)];
+    const others = safeNodes.filter((n) => n.id !== a.id);
+    const b = others[Math.floor(Math.random() * others.length)];
+    const names = ['İpek Kervanı', 'Tuz & Baharat Kervanı', 'Halı Tüccarları', 'Kervansaray Kolu'];
+    list.push({
+      id: `roam_car_${regionId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'caravan',
+      regionId,
+      name: names[Math.floor(Math.random() * names.length)],
+      power: 25,
+      fromNodeId: a.id,
+      toNodeId: b.id,
+      progress: 0.08 + Math.random() * 0.35,
+      speed: 0.026 + Math.random() * 0.012,
+    });
+  }
+
+  return list;
+}
+
 export function createInitialState(): GameState {
   const starterSword = EQUIPMENT_CATALOG.find((e) => e.id === 'pasli_kilic') || null;
   const starterHelm = EQUIPMENT_CATALOG.find((e) => e.id === 'kurt_bork') || null;
+  const initNodes = INITIAL_NODES.map((n) => ({ ...n, connections: [...n.connections] }));
+  let initRoamers: RoamingEntity[] = [];
+  initRoamers = spawnRegionWarbands(initNodes, 'bati_uc', initRoamers);
+  initRoamers = spawnRegionWarbands(initNodes, 'ic_bozkir', initRoamers);
+  initRoamers = spawnRegionWarbands(initNodes, 'kuzey_sinir', initRoamers);
+
   return {
     started: false,
     day: 1,
@@ -162,32 +245,35 @@ export function createInitialState(): GameState {
     playerName: 'Alptekin',
     rank: 'adsiz_alp',
 
-    akce: 75,
-    azik: 18,
-    demir: 2,
-    kereste: 6,
-    moral: 80,
+    akce: 110,
+    azik: 22,
+    demir: 4,
+    kereste: 8,
+    moral: 82,
     nam: 5,
 
     cargo: { tuz: 0, kurk: 0, hali: 0, baharat: 0, demir_kulce: 0 },
-    equipped: { weapon: starterSword, armor: null, helmet: starterHelm, mount: null },
+    equipped: { weapon: starterSword ? { ...starterSword, upgradeLevel: 0 } : null, armor: null, helmet: starterHelm ? { ...starterHelm, upgradeLevel: 0 } : null, mount: null },
     inventory: [],
+    consumables: { merhem: 2, bileme: 1, kimiz: 1, boru: 0, sandik: 1 },
+    battleBuffs: { atkBoost: false, startKpBonus: 0 },
 
     activeRegionId: 'bati_uc',
     currentNodeId: 'player_oba',
     previousNodeId: 'player_oba',
     insideNodeId: null,
-    nodes: INITIAL_NODES.map((n) => ({ ...n, connections: [...n.connections] })),
+    nodes: initNodes,
     soldiers: [
       createSoldier('bey', 'Alptekin (Sen)', true),
-      createSoldier('acemi', 'Turgut', false),
+      createSoldier('alp', 'Turgut', false),
+      createSoldier('kemankes', 'Gökhan', false),
     ],
     buildings: { otag: 0, demirci: 0, ahir: 0, sifahane: 0, ambar: 0, sur: 0 },
     tribes: JSON.parse(JSON.stringify(INITIAL_TRIBES)),
     quests: INITIAL_QUESTS.map((q) => ({ ...q })),
     companions: ['turgut'],
     caravans: [],
-    roamingEntities: [],
+    roamingEntities: initRoamers,
     activeRaid: null,
     tournamentsWon: 0,
     lastTournamentDay: 0,
@@ -199,33 +285,34 @@ export function createInitialState(): GameState {
 
     activeDialogue: {
       id: 'intro_briefing',
-      title: 'Anadolu Sınır Boyu — Seferin Başlıyor',
+      title: '1300’ler Anadolu — Uç Beyliği Seferin Başlıyor',
       speakerName: 'Aksakallı Dede',
       speakerRole: 'Sınır Bilgesi',
       portrait: 'bilge',
       text:
-        '13. yüzyıl sonu... Selçuklu zayıflarken Anadolu’nun batı uçlarında yeni bir çağ doğuyor. Elinde yalnızca bir ateş, iki kılıç ve birkaç günlük azık var — ama hedefin büyük: kendi Uç Beyliğini kurmak!\n\n' +
-        '• 🗺️ Keşfet & Gez: Haritada yerleşimlere dokunup yürü; şehir ve obaların içine girip beylerle konuşarak görev al.\n' +
-        '• 💰 Ticaret & İklim: Şehirler arası ticaret yap; kış gelmeden azık ve yakacak kereste biriktir.\n' +
-        '• ⛺ Obanı Büyüt: Obanda binalar inşa et, bölüğünü terfi ettir, özel yoldaşlar topla ve komşu obalarla müttefik ol.\n' +
-        '• ⚔️ Savaş & Amaç: Savaşta canlı taktik değiştir. İlk adımın: Söğüt Şehri’ne git ve içeri gir!',
+        'Amacın net oğul: 3 kişilik küçük bir bölükten başlayıp 3 Anadolu bölgesindeki kaleleri fethetmek ve kendi Uç Beyliğini kurmak!\n\n' +
+        '• ⚔️ 1. Haritada Düşman Avla: Haritada gezen kırmızı düşman birliklerine dokunup gerçek taktik savaşına gir — Akçe, Ganimet Sandığı ve Tecrübe kazan!\n' +
+        '• 🛡️ 2. Asker Topla & Ekipman Döv: Alttaki «Bölük → Asker Topla» sekmesinden hemen yeni asker al; «Envanter»de sandık aç, merhem/bileme taşı kullan ve demirle silahını (+1/+2/+3) döv!\n' +
+        '• ⛺ 3. Obanı & İttifaklarını Büyüt: Obanda binalar ve kervan kur, şehirlerde turnuva ve görev yap.\n' +
+        '• 👑 4. Kaleleri Düşür: Gücün yettiğinde Kızıl Dere’den başlayıp İznik ve Kızıl Bozkır’a yürü!',
       choices: [
         {
           id: 'start_adventure',
           label: 'Sancağım Yükselsin! (Sefere Başla)',
-          hint: 'Üstteki altın hedef çubuğu sana her zaman sıradaki amacını gösterir',
+          hint: 'Üstteki Savaş Danışmanı sana her adımda ne yapman gerektiğini söyler',
           tone: 'bold',
           action: 'close',
         },
       ],
     },
     activeBattleNodeId: null,
+    activeSkirmish: null,
     lastBattleResult: null,
     logs: [
       {
         id: 'log_0',
         day: 1,
-        text: 'Batı Uç Boyunda ilk ateşini yaktın. İlk hedefin: Söğüt Şehrine git ve içeri gir!',
+        text: 'Batı Uç Boyunda 3 yiğitle sancağını açtın! Haritada gezen düşmanları avla veya Söğüt Şehrine git.',
         kind: 'info',
       },
     ],
@@ -575,58 +662,11 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       };
     });
 
-    // Dynamic Roaming Caravans & Bandit Patrols (NOT always present, random routes, one-way!)
-    const currentRoamers = (next.roamingEntities || []).filter((r) => {
-      // Expire entities naturally after 1–2 days so they never loop forever
-      return r.progress < 0.75;
-    }).map((r) => ({ ...r, progress: r.progress + 0.4 }));
-
-    const activeRegionNodes = next.nodes.filter((n) => n.regionId === next.activeRegionId);
-    const hasCaravanHere = currentRoamers.some((r) => r.regionId === next.activeRegionId && r.kind === 'caravan');
-    const hasPatrolHere = currentRoamers.some((r) => r.regionId === next.activeRegionId && r.kind === 'patrol');
-    const enemiesLeftHere = activeRegionNodes.filter((n) => n.controlledBy === 'enemy');
-
-    // ~36% chance a passing Merchant Caravan spawns between two random peaceful/trade nodes
-    if (!hasCaravanHere && activeRegionNodes.length >= 2 && Math.random() < 0.36) {
-      const safeNodes = activeRegionNodes.filter((n) => n.controlledBy !== 'enemy');
-      if (safeNodes.length >= 2) {
-        const a = safeNodes[Math.floor(Math.random() * safeNodes.length)];
-        const others = safeNodes.filter((n) => n.id !== a.id);
-        const b = others[Math.floor(Math.random() * others.length)];
-        const names = ['İpek Kervanı', 'Tuz & Baharat Kervanı', 'Halı Tüccarları', 'Kervansaray Kolu'];
-        currentRoamers.push({
-          id: `roam_car_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-          kind: 'caravan',
-          regionId: next.activeRegionId,
-          name: names[Math.floor(Math.random() * names.length)],
-          power: 25,
-          fromNodeId: a.id,
-          toNodeId: b.id,
-          progress: 0.05,
-          speed: 0.032 + Math.random() * 0.015,
-        });
-      }
-    }
-
-    // ~32% chance a Bandit Patrol emerges from a random enemy stronghold toward another random node!
-    if (!hasPatrolHere && enemiesLeftHere.length > 0 && Math.random() < (next.timeOfDay === 'gece' ? 0.45 : 0.3)) {
-      const origin = enemiesLeftHere[Math.floor(Math.random() * enemiesLeftHere.length)];
-      const targets = activeRegionNodes.filter((n) => n.id !== origin.id);
-      if (targets.length > 0) {
-        const dest = targets[Math.floor(Math.random() * targets.length)];
-        currentRoamers.push({
-          id: `roam_pat_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-          kind: 'patrol',
-          regionId: next.activeRegionId,
-          name: `${origin.name} Devriyesi`,
-          power: Math.round((origin.enemyPower || 45) * 0.62),
-          fromNodeId: origin.id,
-          toNodeId: dest.id,
-          progress: 0.05,
-          speed: 0.038 + Math.random() * 0.015,
-        });
-      }
-    }
+    // Always maintain active roaming enemy warbands & occasional caravans in the active region!
+    let currentRoamers = (next.roamingEntities || [])
+      .filter((r) => r.progress < 0.85)
+      .map((r) => ({ ...r, progress: r.progress + 0.25 }));
+    currentRoamers = spawnRegionWarbands(next.nodes, next.activeRegionId, currentRoamers);
     next.roamingEntities = currentRoamers;
 
     // Fortress Raid countdown or new Raid event on captured player strongholds!
@@ -701,6 +741,7 @@ export function travelToRegion(state: GameState, regionId: RegionId): GameState 
   };
   const regTravel = getRegionTravelDetails(state, state.activeRegionId, regionId);
   next = advanceDay(next, regTravel.phases);
+  next.roamingEntities = spawnRegionWarbands(next.nodes, regionId, next.roamingEntities || []);
   next.logs = addLog(
     next,
     `${reg.name} bölgesine uzun seferle ulaşıldı (${regTravel.label}, ${WEATHER_INFO[next.weather].name}).`,
@@ -734,11 +775,6 @@ export function travelToNode(state: GameState, targetNodeId: string): GameState 
   if (target.controlledBy === 'enemy') {
     next.activeDialogue = buildPreBattleParley(next, target);
     return next;
-  }
-
-  const evt = rollRoadEvent(next);
-  if (evt) {
-    next.activeDialogue = evt;
   }
 
   return syncRankAndQuests(next);
@@ -835,6 +871,11 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
 
   if (choice.action === 'start_battle' && dialogue.battleNodeId) {
     next.activeBattleNodeId = dialogue.battleNodeId;
+    return next;
+  }
+
+  if (choice.action === 'start_skirmish' && choice.skirmish) {
+    next.activeSkirmish = choice.skirmish;
     return next;
   }
 
@@ -945,7 +986,15 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
 
     if (e.giveItemId) {
       const item = EQUIPMENT_CATALOG.find((it) => it.id === e.giveItemId);
-      if (item) next.inventory = [...next.inventory, { ...item }];
+      if (item) next.inventory = [...next.inventory, { ...item, upgradeLevel: 0 }];
+    }
+
+    if (e.giveConsumableId) {
+      const curCons = next.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0 };
+      next.consumables = {
+        ...curCons,
+        [e.giveConsumableId]: (curCons[e.giveConsumableId] || 0) + 1,
+      };
     }
 
     next.logs = addLog(next, e.logText, (e.moral || 0) < 0 ? 'warn' : 'good');
@@ -964,7 +1013,11 @@ export function resolveBattleOutcome(
   const node = state.nodes.find((n) => n.id === nodeId);
   if (!node) return { ...state, activeBattleNodeId: null };
 
-  let next: GameState = { ...state, activeBattleNodeId: null };
+  let next: GameState = {
+    ...state,
+    activeBattleNodeId: null,
+    battleBuffs: { atkBoost: false, startKpBonus: 0 },
+  };
 
   let allyHelped: string | undefined;
   if (allyTribeId) {
@@ -1052,7 +1105,37 @@ export function resolveBattleOutcome(
       }
     }
 
+    let lootedConsumable: ConsumableId | undefined;
+    if (outcome === 'victory') {
+      const dropPool: ConsumableId[] = ['sandik', 'merhem', 'bileme', 'kimiz', 'boru'];
+      lootedConsumable = dropPool[Math.floor(Math.random() * dropPool.length)];
+      const curCons = next.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0 };
+      next.consumables = {
+        ...curCons,
+        [lootedConsumable]: (curCons[lootedConsumable] || 0) + 1,
+      };
+    }
+
     next.logs = addLog(next, `ZAFER! ${node.name} fethedildi (+${akceDelta} Akçe, +${namDelta} Nam).`, 'battle');
+    const summaryWin: BattleResultSummary = {
+      outcome,
+      nodeId: node.id,
+      nodeName: node.name,
+      killedNames,
+      woundedNames,
+      akceDelta,
+      azikDelta,
+      demirDelta,
+      keresteDelta,
+      namDelta,
+      lostCargoCount,
+      lootedItem,
+      lootedConsumable,
+      capturedNode,
+      allyHelped,
+    };
+    next.lastBattleResult = summaryWin;
+    return syncRankAndQuests(next);
   } else if (outcome === 'retreat') {
     azikDelta = -Math.min(next.azik, 4);
     next.azik += azikDelta;
@@ -1510,6 +1593,380 @@ export function resolveTournamentResult(
     moral: Math.max(10, state.moral - 4),
     lastTournamentDay: state.day,
     logs: addLog(state, `${cityName} turnuvasında rakibe yenildin (${wager > 0 ? `-${wager} Akçe` : 'tecrübe kazandın'}).`, 'warn'),
+  };
+}
+
+export function resolveSkirmishOutcome(
+  state: GameState,
+  outcome: 'victory' | 'defeat' | 'retreat',
+  allyTribeId: TribeId | null,
+  playerHpRemainingRatio: number
+): GameState {
+  const sk = state.activeSkirmish;
+  if (!sk) return state;
+
+  let next: GameState = {
+    ...state,
+    activeSkirmish: null,
+    battleBuffs: { atkBoost: false, startKpBonus: 0 },
+  };
+
+  let allyHelped: string | undefined;
+  if (allyTribeId) {
+    const tr = next.tribes[allyTribeId];
+    allyHelped = tr.name;
+    next.tribes = {
+      ...next.tribes,
+      [allyTribeId]: { ...tr, allyCooldownDays: 6 },
+    };
+  }
+
+  const killedNames: string[] = [];
+  const woundedNames: string[] = [];
+  let akceDelta = 0;
+  let azikDelta = 0;
+  let demirDelta = 0;
+  let namDelta = 0;
+  let lootedItem: EquipmentItem | undefined;
+  let lootedConsumable: ConsumableId | undefined;
+
+  const deathReduction =
+    (next.buildings.sifahane === 1 ? 0.08 : next.buildings.sifahane === 2 ? 0.15 : next.buildings.sifahane >= 3 ? 0.22 : 0) +
+    (next.companions?.includes('lokman') ? 0.15 : 0);
+
+  if (outcome === 'victory') {
+    next.battlesWon += 1;
+    akceDelta = sk.rewardAkce;
+    azikDelta = 4 + Math.floor(Math.random() * 4);
+    demirDelta = 1 + Math.floor(Math.random() * 2);
+    namDelta = sk.rewardNam;
+
+    next.akce += akceDelta;
+    next.azik += azikDelta;
+    next.demir += demirDelta;
+    next.nam += namDelta;
+    next.moral = Math.min(100, next.moral + 8);
+
+    // Remove defeated roaming warband and organically keep region populated
+    if (sk.roamingId) {
+      next.roamingEntities = (next.roamingEntities || []).filter((r) => r.id !== sk.roamingId);
+    }
+
+    const intensity = Math.max(0.08, 1 - playerHpRemainingRatio);
+    const survivors: Soldier[] = [];
+    for (const s of next.soldiers) {
+      if (s.woundedDays > 0 && !s.isHero) {
+        survivors.push(s);
+        continue;
+      }
+      const dmg = Math.round(s.maxHp * intensity * (0.45 + Math.random() * 0.45));
+      const newHp = Math.max(0, s.hp - dmg);
+      if (newHp <= 0 && !s.isHero) {
+        const deathChance = Math.max(0.08, 0.25 - deathReduction);
+        if (Math.random() < deathChance) {
+          killedNames.push(s.name);
+          next.totalFallen += 1;
+          continue;
+        }
+        woundedNames.push(s.name);
+        survivors.push({ ...s, hp: 14, woundedDays: 2, xp: s.xp + 22 });
+        continue;
+      }
+      survivors.push({
+        ...s,
+        hp: Math.max(16, newHp),
+        xp: s.xp + 24 + Math.round(sk.enemyPower * 0.14),
+        kills: s.kills + (Math.random() < 0.55 ? 1 : 0),
+      });
+    }
+    next.soldiers = survivors;
+
+    // Guaranteed useful loot drop (Chest / Merhem / Bileme / Kımız / Boru) + 30% equipment!
+    const dropPool: ConsumableId[] = ['sandik', 'merhem', 'bileme', 'kimiz', 'boru'];
+    lootedConsumable = dropPool[Math.floor(Math.random() * dropPool.length)];
+    const curCons = next.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0 };
+    next.consumables = {
+      ...curCons,
+      [lootedConsumable]: (curCons[lootedConsumable] || 0) + 1,
+    };
+
+    if (Math.random() < 0.3) {
+      const candidates = EQUIPMENT_CATALOG.filter((e) => e.rarity !== 'efsanevi');
+      lootedItem = { ...candidates[Math.floor(Math.random() * candidates.length)], upgradeLevel: 0 };
+      next.inventory = [...next.inventory, lootedItem];
+    }
+
+    next.logs = addLog(
+      next,
+      `ÇARPIŞMA ZAFERİ! ${sk.name} dağıtıldı (+${akceDelta} Akçe, +${demirDelta} Demir, +${CONSUMABLES[lootedConsumable].name})!`,
+      'battle'
+    );
+  } else if (outcome === 'retreat') {
+    azikDelta = -Math.min(next.azik, 3);
+    next.azik += azikDelta;
+    next.moral = Math.max(10, next.moral - 7);
+    next.soldiers = next.soldiers.map((s) => ({ ...s, hp: Math.max(16, Math.round(s.hp * 0.85)) }));
+    next.logs = addLog(next, `${sk.name} karşısından düzenli çekildin.`, 'warn');
+  } else {
+    next.battlesLost += 1;
+    akceDelta = -Math.round(next.akce * 0.24);
+    next.akce = Math.max(0, next.akce + akceDelta);
+    next.moral = Math.max(5, next.moral - 14);
+    namDelta = -Math.min(next.nam, 6);
+    next.nam += namDelta;
+
+    const survivors: Soldier[] = [];
+    for (const s of next.soldiers) {
+      if (s.isHero) {
+        woundedNames.push(s.name);
+        survivors.push({ ...s, hp: Math.round(s.maxHp * 0.28), woundedDays: 2 });
+        continue;
+      }
+      if (s.woundedDays > 0) {
+        survivors.push(s);
+        continue;
+      }
+      if (Math.random() < Math.max(0.12, 0.3 - deathReduction)) {
+        killedNames.push(s.name);
+        next.totalFallen += 1;
+      } else {
+        woundedNames.push(s.name);
+        survivors.push({ ...s, hp: Math.round(s.maxHp * 0.25), woundedDays: 3 });
+      }
+    }
+    next.soldiers = survivors;
+    next.logs = addLog(
+      next,
+      `${sk.name} çatışmasında bozguna uğradın (-${Math.abs(akceDelta)} Akçe, ${killedNames.length} şehit).`,
+      'warn'
+    );
+  }
+
+  next.lastBattleResult = {
+    outcome,
+    nodeId: sk.id,
+    nodeName: sk.name,
+    killedNames,
+    woundedNames,
+    akceDelta,
+    azikDelta,
+    demirDelta,
+    keresteDelta: 0,
+    namDelta,
+    lostCargoCount: 0,
+    lootedItem,
+    lootedConsumable,
+    capturedNode: false,
+    allyHelped,
+  };
+  return syncRankAndQuests(next);
+}
+
+export function getForgeCost(currentUpgradeLevel = 0): { akce: number; demir: number; kereste: number } | null {
+  if (currentUpgradeLevel >= 3) return null;
+  if (currentUpgradeLevel === 0) return { akce: 35, demir: 2, kereste: 2 };
+  if (currentUpgradeLevel === 1) return { akce: 70, demir: 4, kereste: 3 };
+  return { akce: 120, demir: 7, kereste: 5 };
+}
+
+export function forgeUpgradeEquipped(
+  state: GameState,
+  slot: 'weapon' | 'armor' | 'helmet' | 'mount'
+): GameState {
+  const item = state.equipped[slot];
+  if (!item) return state;
+  const lv = item.upgradeLevel || 0;
+  const cost = getForgeCost(lv);
+  if (!cost) return state;
+  if (state.akce < cost.akce || state.demir < cost.demir || state.kereste < cost.kereste) {
+    return state;
+  }
+
+  const nextLv = lv + 1;
+  const baseName = item.name.replace(/\s+\+\d+$/, '');
+  const atkGain = slot === 'weapon' || slot === 'mount' ? 3 : 1;
+  const defGain = slot === 'armor' || slot === 'helmet' ? 3 : 1;
+  const upgraded: EquipmentItem = {
+    ...item,
+    name: `${baseName} +${nextLv}`,
+    atkBonus: item.atkBonus + atkGain,
+    defBonus: item.defBonus + defGain,
+    value: Math.round(item.value * 1.25),
+    upgradeLevel: nextLv,
+  };
+
+  return syncRankAndQuests({
+    ...state,
+    akce: state.akce - cost.akce,
+    demir: state.demir - cost.demir,
+    kereste: state.kereste - cost.kereste,
+    nam: state.nam + 6,
+    equipped: { ...state.equipped, [slot]: upgraded },
+    logs: addLog(
+      state,
+      `🔨 ${upgraded.name} dövülerek güçlendirildi (+${atkGain}⚔ +${defGain}🛡, +6 Nam)!`,
+      'good'
+    ),
+  });
+}
+
+export function useConsumable(state: GameState, id: ConsumableId): { state: GameState; message: string } {
+  const curCons = state.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0 };
+  if ((curCons[id] || 0) <= 0) return { state, message: '' };
+
+  const nextCons = { ...curCons, [id]: curCons[id] - 1 };
+
+  if (id === 'merhem') {
+    const next: GameState = {
+      ...state,
+      consumables: nextCons,
+      soldiers: state.soldiers.map((s) => ({
+        ...s,
+        hp: Math.min(s.maxHp, s.hp + 35),
+        woundedDays: Math.max(0, s.woundedDays - 2),
+      })),
+      logs: addLog(state, '🌿 Şifa Merhemi sürüldü — tüm askerler +35 Can iyileşti!', 'good'),
+    };
+    return { state: next, message: '🌿 Tüm askerler +35 Can iyileşti!' };
+  }
+
+  if (id === 'bileme') {
+    const next: GameState = {
+      ...state,
+      consumables: nextCons,
+      battleBuffs: { ...(state.battleBuffs || { atkBoost: false, startKpBonus: 0 }), atkBoost: true },
+      logs: addLog(state, '🪨 Kılıçlar bilendi! Sonraki savaşta +%25 Saldırı Hasarı aktif!', 'good'),
+    };
+    return { state: next, message: '🪨 Sonraki savaşta +%25 Hasar hazır!' };
+  }
+
+  if (id === 'kimiz') {
+    const next: GameState = {
+      ...state,
+      consumables: nextCons,
+      moral: Math.min(100, state.moral + 22),
+      logs: addLog(state, '🍯 Kımız & Bal dağıtıldı — birlik coştu (+22 Dirlik)!', 'good'),
+    };
+    return { state: next, message: '🍯 Birliğe +22 Dirlik verildi!' };
+  }
+
+  if (id === 'boru') {
+    const curBuffs = state.battleBuffs || { atkBoost: false, startKpBonus: 0 };
+    const next: GameState = {
+      ...state,
+      consumables: nextCons,
+      battleBuffs: { ...curBuffs, startKpBonus: Math.min(8, curBuffs.startKpBonus + 4) },
+      logs: addLog(state, '📯 Savaş Borusu hazırlandı! Sonraki savaşa +4 KP ile başlarsın!', 'good'),
+    };
+    return { state: next, message: '📯 Sonraki savaşa +4 KP dolu başlayacaksın!' };
+  }
+
+  // sandik (Loot Chest!)
+  const bonusAkce = 48 + Math.floor(Math.random() * 42);
+  const bonusDemir = 2 + Math.floor(Math.random() * 3);
+  let extraMsg = '';
+  let nextInv = [...state.inventory];
+  if (Math.random() < 0.55) {
+    const pool = EQUIPMENT_CATALOG.filter((e) => e.rarity !== 'efsanevi');
+    const found = { ...pool[Math.floor(Math.random() * pool.length)], upgradeLevel: 0 };
+    nextInv = [...nextInv, found];
+    extraMsg = ` + ⚔️ ${found.name}`;
+  } else {
+    const bonusCons: ConsumableId = Math.random() < 0.5 ? 'merhem' : 'bileme';
+    nextCons[bonusCons] = (nextCons[bonusCons] || 0) + 1;
+    extraMsg = ` + ${CONSUMABLES[bonusCons].icon} ${CONSUMABLES[bonusCons].name}`;
+  }
+
+  const next = syncRankAndQuests({
+    ...state,
+    akce: state.akce + bonusAkce,
+    demir: state.demir + bonusDemir,
+    consumables: nextCons,
+    inventory: nextInv,
+    logs: addLog(
+      state,
+      `🎁 Ganimet Sandığı açıldı: +${bonusAkce} Akçe, +${bonusDemir} Demir${extraMsg}!`,
+      'good'
+    ),
+  });
+  return { state: next, message: `🎁 +${bonusAkce}🪙, +${bonusDemir}⛓️${extraMsg}` };
+}
+
+export function buyConsumable(state: GameState, id: ConsumableId, discount = 1): GameState {
+  const def = CONSUMABLES[id];
+  if (!def || id === 'sandik') return state;
+  const price = Math.round(def.price * discount);
+  if (state.akce < price) return state;
+  const curCons = state.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0 };
+  return {
+    ...state,
+    akce: state.akce - price,
+    consumables: { ...curCons, [id]: (curCons[id] || 0) + 1 },
+    logs: addLog(state, `${def.icon} ${def.name} alındı (-${price} Akçe).`, 'info'),
+  };
+}
+
+/** Smart "Ne Yapmalıyım?" Warband Advisor — gives clear purpose and actionable next step at all times! */
+export function getTacticalGuidance(state: GameState): {
+  headline: string;
+  advice: string;
+  actionType: 'quests' | 'recruit' | 'inventory' | 'oba' | 'map';
+} {
+  const readyQuest = state.quests.find((q) => q.accepted && q.completed && !q.claimed);
+  if (readyQuest) {
+    return {
+      headline: `✅ Ödül Hazır: ${readyQuest.title}`,
+      advice: 'Dokunup ödülünü (Akçe, Nam & Ekipman) hemen al!',
+      actionType: 'quests',
+    };
+  }
+
+  if ((state.consumables?.sandik || 0) > 0) {
+    return {
+      headline: `🎁 Heybende ${state.consumables.sandik} Ganimet Sandığı Var!`,
+      advice: 'Envanter’e girip sandığı aç — Akçe, Demir ve ekipman kazan!',
+      actionType: 'inventory',
+    };
+  }
+
+  const cap = getSquadCap(state);
+  if (state.soldiers.length < cap && state.akce >= 45) {
+    return {
+      headline: `🛡️ Bölüğünü Büyüt (${state.soldiers.length}/${cap} Asker)`,
+      advice: 'Alttaki «Bölük → Asker Topla» sekmesinden hemen yeni asker al!',
+      actionType: 'recruit',
+    };
+  }
+
+  const activeMain = getActiveMainQuest(state);
+  const power = computeQuickSquadPower(state);
+  if (activeMain) {
+    if (activeMain.kind === 'capture_node' && activeMain.targetNodeId) {
+      const target = state.nodes.find((n) => n.id === activeMain.targetNodeId);
+      if (target && target.enemyPower && power < target.enemyPower * 0.9) {
+        return {
+          headline: `⚔️ Hedef: ${target.name} (Güç: ${target.enemyPower})`,
+          advice: `Gücün ${power} — önce haritadaki kırmızı düşman birliklerini avla, asker topla veya Envanter’de silahını döv!`,
+          actionType: 'map',
+        };
+      }
+      return {
+        headline: `🚩 Hazırsın: ${activeMain.shortObjective}`,
+        advice: `Bölük gücün (${power}) yeterli — doğrudan hedefe yürüyüp meydan savaşına gir!`,
+        actionType: 'map',
+      };
+    }
+    return {
+      headline: `🎯 ${activeMain.title}`,
+      advice: activeMain.shortObjective,
+      actionType: 'quests',
+    };
+  }
+
+  return {
+    headline: '👑 Anadolu’nun Uç Beyi Sensin!',
+    advice: 'Haritadaki düşman birliklerini avla, şehir görevlerini bitir ve kalelerini koru.',
+    actionType: 'map',
   };
 }
 

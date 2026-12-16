@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  buyConsumable,
   buyEquipment,
   buySupply,
   buyTradeGood,
@@ -8,11 +9,12 @@ import {
   createInitialState,
   enterSettlement,
   equipItem,
-  getActiveMainQuest,
+  forgeUpgradeEquipped,
   getDailyPassiveIncome,
   getDailyUpkeep,
   getRegionTravelDetails,
   getSquadCap,
+  getTacticalGuidance,
   getTravelDetails,
   launchPlayerCaravan,
   leaveSettlement,
@@ -26,6 +28,7 @@ import {
   resolveRaidByGarrison,
   resolveRaidDefenseDefeat,
   resolveRaidDefenseVictory,
+  resolveSkirmishOutcome,
   resolveTournamentResult,
   sellInventoryItem,
   sellTradeGood,
@@ -35,6 +38,7 @@ import {
   tribeDiplomacyAction,
   unequipSlot,
   upgradeBuilding,
+  useConsumable,
 } from './engine/gameLogic';
 import {
   deleteSlot,
@@ -45,7 +49,11 @@ import {
   SaveSlotSummary,
   saveToSlot,
 } from './engine/saveManager';
-import { buildSettlementNpcDialogue } from './data/events';
+import {
+  buildRoamingWarbandParley,
+  buildSettlementNpcDialogue,
+  rollRoadEvent,
+} from './data/events';
 import { BUILDINGS, DAYS_PER_SEASON, RANKS, REGIONS, SEASON_INFO, SOLDIER_ROLES, TIME_INFO, WEATHER_INFO } from './data/worldData';
 import { sound } from './engine/sound';
 import { checkForFreshBuild, forceFreshReload } from './version';
@@ -115,7 +123,13 @@ export function App() {
   const [mapView, setMapView] = useState<'region' | 'anatolia'>('region');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<ActiveSheet>(null);
+  const [squadInitialTab, setSquadInitialTab] = useState<'troops' | 'recruit' | 'companions'>('troops');
   const [activeMarch, setActiveMarch] = useState<ActiveMarch | null>(null);
+  const pendingMarchRef = React.useRef<{
+    march: ActiveMarch;
+    remainingMs: number;
+    finishFn: () => void;
+  } | null>(null);
   const [transitionBanner, setTransitionBanner] = useState<{ title: string; sub: string } | null>(null);
   const [activeVignette, setActiveVignette] = useState<ActiveVignette | null>(null);
   const [questBanner, setQuestBanner] = useState<{
@@ -179,24 +193,51 @@ export function App() {
     const activeInside = state.insideNodeId
       ? state.nodes.find((n) => n.id === state.insideNodeId) || null
       : null;
-    const currentScene = state.activeBattleNodeId
-      ? 'battle'
-      : activeInside
-        ? activeInside.type === 'city'
-          ? 'city'
-          : 'oba'
-        : 'map';
+    const currentScene =
+      state.activeBattleNodeId || state.activeSkirmish
+        ? 'battle'
+        : activeInside
+          ? activeInside.type === 'city'
+            ? 'city'
+            : 'oba'
+          : 'map';
     sound.syncAmbience(state.weather || 'acik', !inMenu && state.started, currentScene);
-  }, [state.muted, state.weather, state.activeBattleNodeId, state.insideNodeId, state.nodes, inMenu, state.started]);
+  }, [state.muted, state.weather, state.activeBattleNodeId, state.activeSkirmish, state.insideNodeId, state.nodes, inMenu, state.started]);
 
-  // Continuous galloping horse hooves for the EXACT duration of marching across the map
+  // Continuous galloping horse hooves ONLY while moving (pauses cleanly when halted mid-road!)
   useEffect(() => {
-    if (activeMarch && !state.muted) {
+    if (activeMarch && activeMarch.frozenProgress === undefined && !state.muted) {
       sound.startMarchLoop();
       return () => sound.stopMarchLoop();
     }
     sound.stopMarchLoop();
   }, [activeMarch, state.muted]);
+
+  // Resume a halted mid-journey march seamlessly once the 1300s Road Encounter (and any road ambush battle!) finishes!
+  useEffect(() => {
+    if (
+      pendingMarchRef.current &&
+      !state.activeDialogue &&
+      !state.activeSkirmish &&
+      !state.activeBattleNodeId &&
+      !state.lastBattleResult
+    ) {
+      const pending = pendingMarchRef.current;
+      pendingMarchRef.current = null;
+      const resumedDuration = Math.max(900, pending.remainingMs);
+      const halfStart = performance.now() - resumedDuration;
+      setActiveMarch({
+        ...pending.march,
+        frozenProgress: undefined,
+        startTime: halfStart,
+        durationMs: resumedDuration * 2,
+      });
+      setTimeout(() => {
+        setActiveMarch(null);
+        pending.finishFn();
+      }, resumedDuration);
+    }
+  }, [state.activeDialogue, state.activeSkirmish, state.activeBattleNodeId, state.lastBattleResult]);
 
   // Auto-save whenever day, battles, quests, buildings, or location meaningfully changes!
   useEffect(() => {
@@ -279,7 +320,7 @@ export function App() {
   );
 
   const activeRegion = REGIONS.find((r) => r.id === state.activeRegionId) || REGIONS[0];
-  const activeMainQuest = getActiveMainQuest(state);
+  const guidance = getTacticalGuidance(state);
   const rankDef = RANKS.find((r) => r.id === state.rank) || RANKS[0];
   const seasonDef = SEASON_INFO[state.season];
   const weatherDef = WEATHER_INFO[state.weather || 'acik'];
@@ -310,7 +351,7 @@ export function App() {
     setSelectedNodeId(null);
     const regTravel = getRegionTravelDetails(state, state.activeRegionId, regionId);
     const durationMs = regTravel.durationMs;
-    setActiveMarch({
+    const marchObj: ActiveMarch = {
       fromX: fromReg.x,
       fromY: fromReg.y,
       toX: toReg.x,
@@ -319,13 +360,33 @@ export function App() {
       startTime: performance.now(),
       durationMs,
       subLabel: regTravel.label,
-    });
+    };
+    setActiveMarch(marchObj);
 
+    // Long cross-Anatolia expeditions ALWAYS trigger an authentic 1300s mid-road encounter at 50%!
+    const halfMs = Math.round(durationMs * 0.5);
     setTimeout(() => {
-      setActiveMarch(null);
-      setState((s) => travelToRegion(s, regionId));
-      setMapView('region');
-    }, durationMs);
+      const roadEvt = rollRoadEvent(stateRef.current, true);
+      if (roadEvt) {
+        sound.playAlert();
+        setActiveMarch({ ...marchObj, frozenProgress: 0.5 });
+        pendingMarchRef.current = {
+          march: marchObj,
+          remainingMs: durationMs - halfMs,
+          finishFn: () => {
+            setState((s) => travelToRegion(s, regionId));
+            setMapView('region');
+          },
+        };
+        setState((s) => ({ ...s, activeDialogue: roadEvt }));
+      } else {
+        setTimeout(() => {
+          setActiveMarch(null);
+          setState((s) => travelToRegion(s, regionId));
+          setMapView('region');
+        }, durationMs - halfMs);
+      }
+    }, halfMs);
   };
 
   const handleSelectNode = (node: MapNode) => {
@@ -340,8 +401,8 @@ export function App() {
     if (!target) return;
 
     setSelectedNodeId(null);
-    const durationMs = travelMeta.durationMs;
-    setActiveMarch({
+    const durationMs = Math.max(1350, travelMeta.durationMs);
+    const marchObj: ActiveMarch = {
       fromX: currentNode.x,
       fromY: currentNode.y,
       toX: target.x,
@@ -349,12 +410,37 @@ export function App() {
       targetName: target.name,
       startTime: performance.now(),
       durationMs,
-    });
+    };
+    setActiveMarch(marchObj);
 
-    setTimeout(() => {
-      setActiveMarch(null);
-      setState((s) => travelToNode(s, targetId));
-    }, durationMs);
+    const shouldCheckRoad = target.controlledBy !== 'enemy';
+    const halfMs = Math.round(durationMs * 0.52);
+
+    if (shouldCheckRoad) {
+      setTimeout(() => {
+        const roadEvt = rollRoadEvent(stateRef.current, false);
+        if (roadEvt) {
+          sound.playAlert();
+          setActiveMarch({ ...marchObj, frozenProgress: 0.52 });
+          pendingMarchRef.current = {
+            march: marchObj,
+            remainingMs: durationMs - halfMs,
+            finishFn: () => setState((s) => travelToNode(s, targetId)),
+          };
+          setState((s) => ({ ...s, activeDialogue: roadEvt }));
+        } else {
+          setTimeout(() => {
+            setActiveMarch(null);
+            setState((s) => travelToNode(s, targetId));
+          }, durationMs - halfMs);
+        }
+      }, halfMs);
+    } else {
+      setTimeout(() => {
+        setActiveMarch(null);
+        setState((s) => travelToNode(s, targetId));
+      }, durationMs);
+    }
   };
 
   const handleEnterNode = (nodeId: string) => {
@@ -388,9 +474,10 @@ export function App() {
   };
 
   const handleTapRoaming = (entity: RoamingEntity) => {
+    if (activeMarch) return;
     sound.playClick();
-    setState((s) => removeRoamingEntity(s, entity.id));
     if (entity.kind === 'caravan') {
+      setState((s) => removeRoamingEntity(s, entity.id));
       setState((s) => ({
         ...s,
         activeDialogue: {
@@ -404,30 +491,32 @@ export function App() {
             {
               id: 'escort_roam',
               label: 'Kervana Eşlik Et (-2 Azık)',
-              hint: '+48 Akçe, +12 Nam, +4 Dirlik',
+              hint: '+55 Akçe, +12 Nam, +1 Şifa Merhemi!',
               tone: 'diplomatic',
               disabled: s.azik < 2,
               action: 'event_effect',
               effect: {
                 azik: -2,
-                akce: 48,
+                akce: 55,
                 nam: 12,
-                moral: 4,
-                logText: `${entity.name} güvenceye alındı; tüccar +48 Akçe kese bıraktı!`,
+                moral: 5,
+                giveConsumableId: 'merhem',
+                logText: `${entity.name} güvenceye alındı (+55 Akçe, +1 Şifa Merhemi)!`,
               },
             },
             {
               id: 'raid_roam',
               label: 'Kervanı Yağmala!',
-              hint: '+85 Akçe, +8 Azık ama -16 Nam, -8 Dirlik',
+              hint: '+90 Akçe, +1 Ganimet Sandığı ama -16 Nam, -8 Dirlik',
               tone: 'danger',
               action: 'event_effect',
               effect: {
-                akce: 85,
-                azik: 8,
+                akce: 90,
+                azik: 6,
                 nam: -16,
                 moral: -8,
-                logText: `${entity.name} yağmalandı (+85 Akçe, -16 Nam).`,
+                giveConsumableId: 'sandik',
+                logText: `${entity.name} yağmalandı (+90 Akçe, +1 Ganimet Sandığı, -16 Nam).`,
               },
             },
             { id: 'leave_roam', label: 'Yolun açık olsun', action: 'close' },
@@ -435,43 +524,10 @@ export function App() {
         },
       }));
     } else {
-      const patrolPow = entity.power || Math.max(30, Math.round(squadPower * 0.78));
+      // Intercept roaming enemy warband -> launches FULL 40-60s Battle Arena!
       setState((s) => ({
         ...s,
-        activeDialogue: {
-          id: `roam_pat_${entity.id}`,
-          title: entity.name,
-          speakerName: 'Devriye Başı',
-          speakerRole: 'Gezen Eşkıya Kolu',
-          portrait: 'komutan',
-          text: `"Vay vay, yolda av bulduk! ${patrolPow} gücündeki adamlarımla etrafını sardık. Çarpışacak mısın?"`,
-          choices: [
-            {
-              id: 'ambush_patrol',
-              label: 'Pusu Atıp Dağıt! (Hızlı Çarpışma)',
-              hint: squadPower >= patrolPow ? 'Üstünlük sende! (+55 Akçe, +16 Nam)' : 'Riskli çarpışma!',
-              tone: 'bold',
-              action: 'event_effect',
-              effect:
-                squadPower >= patrolPow * 0.85
-                  ? {
-                      akce: 55,
-                      azik: 5,
-                      nam: 16,
-                      moral: 6,
-                      damageSquad: 8,
-                      logText: `${entity.name} pusuya düşürülüp dağıtıldı (+55 Akçe, +16 Nam)!`,
-                    }
-                  : {
-                      akce: -20,
-                      moral: -10,
-                      damageSquad: 18,
-                      logText: `${entity.name} sert çıktı; yaralanıp geri çekildin (-20 Akçe).`,
-                    },
-            },
-            { id: 'avoid_patrol', label: 'İzini Kaybettirip Uzaklaş', action: 'close' },
-          ],
-        },
+        activeDialogue: buildRoamingWarbandParley(s, entity),
       }));
     }
   };
@@ -557,6 +613,14 @@ export function App() {
     playerHpRemainingRatio: number
   ) => {
     setState((s) => resolveBattleOutcome(s, outcome, allyTribeId, playerHpRemainingRatio));
+  };
+
+  const handleSkirmishFinish = (
+    outcome: 'victory' | 'defeat' | 'retreat',
+    allyTribeId: TribeId | null,
+    playerHpRemainingRatio: number
+  ) => {
+    setState((s) => resolveSkirmishOutcome(s, outcome, allyTribeId, playerHpRemainingRatio));
   };
 
   const handleContinueSlot = (slotId: SaveSlotId) => {
@@ -793,21 +857,29 @@ export function App() {
 
               {saveToast && <div className="save-toast">{saveToast}</div>}
 
-              {/* CRYSTAL-CLEAR SINGLE ACTIVE OBJECTIVE BAR */}
-              {activeMainQuest && !selectedNode && (
+              {/* SMART "NE YAPMALIYIM?" TACTICAL GUIDANCE BAR (1-TAP TO RELEVANT ACTION!) */}
+              {!selectedNode && !activeMarch && (
                 <button
                   className={`objective-banner ${state.pipMode ? 'shifted-for-pip' : ''}`}
                   onClick={() => {
                     sound.playClick();
-                    setSheet('quests');
+                    if (guidance.actionType === 'recruit') {
+                      setSquadInitialTab('recruit');
+                      setSheet('squad');
+                    } else if (guidance.actionType === 'inventory') {
+                      setSheet('inventory');
+                    } else if (guidance.actionType === 'oba') {
+                      setSheet('oba');
+                    } else {
+                      setSheet('quests');
+                    }
                   }}
                 >
-                  <Target size={14} className="obj-icon" />
-                  <span className="obj-text">
-                    {activeMainQuest.completed
-                      ? `✅ Ödül Hazır: ${activeMainQuest.title} (Dokun)`
-                      : `Hedef: ${activeMainQuest.shortObjective}`}
-                  </span>
+                  <Target size={15} className="obj-icon" />
+                  <div className="obj-stack">
+                    <span className="obj-text">{guidance.headline}</span>
+                    <small className="obj-sub">{guidance.advice}</small>
+                  </div>
                 </button>
               )}
 
@@ -954,6 +1026,7 @@ export function App() {
               className={`dock-btn ${sheet === 'squad' ? 'active' : ''}`}
               onClick={() => {
                 sound.playClick();
+                setSquadInitialTab('troops');
                 setSheet('squad');
               }}
             >
@@ -1179,6 +1252,18 @@ export function App() {
         {sheet === 'squad' && (
           <SquadSheet
             state={state}
+            canRecruitHere={
+              currentNode.type === 'oba' ||
+              currentNode.type === 'city' ||
+              currentNode.type === 'tribe' ||
+              currentNode.type === 'caravanserai'
+            }
+            locationName={(insideNode || currentNode).name}
+            initialTab={squadInitialTab}
+            onRecruit={(role: SoldierRole) => {
+              sound.playEquip();
+              setState((s) => recruitSoldier(s, role));
+            }}
             onPromote={(sid, role) => {
               const sol = state.soldiers.find((x) => x.id === sid);
               const rDef = SOLDIER_ROLES[role];
@@ -1191,10 +1276,6 @@ export function App() {
                 durationMs: 2100,
                 onComplete: () => setState((s) => promoteSoldier(s, sid, role)),
               });
-            }}
-            onEquip={(itemId) => {
-              sound.playEquip();
-              setState((s) => equipItem(s, itemId));
             }}
             onRecruitCompanion={(cid) => {
               sound.playVictory();
@@ -1220,6 +1301,22 @@ export function App() {
             onUnequip={(slot) => {
               sound.playClick();
               setState((s) => unequipSlot(s, slot));
+            }}
+            onForgeUpgrade={(slot) => {
+              sound.playBuild();
+              setState((s) => forgeUpgradeEquipped(s, slot));
+            }}
+            onUseConsumable={(cid) => {
+              if (cid === 'sandik') sound.playVictory();
+              else if (cid === 'boru') sound.playHorn();
+              else sound.playCamp();
+              let feedbackMsg = '';
+              setState((s) => {
+                const res = useConsumable(s, cid);
+                feedbackMsg = res.message;
+                return res.state;
+              });
+              return feedbackMsg || 'Kullanıldı!';
             }}
             onSellItem={(idx) => {
               sound.playCoin();
@@ -1256,6 +1353,10 @@ export function App() {
             onSellGood={(id: TradeGoodId, price: number) => {
               sound.playCoin();
               setState((s) => sellTradeGood(s, id, price));
+            }}
+            onBuyConsumable={(cid, disc) => {
+              sound.playCoin();
+              setState((s) => buyConsumable(s, cid, disc));
             }}
             onRecruit={(role: SoldierRole) => {
               sound.playEquip();
@@ -1312,7 +1413,7 @@ export function App() {
           />
         )}
 
-        {/* LIVE CINEMATIC BATTLE */}
+        {/* LIVE 40-60s UNIT-CLASS TACTICAL BATTLE (Fortress/Bandit Node OR Roaming Warband / Road Ambush!) */}
         {activeBattleNode && (
           <BattleArena
             state={state}
@@ -1320,14 +1421,21 @@ export function App() {
             onFinish={handleBattleFinish}
           />
         )}
+        {!activeBattleNode && state.activeSkirmish && (
+          <BattleArena
+            state={state}
+            skirmish={state.activeSkirmish}
+            onFinish={handleSkirmishFinish}
+          />
+        )}
 
-        {/* DIALOGUES (NPC Quest Givers, Bilge, Enemy Parley, Road Events) */}
-        {state.activeDialogue && !activeBattleNode && (
+        {/* DIALOGUES (NPC Quest Givers, Bilge, Enemy Parley, Mid-Journey Road Events) */}
+        {state.activeDialogue && !activeBattleNode && !state.activeSkirmish && (
           <DialogueModal state={state} onChoice={handleDialogueChoice} />
         )}
 
         {/* BATTLE REPORT */}
-        {state.lastBattleResult && !activeBattleNode && !state.activeDialogue && (
+        {state.lastBattleResult && !activeBattleNode && !state.activeSkirmish && !state.activeDialogue && (
           <BattleResultModal
             state={state}
             onClose={() => setState((s) => ({ ...s, lastBattleResult: null }))}

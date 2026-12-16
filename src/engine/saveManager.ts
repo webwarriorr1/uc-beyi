@@ -1,6 +1,6 @@
 import { GameState } from '../types/game';
 import { INITIAL_QUESTS, RANKS, SEASON_INFO } from '../data/worldData';
-import { rollWeatherForSeason, syncRankAndQuests } from './gameLogic';
+import { rollWeatherForSeason, spawnRegionWarbands, syncRankAndQuests } from './gameLogic';
 
 export type SaveSlotId = 1 | 2 | 3;
 
@@ -73,6 +73,7 @@ export function saveToSlot(slotId: SaveSlotId, state: GameState, autoSaved = tru
       ...state,
       started: true,
       activeBattleNodeId: null,
+      activeSkirmish: null,
     };
     const summary = buildSlotSummary(slotId, cleanState, autoSaved);
     const payload: StoredSlot = { summary, state: cleanState };
@@ -102,6 +103,19 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
     if (parsed.state.equipped && parsed.state.equipped.helmet === undefined) {
       parsed.state.equipped.helmet = null;
     }
+    if (!parsed.state.consumables) {
+      parsed.state.consumables = { merhem: 2, bileme: 1, kimiz: 1, boru: 0, sandik: 1 };
+    }
+    if (!parsed.state.battleBuffs) {
+      parsed.state.battleBuffs = { atkBoost: false, startKpBonus: 0 };
+    }
+    parsed.state.activeSkirmish = null;
+    // Ensure live enemy warbands exist on loaded saves too!
+    parsed.state.roamingEntities = spawnRegionWarbands(
+      parsed.state.nodes,
+      parsed.state.activeRegionId,
+      parsed.state.roamingEntities || []
+    );
     // Seamlessly merge any newly added progressive quests into existing saves!
     const existingIds = new Set((parsed.state.quests || []).map((q) => q.id));
     const missingQuests = INITIAL_QUESTS.filter((q) => !existingIds.has(q.id)).map((q) => ({ ...q }));

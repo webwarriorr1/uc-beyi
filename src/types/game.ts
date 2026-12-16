@@ -37,6 +37,16 @@ export interface Soldier {
 }
 
 export type TradeGoodId = 'tuz' | 'kurk' | 'hali' | 'baharat' | 'demir_kulce';
+export type ConsumableId = 'merhem' | 'bileme' | 'kimiz' | 'boru' | 'sandik';
+
+export interface ConsumableDef {
+  id: ConsumableId;
+  name: string;
+  icon: string;
+  price: number;
+  description: string;
+  useLabel: string;
+}
 
 export interface EquipmentItem {
   id: string;
@@ -49,6 +59,19 @@ export interface EquipmentItem {
   value: number;
   rarity: 'siradan' | 'usta' | 'efsanevi';
   description: string;
+  upgradeLevel?: number; // 0..3 forged at Smithy / Inventory using Demir & Kereste!
+}
+
+export interface SkirmishTarget {
+  id: string;
+  name: string;
+  leaderName: string;
+  terrain: TerrainType;
+  enemyPower: number;
+  enemyCount: number;
+  rewardAkce: number;
+  rewardNam: number;
+  roamingId?: string;
 }
 
 export type BuildingId = 'otag' | 'demirci' | 'ahir' | 'sifahane' | 'ambar' | 'sur';
@@ -228,6 +251,7 @@ export interface DialogueChoice {
   action:
     | 'close'
     | 'start_battle'
+    | 'start_skirmish'
     | 'pay_toll'
     | 'intimidate'
     | 'duel'
@@ -235,6 +259,7 @@ export interface DialogueChoice {
     | 'claim_quest'
     | 'event_effect';
   questId?: string;
+  skirmish?: SkirmishTarget;
   effect?: {
     akce?: number;
     azik?: number;
@@ -248,6 +273,7 @@ export interface DialogueChoice {
     revealRegion?: RegionId;
     addRecruit?: boolean;
     giveItemId?: string;
+    giveConsumableId?: ConsumableId;
     damageSquad?: number;
     logText: string;
   };
@@ -279,6 +305,7 @@ export interface BattleResultSummary {
   namDelta: number;
   lostCargoCount: number;
   lootedItem?: EquipmentItem;
+  lootedConsumable?: ConsumableId;
   capturedNode: boolean;
   allyHelped?: string;
 }
@@ -316,6 +343,11 @@ export interface GameState {
     mount: EquipmentItem | null;
   };
   inventory: EquipmentItem[];
+  consumables: Record<ConsumableId, number>;
+  battleBuffs: {
+    atkBoost: boolean;
+    startKpBonus: number;
+  };
 
   // 2-Layer Map & Location
   activeRegionId: RegionId;
@@ -343,6 +375,7 @@ export interface GameState {
   // Active overlays
   activeDialogue: DialogueEvent | null;
   activeBattleNodeId: string | null;
+  activeSkirmish: SkirmishTarget | null;
   lastBattleResult: BattleResultSummary | null;
   logs: LogEntry[];
 

@@ -124,8 +124,8 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         {
           id: 'forge',
           x: 0.62,
-          label: 'Demirci & Tedarik',
-          actionLabel: 'Pazar & Asker Al',
+          label: 'Asker Ocağı & Demirci',
+          actionLabel: 'Asker Topla & Çarşı',
           action: 'open_market',
           npc: { robeColor: '#44403c', trimColor: '#d97706' },
         },
@@ -198,8 +198,8 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       {
         id: 'smith',
         x: 0.72,
-        label: 'Usta Demirci',
-        actionLabel: 'Silah, Zırh & Asker',
+        label: 'Asker Ocağı & Demirci',
+        actionLabel: 'Asker Al & Silah',
         action: 'open_market',
         npc: { robeColor: '#44403c', trimColor: '#f59e0b' },
       },

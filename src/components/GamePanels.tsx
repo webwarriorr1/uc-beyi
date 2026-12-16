@@ -3,6 +3,7 @@ import {
   BUILDINGS,
   CARAVAN_COST,
   COMPANIONS,
+  CONSUMABLES,
   EQUIPMENT_CATALOG,
   MAX_CARAVANS,
   PORTRAIT_PATHS,
@@ -15,6 +16,7 @@ import {
   getCargoWeightAndCap,
   getDailyPassiveIncome,
   getDailyUpkeep,
+  getForgeCost,
   getObaStageName,
   getRelationLabel,
   getSquadCap,
@@ -23,6 +25,7 @@ import {
 import {
   BuildingId,
   CompanionId,
+  ConsumableId,
   DialogueChoice,
   EquipmentItem,
   GameState,
@@ -127,7 +130,14 @@ export const BattleResultModal: React.FC<{
 
           {res.lootedItem && (
             <div className="res-highlight good">
-              🎁 Ganimet Ekipman: <strong>{res.lootedItem.name}</strong>
+              ⚔️ Ganimet Ekipman: <strong>{res.lootedItem.name}</strong>
+            </div>
+          )}
+          {res.lootedConsumable && (
+            <div className="res-highlight good">
+              {CONSUMABLES[res.lootedConsumable].icon} Ganimet Eşya:{' '}
+              <strong>{CONSUMABLES[res.lootedConsumable].name}</strong>{' '}
+              (Envanterde kullan/aç!)
             </div>
           )}
           {res.lostCargoCount > 0 && (
@@ -280,20 +290,33 @@ export const ObaSheet: React.FC<{
   );
 };
 
-/* ---------- 4. SQUAD, COMPANIONS & EQUIPMENT SHEET ---------- */
+/* ---------- 4. SQUAD, 1-TAP RECRUIT & COMPANIONS SHEET ---------- */
 export const SquadSheet: React.FC<{
   state: GameState;
+  canRecruitHere: boolean;
+  locationName: string;
+  initialTab?: 'troops' | 'recruit' | 'companions';
+  onRecruit: (role: SoldierRole) => void;
   onPromote: (soldierId: string, role: SoldierRole) => void;
-  onEquip: (itemId: string) => void;
   onRecruitCompanion: (id: CompanionId) => void;
   onClose: () => void;
-}> = ({ state, onPromote, onEquip, onRecruitCompanion, onClose }) => {
-  const [tab, setTab] = useState<'troops' | 'companions' | 'gear'>('troops');
+}> = ({
+  state,
+  canRecruitHere,
+  locationName,
+  initialTab = 'troops',
+  onRecruit,
+  onPromote,
+  onRecruitCompanion,
+  onClose,
+}) => {
+  const [tab, setTab] = useState<'troops' | 'recruit' | 'companions'>(initialTab);
   const cap = getSquadCap(state);
   const rankIdx = RANKS.findIndex((r) => r.id === state.rank);
   const curRank = RANKS[rankIdx] || RANKS[0];
   const nextRank = RANKS[rankIdx + 1];
   const myCompanions = state.companions || ['turgut'];
+  const recruitRoles: SoldierRole[] = ['acemi', 'alp', 'kemankes', 'akinci', 'sipahi', 'bolukbasi'];
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -302,7 +325,7 @@ export const SquadSheet: React.FC<{
           <div className="hero-header-row">
             <img src={PORTRAIT_PATHS.hero} alt="Bey" className="mini-avatar" />
             <div>
-              <div className="eyebrow">{curRank.title.toUpperCase()} • {state.soldiers.length}/{cap} ASKER</div>
+              <div className="eyebrow">{curRank.title.toLocaleUpperCase('tr-TR')} • {state.soldiers.length}/{cap} ASKER</div>
               <h2>{state.playerName} Bölüğü</h2>
             </div>
           </div>
@@ -328,15 +351,59 @@ export const SquadSheet: React.FC<{
 
         <div className="tab-strip">
           <button className={tab === 'troops' ? 'active' : ''} onClick={() => setTab('troops')}>
-            <Swords size={14} /> Askerler ({state.soldiers.length})
+            <Swords size={13} /> Bölük ({state.soldiers.length}/{cap})
+          </button>
+          <button className={tab === 'recruit' ? 'active' : ''} onClick={() => setTab('recruit')}>
+            <Shield size={13} /> + Asker Topla
           </button>
           <button className={tab === 'companions' ? 'active' : ''} onClick={() => setTab('companions')}>
-            <Handshake size={14} /> Yoldaş ({myCompanions.length}/6)
-          </button>
-          <button className={tab === 'gear' ? 'active' : ''} onClick={() => setTab('gear')}>
-            <Shield size={14} /> Ekipman ({state.inventory.length})
+            <Handshake size={13} /> Yoldaş ({myCompanions.length}/6)
           </button>
         </div>
+
+        {tab === 'recruit' && (
+          <div className="scroll-list">
+            {canRecruitHere ? (
+              <div className="info-note">
+                📍 <strong>{locationName}</strong> konumundasın — hemen gönüllü toplayıp bölüğünü büyütebilirsin! Kapasite: <strong>{state.soldiers.length}/{cap}</strong> (Oba Otağını yükselterek kapasiteyi artır!)
+              </div>
+            ) : (
+              <div className="info-note" style={{ borderColor: 'rgba(248,113,113,0.45)', color: '#fecaca' }}>
+                ⚠️ Şu an <strong>{locationName}</strong> dış arazisindesin. Yeni asker toplamak için <strong>Senin Oban, Söğüt Şehri, Karahisar</strong> veya herhangi bir oba/hana uğra!
+              </div>
+            )}
+            {recruitRoles.map((rid) => {
+              const def = SOLDIER_ROLES[rid];
+              const locked =
+                !!def.requiresBuilding && state.buildings[def.requiresBuilding.id] < def.requiresBuilding.level;
+              const full = state.soldiers.length >= cap;
+              return (
+                <div key={rid} className="item-card">
+                  <div className="item-head">
+                    <div>
+                      <strong>{def.name}</strong>
+                      <small>⚔ {def.atk} • 🛡 {def.def} • ❤️ {def.maxHp} • {def.upkeepAkce}🪙/gün</small>
+                    </div>
+                    <button
+                      className="btn-sm primary"
+                      disabled={!canRecruitHere || full || locked || state.akce < def.recruitCost}
+                      onClick={() => onRecruit(rid)}
+                    >
+                      {!canRecruitHere
+                        ? 'Şehir/Oba Gerek'
+                        : locked
+                          ? `${BUILDINGS[def.requiresBuilding!.id].name} gerek`
+                          : full
+                            ? 'Bölük Dolu'
+                            : `Al ${def.recruitCost}🪙`}
+                    </button>
+                  </div>
+                  <p className="item-desc">{def.description}</p>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {tab === 'companions' && (
           <div className="scroll-list">
@@ -381,7 +448,7 @@ export const SquadSheet: React.FC<{
           </div>
         )}
 
-        {tab === 'troops' ? (
+        {tab === 'troops' && (
           <div className="scroll-list">
             {state.soldiers.map((s) => {
               const roleDef = SOLDIER_ROLES[s.role];
@@ -438,52 +505,13 @@ export const SquadSheet: React.FC<{
                 </div>
               );
             })}
-          </div>
-        ) : tab === 'gear' ? (
-          <div className="scroll-list">
-            <div className="equipped-grid">
-              {(['weapon', 'armor', 'helmet', 'mount'] as const).map((slot) => {
-                const it = state.equipped[slot];
-                const slotLabel =
-                  slot === 'weapon'
-                    ? 'Silah'
-                    : slot === 'armor'
-                      ? 'Zırh'
-                      : slot === 'helmet'
-                        ? 'Miğfer'
-                        : 'Binek Atı';
-                return (
-                  <div key={slot} className="eq-slot">
-                    <small>{slotLabel}</small>
-                    <strong>{it ? it.name : 'Boş'}</strong>
-                    {it && <span className="eq-bonus">+{it.atkBonus}⚔ +{it.defBonus}🛡</span>}
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="section-label">Heybendeki Ekipmanlar</div>
-            {state.inventory.length === 0 ? (
-              <p className="empty-msg">Heybende yedek ekipman yok. Şehir çarşılarından alabilir veya görev/savaşlardan kazanabilirsin.</p>
-            ) : (
-              state.inventory.map((item, idx) => (
-                <div key={`${item.id}_${idx}`} className="item-card">
-                  <div className="item-head">
-                    <div>
-                      <strong>{item.name}</strong>
-                      <small>{item.description}</small>
-                    </div>
-                    <button className="btn-sm primary" onClick={() => onEquip(item.id)}>Kuşan</button>
-                  </div>
-                  <div className="stat-chips">
-                    <span>+{item.atkBonus} Saldırı</span>
-                    <span>+{item.defBonus} Zırh</span>
-                  </div>
-                </div>
-              ))
+            {state.soldiers.length < cap && (
+              <button className="btn-primary full" onClick={() => setTab('recruit')}>
+                + Yeni Asker Topla ({state.soldiers.length}/{cap})
+              </button>
             )}
           </div>
-        ) : null}
+        )}
       </div>
     </div>
   );
@@ -496,6 +524,7 @@ export const MarketSheet: React.FC<{
   onBuySupply: (kind: 'azik' | 'demir' | 'kereste', amount: number, cost: number) => void;
   onBuyGood: (id: TradeGoodId, price: number) => void;
   onSellGood: (id: TradeGoodId, price: number) => void;
+  onBuyConsumable: (id: ConsumableId, discount: number) => void;
   onRecruit: (role: SoldierRole) => void;
   onBuyEquip: (item: EquipmentItem, discount: number) => void;
   onClose: () => void;
@@ -505,6 +534,7 @@ export const MarketSheet: React.FC<{
   onBuySupply,
   onBuyGood,
   onSellGood,
+  onBuyConsumable,
   onRecruit,
   onBuyEquip,
   onClose,
@@ -576,6 +606,25 @@ export const MarketSheet: React.FC<{
                 <span>⛓️ +4 Demir</span>
                 <strong>{Math.round(32 * discount)} 🪙</strong>
               </button>
+            </div>
+
+            <div className="section-label">Savaş & Kamp Eşyaları (Envanterde Kullanılır)</div>
+            <div className="supply-row">
+              {(['merhem', 'bileme', 'kimiz', 'boru'] as ConsumableId[]).map((cid) => {
+                const cdef = CONSUMABLES[cid];
+                const price = Math.round(cdef.price * discount);
+                return (
+                  <button
+                    key={cid}
+                    className="supply-btn"
+                    disabled={state.akce < price}
+                    onClick={() => onBuyConsumable(cid, discount)}
+                  >
+                    <span>{cdef.icon} {cdef.name.split(' ')[0]}</span>
+                    <strong>{price} 🪙</strong>
+                  </button>
+                );
+              })}
             </div>
 
             {node.marketPrices && (
@@ -757,19 +806,41 @@ export const DiplomacySheet: React.FC<{
   );
 };
 
-/* ---------- 8. MOUNT & BLADE STYLE INVENTORY SHEET (ENVANTER & HEYBE) ---------- */
+/* ---------- 8. MEANINGFUL INVENTORY: USABLE ITEMS, LOOT CHESTS & +1/+2/+3 FORGING ---------- */
 export const InventorySheet: React.FC<{
   state: GameState;
   canSellHere: boolean;
   onEquip: (itemId: string) => void;
   onUnequip: (slot: 'weapon' | 'armor' | 'helmet' | 'mount') => void;
+  onForgeUpgrade: (slot: 'weapon' | 'armor' | 'helmet' | 'mount') => void;
+  onUseConsumable: (id: ConsumableId) => string;
   onSellItem: (index: number) => void;
   onClose: () => void;
-}> = ({ state, canSellHere, onEquip, onUnequip, onSellItem, onClose }) => {
-  const [filter, setFilter] = useState<'all' | 'gear' | 'cargo'>('all');
+}> = ({
+  state,
+  canSellHere,
+  onEquip,
+  onUnequip,
+  onForgeUpgrade,
+  onUseConsumable,
+  onSellItem,
+  onClose,
+}) => {
+  const [filter, setFilter] = useState<'all' | 'usable' | 'gear' | 'cargo'>('all');
+  const [feedback, setFeedback] = useState<string | null>(null);
   const hero = state.soldiers.find((s) => s.isHero);
   const { used, cap } = getCargoWeightAndCap(state);
   const weightPct = Math.min(100, Math.round((used / Math.max(1, cap)) * 100));
+  const cons = state.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0 };
+  const totalConsumables = Object.values(cons).reduce((a, b) => a + b, 0);
+
+  const handleUse = (cid: ConsumableId) => {
+    const msg = onUseConsumable(cid);
+    if (msg) {
+      setFeedback(msg);
+      setTimeout(() => setFeedback((cur) => (cur === msg ? null : cur)), 2600);
+    }
+  };
 
   const eqAtk =
     (state.equipped.weapon?.atkBonus || 0) +
@@ -817,6 +888,12 @@ export const InventorySheet: React.FC<{
           <div className="mb-slots-grid">
             {slotMeta.map(({ key, label, icon }) => {
               const it = state.equipped[key];
+              const fCost = it ? getForgeCost(it.upgradeLevel || 0) : null;
+              const canForge =
+                !!fCost &&
+                state.akce >= fCost.akce &&
+                state.demir >= fCost.demir &&
+                state.kereste >= fCost.kereste;
               return (
                 <div key={key} className={`mb-slot ${it ? `rarity-${it.rarity}` : 'empty'}`}>
                   <div className="mb-slot-top">
@@ -839,11 +916,34 @@ export const InventorySheet: React.FC<{
                       {it.moraleBonus > 0 ? `+${it.moraleBonus}🔥` : ''}
                     </small>
                   )}
+                  {it && fCost && (
+                    <button
+                      className="mb-forge-btn"
+                      disabled={!canForge}
+                      onClick={() => {
+                        onForgeUpgrade(key);
+                        setFeedback(`🔨 ${it.name} dövülerek güçlendirildi!`);
+                      }}
+                    >
+                      🔨 +{(it.upgradeLevel || 0) + 1} ({fCost.akce}🪙 {fCost.demir}⛓️ {fCost.kereste}🪵)
+                    </button>
+                  )}
+                  {it && !fCost && <small className="done-text">★ Azami +3</small>}
                 </div>
               );
             })}
           </div>
         </div>
+
+        {feedback && <div className="res-highlight good" style={{ textAlign: 'center' }}>{feedback}</div>}
+
+        {(state.battleBuffs?.atkBoost || (state.battleBuffs?.startKpBonus || 0) > 0) && (
+          <div className="info-note" style={{ borderColor: 'rgba(251,191,36,0.5)', color: '#fde68a' }}>
+            ✨ Aktif Savaş Hazırlığı:
+            {state.battleBuffs?.atkBoost ? ' 🪨 Bileme (+%25 Hasar)' : ''}
+            {(state.battleBuffs?.startKpBonus || 0) > 0 ? ` 📯 Boru (+${state.battleBuffs.startKpBonus} KP)` : ''}
+          </div>
+        )}
 
         {/* M&B Carry Weight / Heybe Capacity Bar */}
         <div className="rank-bar-box">
@@ -866,15 +966,48 @@ export const InventorySheet: React.FC<{
           <button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>
             Tümü
           </button>
+          <button className={filter === 'usable' ? 'active' : ''} onClick={() => setFilter('usable')}>
+            🌿 Kullan ({totalConsumables})
+          </button>
           <button className={filter === 'gear' ? 'active' : ''} onClick={() => setFilter('gear')}>
-            ⚔️ Ekipman ({state.inventory.length})
+            ⚔️ Silah ({state.inventory.length})
           </button>
           <button className={filter === 'cargo' ? 'active' : ''} onClick={() => setFilter('cargo')}>
-            📦 Yük & Erzak
+            📦 Erzak
           </button>
         </div>
 
         <div className="scroll-list">
+          {(filter === 'all' || filter === 'usable') && (
+            <>
+              <div className="section-label">Kullanılabilir Eşyalar & Ganimet Sandıkları</div>
+              {totalConsumables === 0 ? (
+                <p className="empty-msg">Şu an kullanılabilir eşyan yok. Haritadaki düşman birliklerini yenerek Ganimet Sandığı veya pazardan Merhem/Bileme Taşı alabilirsin!</p>
+              ) : (
+                (['sandik', 'merhem', 'bileme', 'kimiz', 'boru'] as ConsumableId[])
+                  .filter((cid) => (cons[cid] || 0) > 0)
+                  .map((cid) => {
+                    const cdef = CONSUMABLES[cid];
+                    return (
+                      <div key={cid} className={`item-card ${cid === 'sandik' ? 'ready-card' : ''}`}>
+                        <div className="item-head">
+                          <div className="item-title">
+                            <span className="emoji">{cdef.icon}</span>
+                            <div>
+                              <strong>{cdef.name} ×{cons[cid]}</strong>
+                              <small>{cdef.description}</small>
+                            </div>
+                          </div>
+                          <button className="btn-sm primary" onClick={() => handleUse(cid)}>
+                            {cdef.useLabel}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+              )}
+            </>
+          )}
           {(filter === 'all' || filter === 'cargo') && (
             <>
               <div className="section-label">Erzak & İnşa Malzemeleri</div>
