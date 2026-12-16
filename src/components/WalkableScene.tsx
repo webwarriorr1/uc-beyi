@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { GameState, MapNode } from '../types/game';
-import { SCENE_ASSETS, SETTLEMENT_SCENE_ASSETS } from '../data/worldData';
+import { getRankDef, SCENE_ASSETS, SETTLEMENT_SCENE_ASSETS } from '../data/worldData';
 import { drawAnimatedWarrior, drawTownNPC } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
 import { getTotalObaLevel, isQuestUnlocked } from '../engine/gameLogic';
@@ -65,6 +65,8 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
   const moveDirRef = useRef<-1 | 0 | 1>(0);
   const pendingActionRef = useRef<InteriorAction | null>(null);
   const walkersRef = useRef<AmbientWalker[]>([]);
+  const rankRef = useRef(state.rank);
+  rankRef.current = state.rank;
 
   const [nearHotspot, setNearHotspot] = useState<Hotspot | null>(null);
 
@@ -224,19 +226,20 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
   hotspotsRef.current = hotspots;
 
   useEffect(() => {
+    const honor = getRankDef(state.rank).honorific;
     if (node.type === 'city') {
       walkersRef.current = [
-        { x: 0.24, dir: 1, speed: 0.022, robe: '#6b4423', trim: '#e5c185', bark: 'Kervan Han-ı Kebir’den yeni geldi!' },
-        { x: 0.58, dir: -1, speed: 0.02, robe: '#1e40af', trim: '#f59e0b', bark: 'Çarşı bugün pek bereketli Beyim.' },
-        { x: 0.79, dir: -1, speed: 0.017, robe: '#7f1d1d', trim: '#cbd5e1', bark: 'Surlar ve meydan güvende!' },
+        { x: 0.24, dir: 1, speed: 0.022, robe: '#6b4423', trim: '#e5c185', bark: `Hoş geldin ${honor}! Kervan yeni geldi.` },
+        { x: 0.58, dir: -1, speed: 0.02, robe: '#1e40af', trim: '#f59e0b', bark: state.rank === 'sultan' ? 'Yaşasın Anadolu Sultanı! Yollar bereket dolu!' : `Çarşı bugün pek bereketli ${honor}.` },
+        { x: 0.79, dir: -1, speed: 0.017, robe: '#7f1d1d', trim: '#cbd5e1', bark: state.rank === 'adsiz_alp' ? 'Surlar güvende genç er, gözünü dört aç.' : `Surlar ve meydan emrinizde ${honor}!` },
       ];
     } else {
       walkersRef.current = [
-        { x: 0.28, dir: 1, speed: 0.02, robe: '#7c2d12', trim: '#fbbf24', bark: 'Atlar hazır, emrini bekleriz Beyim!' },
-        { x: 0.72, dir: -1, speed: 0.018, robe: '#365314', trim: '#e7cba0', bark: 'Sancağımız daim olsun!' },
+        { x: 0.28, dir: 1, speed: 0.02, robe: '#7c2d12', trim: '#fbbf24', bark: state.rank === 'adsiz_alp' ? 'Kılıcını bile genç er, yol uzun.' : `Atlar hazır, emrini bekleriz ${honor}!` },
+        { x: 0.72, dir: -1, speed: 0.018, robe: '#365314', trim: '#e7cba0', bark: state.rank === 'sultan' ? 'Saltanatınız daim olsun Sultanım!' : `Sancağımız daim olsun ${honor}!` },
       ];
     }
-  }, [node.type, node.id]);
+  }, [node.type, node.id, state.rank]);
 
   useEffect(() => {
     const src =
@@ -485,19 +488,46 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         });
       }
 
-      // Player Character
+      // Player Character + Rank-Evolved Armor, Banner & Bodyguard Retinue!
+      const pRank = getRankDef(rankRef.current);
+      const pxWorld = playerXRef.current * worldW;
+      if (pRank.tier >= 3) {
+        drawAnimatedWarrior(ctx, {
+          x: pxWorld - facingRef.current * 36,
+          y: groundY + 12,
+          scale: 1.12,
+          facing: facingRef.current,
+          mounted: false,
+          ranged: false,
+          isHero: false,
+          isEnemy: false,
+          primaryColor: pRank.tier >= 6 ? '#0d9488' : '#7c2d12',
+          trimColor: pRank.trimColor,
+          walkPhase: walkPhaseRef.current + 1.2,
+          attackSwing: 0,
+          hitFlash: 0,
+        });
+      }
+      if (pRank.tier >= 5) {
+        ctx.fillStyle = pRank.tier >= 6 ? 'rgba(45, 212, 191, 0.22)' : 'rgba(251, 191, 36, 0.2)';
+        ctx.beginPath();
+        ctx.ellipse(pxWorld, groundY + 15, 24, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
       drawAnimatedWarrior(ctx, {
-        x: playerXRef.current * worldW,
+        x: pxWorld,
         y: groundY + 15,
-        scale: 1.38,
+        scale: pRank.tier >= 5 ? 1.46 : 1.38,
         facing: facingRef.current,
         mounted: false,
         ranged: false,
         isHero: true,
         isEnemy: false,
-        primaryColor: '#b91c1c',
-        trimColor: '#fbbf24',
+        primaryColor: pRank.primaryColor,
+        trimColor: pRank.trimColor,
         walkPhase: walkPhaseRef.current,
+        bannerPhase: t * 2.4,
+        hasBanner: pRank.tier >= 5,
         attackSwing: 0,
         hitFlash: 0,
       });

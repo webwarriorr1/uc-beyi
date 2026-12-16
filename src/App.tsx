@@ -83,6 +83,7 @@ import {
   MarketSheet,
   ObaSheet,
   QuestSheet,
+  RankUpModal,
   SquadSheet,
 } from './components/GamePanels';
 import {
@@ -123,7 +124,7 @@ export function App() {
   const [mapView, setMapView] = useState<'region' | 'anatolia'>('region');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<ActiveSheet>(null);
-  const [squadInitialTab, setSquadInitialTab] = useState<'troops' | 'recruit' | 'companions'>('troops');
+  const [squadInitialTab, setSquadInitialTab] = useState<'troops' | 'recruit' | 'companions' | 'ascension'>('troops');
   const [activeMarch, setActiveMarch] = useState<ActiveMarch | null>(null);
   const pendingMarchRef = React.useRef<{
     march: ActiveMarch;
@@ -566,6 +567,13 @@ export function App() {
     }
   };
 
+  // Play majestic ascension fanfare when a Rank-Up Ceremony triggers!
+  useEffect(() => {
+    if (state.pendingRankUp && !state.lastBattleResult && !activeBattleNode && !state.activeSkirmish) {
+      sound.playQuestComplete();
+    }
+  }, [state.pendingRankUp, state.lastBattleResult, activeBattleNode, state.activeSkirmish]);
+
   // Detect newly accepted or newly completed quests (Main & NPC) -> cinematic banner + dedicated SFX!
   useEffect(() => {
     if (inMenu || !state.started) {
@@ -822,7 +830,9 @@ export function App() {
                 >
                   <span className="rank-dot" style={{ background: rankDef.badgeColor }} />
                   <div className="top-title-stack">
-                    <strong>{mapView === 'anatolia' ? 'Anadolu Haritası' : activeRegion.name}</strong>
+                    <strong>
+                      {rankDef.icon} {rankDef.title} • {mapView === 'anatolia' ? 'Anadolu' : activeRegion.name}
+                    </strong>
                     <small>
                       Gün {state.day} • {seasonDef.icon} {seasonDef.name} • {weatherDef.icon} {weatherDef.name} • {TIME_LABELS[state.timeOfDay]}
                     </small>
@@ -1465,6 +1475,21 @@ export function App() {
             onClose={() => setState((s) => ({ ...s, lastBattleResult: null }))}
           />
         )}
+
+        {/* EPIC RANK ASCENSION CEREMONY (Adsız Savaşçı -> Bölük Komutanı -> Oba Beyi -> Sancak Beyi -> Uç Beyi -> Anadolu Sultanı!) */}
+        {state.pendingRankUp &&
+          !activeBattleNode &&
+          !state.activeSkirmish &&
+          !state.lastBattleResult &&
+          !state.activeDialogue && (
+            <RankUpModal
+              state={state}
+              onClose={() => {
+                sound.playClick();
+                setState((s) => ({ ...s, pendingRankUp: null }));
+              }}
+            />
+          )}
 
         {/* LIVE ANIMATED ACTIVITY VIGNETTE (Hunt, Train, Rest, Feast, Build, Caravan, Promote, Diplomacy) */}
         {activeVignette && (

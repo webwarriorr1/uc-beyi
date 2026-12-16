@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BattleCombatStats, BattleFormation, GameState, MapNode, SkirmishTarget, TribeId } from '../types/game';
 import { computeQuickSquadPower } from '../engine/gameLogic';
-import { pickBattlefieldBackground, TIME_INFO, WEATHER_INFO } from '../data/worldData';
+import { getRankDef, hasReachedRank, pickBattlefieldBackground, TIME_INFO, WEATHER_INFO } from '../data/worldData';
 import { drawAnimatedWarrior } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
 import { sound } from '../engine/sound';
@@ -363,7 +363,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       });
     }
 
-    // 3. Player Cavalry + Hero Bey (Süvari)
+    // 3. Player Cavalry + Hero (Hero visibly evolves from Footman at Rank 1 -> Mounted Bannerman -> Sultan!)
+    const heroRankDef = getRankDef(state.rank);
+    const heroIsMounted = heroRankDef.mapMounted || !!state.equipped.mount;
     for (let i = 0; i < visCav; i++) {
       const isHero = i === 0;
       const flankSide: -1 | 1 = i % 2 === 0 ? -1 : 1;
@@ -372,8 +374,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       list.push({
         id: nextId++,
         side: 'player',
-        unitClass: 'cavalry',
-        x: isHero ? 0.19 : 0.15,
+        unitClass: isHero && !heroIsMounted ? 'infantry' : 'cavalry',
+        x: isHero ? (heroIsMounted ? 0.19 : 0.25) : 0.15,
         y: lane,
         laneY: lane,
         flankSide,
@@ -381,14 +383,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         maxHp,
         atk: Math.round((isHero ? 12 + eqAtk * 0.55 + smithAtk : 9.5 + perUnitPower * 0.32) * cavWeatherMult * buffAtkMult * formCavAtk),
         ranged: false,
-        mounted: true,
+        mounted: isHero ? heroIsMounted : true,
         isHero,
-        color: isHero ? '#dc2626' : '#991b1b',
+        color: isHero ? heroRankDef.primaryColor : '#991b1b',
         cooldown: Math.random() * 0.5,
         walkPhase: Math.random() * 6,
         attackSwing: 0,
         hitFlash: 0,
-        hasBanner: isHero,
+        hasBanner: isHero && heroRankDef.mapHasBanner,
       });
     }
 
@@ -529,7 +531,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       'Sahte Ricat Pususu': 0,
     };
 
-    const startKp = Math.min(10, 2 + (formation === 'pusu' ? 2 : 0) + (state.battleBuffs?.startKpBonus || 0));
+    const startKp = Math.min(
+      10,
+      2 +
+        getRankDef(state.rank).startKpBonus +
+        (formation === 'pusu' ? 2 : 0) +
+        (state.battleBuffs?.startKpBonus || 0)
+    );
     kpRef.current = startKp;
     setKp(startKp);
     rageRef.current = 0;
@@ -580,7 +588,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     setBannerMsg(msgs[next]);
   };
 
-  const triggerCommanderOrder = (order: 'volley' | 'rage' | 'retreat') => {
+  const triggerCommanderOrder = (order: 'volley' | 'rage' | 'royal' | 'retreat') => {
     if (finishedRef.current) return;
     if (order === 'retreat') {
       sound.playDefeat();
@@ -597,12 +605,49 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       return;
     }
 
-    const cost = order === 'volley' ? 3 : 4;
+    const cost = order === 'volley' ? 3 : order === 'rage' ? 4 : 5;
     if (kpRef.current < cost) return;
+    if (order === 'royal' && !hasReachedRank(state.rank, 'sancak_beyi')) return;
     kpRef.current -= cost;
     setKp(Math.floor(kpRef.current));
 
     const enemies = fightersRef.current.filter((f) => f.side === 'enemy' && f.hp > 0);
+
+    if (order === 'royal') {
+      const isSultan = state.rank === 'sultan';
+      sound.playBattleCry();
+      shakeRef.current = 0.45;
+      rageRef.current = isSultan ? 8.5 : 6.0;
+      setRageActive(rageRef.current);
+      setBannerMsg(
+        isSultan
+          ? '👑 SULTAN FERMANI! Hassa fırtınası düşmanı ezdi, bütün ordu şifa buldu!'
+          : '⚡ SANCAK HÜCUMU! Ağır şok dalgası düşman kalkanlarını parçaladı!'
+      );
+      tacticScoreRef.current['Süvari Merkez Yarması'] += 8;
+      enemies.forEach((e) => {
+        const dmg = Math.round((isSultan ? 62 : 46) + state.buildings.demirci * 5);
+        e.hp = Math.max(0, e.hp - dmg);
+        e.hitFlash = 0.65;
+        spawnSparks(e.x, e.y, isSultan ? '#2dd4bf' : '#fbbf24', 6);
+        floatsRef.current.push({
+          x: e.x,
+          y: e.y - 0.06,
+          text: `-${dmg}`,
+          color: isSultan ? '#5eead4' : '#fde047',
+          life: 1.0,
+        });
+      });
+      if (isSultan) {
+        fightersRef.current.forEach((f) => {
+          if (f.side !== 'enemy' && f.hp > 0) {
+            f.hp = Math.min(f.maxHp, f.hp + 55);
+            floatsRef.current.push({ x: f.x, y: f.y - 0.05, text: '+55', color: '#4ade80', life: 0.95 });
+          }
+        });
+      }
+      return;
+    }
 
     if (order === 'volley') {
       sound.playBow();
@@ -1276,21 +1321,30 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           </div>
         </div>
 
-        <div className="orders-grid-3">
+        <div className="order-grid">
           <button className="order-btn" disabled={kp < 3} onClick={() => triggerCommanderOrder('volley')}>
-            <Wind size={15} />
+            <Wind size={14} />
             <span>Ok Yağmuru</span>
             <small>3 KP</small>
           </button>
           <button className="order-btn" disabled={kp < 4} onClick={() => triggerCommanderOrder('rage')}>
-            <Flame size={15} />
+            <Flame size={14} />
             <span>Börü Narası</span>
             <small>4 KP • Şifa</small>
           </button>
+          <button
+            className={`order-btn ${hasReachedRank(state.rank, 'sancak_beyi') ? 'royal-order' : ''}`}
+            disabled={!hasReachedRank(state.rank, 'sancak_beyi') || kp < 5}
+            onClick={() => triggerCommanderOrder('royal')}
+          >
+            <Swords size={14} />
+            <span>{state.rank === 'sultan' ? 'Sultan Fermanı' : 'Sancak Hücumu'}</span>
+            <small>{hasReachedRank(state.rank, 'sancak_beyi') ? '5 KP • Yıkıcı' : '🔒 Sancak Beyi'}</small>
+          </button>
           <button className="order-btn retreat-btn" onClick={() => triggerCommanderOrder('retreat')}>
-            <Flag size={15} />
-            <span>Taktik Ricat</span>
-            <small>Güvenli Çekil</small>
+            <Flag size={14} />
+            <span>Ricat</span>
+            <small>Çekil</small>
           </button>
         </div>
       </div>

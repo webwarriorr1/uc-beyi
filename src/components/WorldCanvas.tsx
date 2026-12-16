@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { GameState, MapNode, RegionId, RoamingEntity } from '../types/game';
-import { REGION_MAP_ASSETS, REGIONS, SCENE_ASSETS } from '../data/worldData';
+import { getRankDef, REGION_MAP_ASSETS, REGIONS, SCENE_ASSETS } from '../data/worldData';
 import { getActiveMainQuest, getTotalObaLevel, isQuestUnlocked } from '../engine/gameLogic';
 import { drawAnimatedWarrior } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
@@ -384,8 +384,10 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           sy: topOffset + r.y * h * 0.76,
         }));
 
-        // If marching between regions, draw elegant route + galloping (or mid-road halted) bannerman
+        // If marching between regions, draw elegant route + rank-scaled hero & retinue!
         if (march) {
+          const rDef = getRankDef(st.rank);
+          const isMounted = rDef.mapMounted || !!st.equipped.mount;
           const isHalted = march.frozenProgress !== undefined;
           const p = isHalted
             ? march.frozenProgress!
@@ -396,20 +398,26 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           const y2 = topOffset + march.toY * h * 0.76;
           drawSmoothRoute(x1, y1, x2, y2, p, false);
           const cur = evalQuad(x1, y1, x2, y2, p);
+          if (rDef.tier >= 5) {
+            ctx.fillStyle = rDef.tier >= 6 ? 'rgba(45, 212, 191, 0.25)' : 'rgba(251, 191, 36, 0.22)';
+            ctx.beginPath();
+            ctx.arc(cur.x, cur.y, 20, 0, Math.PI * 2);
+            ctx.fill();
+          }
           drawAnimatedWarrior(ctx, {
             x: cur.x,
             y: cur.y,
-            scale: 0.9,
+            scale: isMounted ? 0.92 : 0.86,
             facing: x2 >= x1 ? 1 : -1,
-            mounted: true,
+            mounted: isMounted,
             isHero: true,
-            primaryColor: '#b91c1c',
-            trimColor: '#fde047',
-            walkPhase: isHalted ? 0 : t * 18,
+            primaryColor: rDef.primaryColor,
+            trimColor: rDef.trimColor,
+            walkPhase: isHalted ? 0 : t * (isMounted ? 18 : 11),
             bannerPhase: t * 2.4,
             attackSwing: 0,
             hitFlash: 0,
-            hasBanner: true,
+            hasBanner: rDef.mapHasBanner,
           });
         }
 
@@ -685,7 +693,11 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         ctx.fillText(n.name, p.sx, p.sy + 30);
       }
 
-      // Animated Warband Marching OR Standing Guard at Current Location!
+      // Animated Warband Marching OR Standing Guard — Visually evolves from lone Footman -> Sultan Retinue!
+      const heroRank = getRankDef(st.rank);
+      const heroMounted = heroRank.mapMounted || !!st.equipped.mount;
+      const escortCount = Math.min(heroRank.mapEscorts, Math.max(0, st.soldiers.length - 1));
+
       if (march) {
         const p1 = toScreen(march.fromX, march.fromY);
         const p2 = toScreen(march.toX, march.toY);
@@ -697,67 +709,100 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         const facing: 1 | -1 = p2.sx >= p1.sx ? 1 : -1;
         const isHalted = march.frozenProgress !== undefined;
 
-        // Kick up hoof dust clouds only while moving!
-        if (!isHalted && Math.random() < 0.45) {
+        // Kick up hoof/boot dust clouds only while moving!
+        if (!isHalted && Math.random() < (heroMounted ? 0.48 : 0.22)) {
           dustRef.current.push({
             x: pos.x - facing * 10 + (Math.random() - 0.5) * 6,
             y: pos.y + 4 + (Math.random() - 0.5) * 4,
             life: 0.55,
-            size: 3.5 + Math.random() * 3,
+            size: (heroMounted ? 3.5 : 2.2) + Math.random() * 2.6,
           });
         }
 
-        // Draw companion rider slightly behind hero if squad >= 2
-        if (st.soldiers.length >= 2) {
-          const trailPos = evalQuad(p1.sx, p1.sy, p2.sx, p2.sy, Math.max(0, prog - 0.08));
+        // Draw rank-scaled escorts trailing behind hero (0 as Footman -> up to 4 Hassa Guards as Sultan!)
+        for (let eIdx = escortCount; eIdx >= 1; eIdx--) {
+          const trailProg = Math.max(0, prog - 0.065 * eIdx);
+          const trailPos = evalQuad(p1.sx, p1.sy, p2.sx, p2.sy, trailProg);
+          const ySpread = (eIdx % 2 === 0 ? -1 : 1) * (4 + Math.floor(eIdx / 2) * 3);
           drawAnimatedWarrior(ctx, {
             x: trailPos.x,
-            y: trailPos.y + 3,
-            scale: 0.72,
+            y: trailPos.y + ySpread,
+            scale: 0.68,
             facing,
-            mounted: true,
+            mounted: heroRank.mapMounted,
             isHero: false,
-            primaryColor: '#7c2d12',
-            trimColor: '#e7cba0',
-            walkPhase: isHalted ? 0 : t * 18 + 1.4,
+            primaryColor: heroRank.tier >= 6 ? '#0d9488' : '#7c2d12',
+            trimColor: heroRank.trimColor,
+            walkPhase: isHalted ? 0 : t * (heroRank.mapMounted ? 18 : 11) + eIdx * 1.3,
+            attackSwing: 0,
+            hitFlash: 0,
+            hasBanner: heroRank.tier >= 6 && eIdx === 1,
+          });
+        }
+
+        // Uç Beyi / Sultan Imperial Aura
+        if (heroRank.tier >= 5) {
+          const auraCol = heroRank.tier >= 6 ? 'rgba(45, 212, 191, 0.28)' : 'rgba(251, 191, 36, 0.24)';
+          ctx.fillStyle = auraCol;
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y - 4, 21 + Math.sin(t * 4) * 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Hero marching or galloping in front!
+        drawAnimatedWarrior(ctx, {
+          x: pos.x,
+          y: pos.y,
+          scale: heroMounted ? 0.92 : 0.86,
+          facing,
+          mounted: heroMounted,
+          isHero: true,
+          primaryColor: heroRank.primaryColor,
+          trimColor: heroRank.trimColor,
+          walkPhase: isHalted ? 0 : t * (heroMounted ? 18 : 11),
+          bannerPhase: t * 2.4,
+          attackSwing: 0,
+          hitFlash: 0,
+          hasBanner: heroRank.mapHasBanner,
+        });
+      } else if (curNode) {
+        // Stationary hero + guard formation (completely still; only banner flutters softly in the wind!)
+        const rp = toScreen(curNode.x, curNode.y);
+        if (heroRank.tier >= 5) {
+          ctx.fillStyle = heroRank.tier >= 6 ? 'rgba(45, 212, 191, 0.26)' : 'rgba(251, 191, 36, 0.22)';
+          ctx.beginPath();
+          ctx.arc(rp.sx - 22, rp.sy, 19 + Math.sin(t * 3.5) * 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        for (let eIdx = Math.min(2, escortCount); eIdx >= 1; eIdx--) {
+          drawAnimatedWarrior(ctx, {
+            x: rp.sx - 22 - eIdx * 13,
+            y: rp.sy + 4 + (eIdx % 2 === 0 ? -4 : 3),
+            scale: 0.64,
+            facing: 1,
+            mounted: heroRank.mapMounted,
+            isHero: false,
+            primaryColor: heroRank.tier >= 6 ? '#0d9488' : '#7c2d12',
+            trimColor: heroRank.trimColor,
+            walkPhase: 0,
             attackSwing: 0,
             hitFlash: 0,
           });
         }
-
-        // Hero Bannerman galloping in front!
-        drawAnimatedWarrior(ctx, {
-          x: pos.x,
-          y: pos.y,
-          scale: 0.9,
-          facing,
-          mounted: true,
-          isHero: true,
-          primaryColor: '#b91c1c',
-          trimColor: '#fde047',
-          walkPhase: isHalted ? 0 : t * 18,
-          bannerPhase: t * 2.4,
-          attackSwing: 0,
-          hitFlash: 0,
-          hasBanner: true,
-        });
-      } else if (curNode) {
-        // Stationary warband: horse & legs stand COMPLETELY STILL; only banner flutters softly in the wind!
-        const rp = toScreen(curNode.x, curNode.y);
         drawAnimatedWarrior(ctx, {
           x: rp.sx - 22,
           y: rp.sy + 3,
-          scale: 0.84,
+          scale: heroMounted ? 0.86 : 0.82,
           facing: 1,
-          mounted: true,
+          mounted: heroMounted,
           isHero: true,
-          primaryColor: '#b91c1c',
-          trimColor: '#fde047',
+          primaryColor: heroRank.primaryColor,
+          trimColor: heroRank.trimColor,
           walkPhase: 0,
           bannerPhase: t * 2.4,
           attackSwing: 0,
           hitFlash: 0,
-          hasBanner: true,
+          hasBanner: heroRank.mapHasBanner,
         });
       }
 

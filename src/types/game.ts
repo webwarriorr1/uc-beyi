@@ -9,7 +9,8 @@ export type RankId =
   | 'bolukbasi'
   | 'akinci_beyi'
   | 'sancak_beyi'
-  | 'uc_beyi';
+  | 'uc_beyi'
+  | 'sultan';
 
 export type SoldierRole =
   | 'bey'
@@ -390,6 +391,7 @@ export interface GameState {
   activeBattleNodeId: string | null;
   activeSkirmish: SkirmishTarget | null;
   lastBattleResult: BattleResultSummary | null;
+  pendingRankUp?: { fromRank: RankId; toRank: RankId } | null;
   logs: LogEntry[];
 
   // Settings

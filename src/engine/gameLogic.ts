@@ -5,6 +5,9 @@ import {
   CONSUMABLES,
   DAYS_PER_SEASON,
   EQUIPMENT_CATALOG,
+  getRankDef,
+  getRankIndex,
+  hasReachedRank,
   INITIAL_NODES,
   INITIAL_QUESTS,
   INITIAL_TRIBES,
@@ -395,7 +398,7 @@ export function getDailyPassiveIncome(state: GameState): {
   kereste: number;
   nam: number;
 } {
-  let akce = 0;
+  let akce = getRankDef(state.rank).dailyTributeAkce;
   let azik = 0;
   let demir = 0;
   let kereste = 0;
@@ -455,6 +458,7 @@ export function getTotalObaLevel(state: GameState): number {
 
 export function getObaStageName(state: GameState): string {
   const total = getTotalObaLevel(state);
+  if (state.rank === 'sultan' && total >= 4) return 'Anadolu Saltanat Sarayı';
   if (state.buildings.sur >= 3) return 'Uç Beyliği Hisarı';
   if (state.buildings.sur >= 2 || total >= 8) return 'Taş Kale & Oba';
   if (total >= 3) return 'Sancaklı Türkmen Obası';
@@ -482,16 +486,37 @@ export function addLog(state: GameState, text: string, kind: LogEntry['kind'] = 
 export function syncRankAndQuests(state: GameState): GameState {
   let next = { ...state };
 
-  // Rank check
+  // Rank check — Real Ascension with permanent hero growth & Rank-Up Ceremony!
   let newRank: RankId = 'adsiz_alp';
   for (const r of RANKS) {
     if (next.nam >= r.minNam) newRank = r.id;
   }
-  if (newRank !== next.rank) {
-    const rDef = RANKS.find((r) => r.id === newRank)!;
+  const prevIdx = getRankIndex(state.rank);
+  const nextIdx = getRankIndex(newRank);
+  if (nextIdx > prevIdx) {
+    const tiersGained = nextIdx - prevIdx;
+    const rDef = getRankDef(newRank);
     next.rank = newRank;
-    next.moral = Math.min(100, next.moral + 10);
-    next.logs = addLog(next, `Yeni Unvan Kazandın: ${rDef.title}! (+10 Moral)`, 'good');
+    next.moral = Math.min(100, next.moral + 12);
+    next.pendingRankUp = { fromRank: state.rank, toRank: newRank };
+    // Permanent personal growth for your Hero on every promotion!
+    next.soldiers = next.soldiers.map((s) =>
+      s.isHero
+        ? {
+            ...s,
+            maxHp: s.maxHp + 14 * tiersGained,
+            hp: s.maxHp + 14 * tiersGained,
+            atk: s.atk + 3 * tiersGained,
+            def: s.def + 2 * tiersGained,
+            woundedDays: 0,
+          }
+        : s
+    );
+    next.logs = addLog(
+      next,
+      `${rDef.icon} RÜTBE YÜKSELİŞİ: Artık ${rDef.title} oldun! (+${rDef.powerBonusPct}% Ordu Gücü, +${rDef.dailyTributeAkce} Akçe/gün dirlik)`,
+      'good'
+    );
   }
 
   // Update Oba name dynamically
@@ -1253,6 +1278,7 @@ export function removeRoamingEntity(state: GameState, entityId: string): GameSta
 export function recruitSoldier(state: GameState, role: SoldierRole): GameState {
   const def = SOLDIER_ROLES[role];
   if (state.soldiers.length >= getSquadCap(state)) return state;
+  if (!hasReachedRank(state.rank, def.minRank)) return state;
   if (state.akce < def.recruitCost) return state;
   if (def.requiresBuilding && state.buildings[def.requiresBuilding.id] < def.requiresBuilding.level) {
     return state;
@@ -1486,6 +1512,7 @@ export function sellInventoryItem(state: GameState, index: number): GameState {
 
 export function launchPlayerCaravan(state: GameState): GameState {
   const existing = state.caravans || [];
+  if (!hasReachedRank(state.rank, 'akinci_beyi')) return state;
   if (existing.length >= MAX_CARAVANS || state.akce < CARAVAN_COST) return state;
   const routeName = existing.length === 0 ? 'Söğüt ↔ Karahisar Kervanı' : 'Yaylacı ↔ Han-ı Kebir Kervanı';
   const regionId: RegionId = existing.length === 0 ? 'bati_uc' : 'ic_bozkir';

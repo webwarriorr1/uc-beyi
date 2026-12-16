@@ -1,4 +1,5 @@
 import { DialogueChoice, DialogueEvent, GameState, MapNode, RoamingEntity } from '../types/game';
+import { getRankDef, getRankIndex } from './worldData';
 
 export function computeQuickSquadPower(state: GameState): number {
   const smithAtk =
@@ -27,7 +28,8 @@ export function computeQuickSquadPower(state: GameState): number {
     total += (atk * 1.3 + def * 0.85 + s.hp * 0.12) * hpRatio;
   }
   const moraleMult = 0.82 + (state.moral / 100) * 0.32;
-  return Math.round(total * moraleMult);
+  const rankMult = 1 + getRankDef(state.rank).powerBonusPct / 100;
+  return Math.round(total * moraleMult * rankMult);
 }
 
 export function buildPreBattleParley(state: GameState, node: MapNode): DialogueEvent {
@@ -39,13 +41,27 @@ export function buildPreBattleParley(state: GameState, node: MapNode): DialogueE
   const heroAtk = (hero?.atk || 13) + (state.equipped.weapon?.atkBonus || 0) + state.buildings.demirci * 3;
   const canDuel = !node.isBoss && hero && hero.woundedDays === 0;
 
+  const rankIdx = getRankIndex(state.rank);
+  const rankDef = getRankDef(state.rank);
   let intro = '';
   if (node.type === 'bandit') {
-    intro = `"Dur bakalım genç! ${node.name} bizim toprağımız. Ya ${toll} akçe yol haracı bırakırsın, ya da kılıçlar konuşur!"`;
+    if (rankIdx === 0) {
+      intro = `"Hah! Yaya kılıklı adsız bir er mi yolumuza çıktı? ${node.name} bizim toprağımız! Ya ${toll} akçe bırakırsın ya da çizmelerimizi öpersin!"`;
+    } else if (rankIdx >= 4) {
+      intro = `"Eyvah, gelen ${rankDef.title} ${state.playerName}! ${node.name} bizim sığınağımız ama senin sancağını görünce adamların eli titriyor... Ya çarpışırız ya çekilirsin!"`;
+    } else {
+      intro = `"Dur bakalım ${rankDef.honorific}! ${node.name} bizim toprağımız. Ya ${toll} akçe yol haracı bırakırsın, ya da kılıçlar konuşur!"`;
+    }
   } else if (node.type === 'fortress') {
-    intro = `"Surlarımın dibine kadar gelme cüreti ha? ${node.enemyTitle} bölüğünü toz eder. Geri dön ya da çelik tadına bak!"`;
+    intro =
+      rankIdx >= 5
+        ? `"${rankDef.title} ${state.playerName}... Surlarımın önüne kadar geldin demek! ${node.enemyTitle} son nefesine kadar direnecek!"`
+        : `"Surlarımın dibine kadar gelme cüreti ha? ${node.enemyTitle} bölüğünü toz eder. Geri dön ya da çelik tadına bak!"`;
   } else if (node.type === 'mongol') {
-    intro = `"Bozkırın fırtınası önünde kim durabilmiş? Sancağını indirip itaat et, yoksa bütün sınır boyu yanar!"`;
+    intro =
+      rankIdx >= 4
+        ? `"Anadolu’da adın dağları aşmış ${rankDef.title}! Görelim bakalım sancağın bozkır fırtınasına dayanabilecek mi!"`
+        : `"Bozkırın fırtınası önünde kim durabilmiş? Sancağını indirip itaat et, yoksa bütün sınır boyu yanar!"`;
   } else {
     intro = `"${node.name} geçidi kapalı! Sancağın ne olursa olsun buradan kılıçsız geçit yok."`;
   }
@@ -274,8 +290,19 @@ export function buildSettlementNpcDialogue(
   const speakerRole = node.lordTitle || node.subtitle;
   const portrait = node.type === 'tribe' && node.tribeId !== 'yaylaci' ? 'komutan' : 'elci';
 
+  const rankDef = getRankDef(state.rank);
+  const rankIdx = getRankIndex(state.rank);
   const choices: DialogueChoice[] = [];
-  let text = `"Hoş geldin ${state.playerName}! ${node.name} kapıları yiğitlere her zaman açıktır. Ticaret yapabilir, hanımızdan gönüllü toplayabilirsin."`;
+  let text =
+    rankIdx === 0
+      ? `"Hoş geldin genç er ${state.playerName}. Henüz adsız bir savaşçısın ama gözlerinde ateş var. ${node.name} hanında yiğit bulabilir, çarşıda rızkını arayabilirsin."`
+      : rankIdx === 1
+        ? `"Sefalar getirdin Komutan ${state.playerName}! Artık bölüğünle adını duyurmaya başladın. ${node.name} kapıları yiğitlere her daim açıktır."`
+        : rankIdx >= 5
+          ? `"Hürmetler olsun ${rankDef.honorific}, ${rankDef.title} ${state.playerName}! ${node.name} şehri ve tüm halkımız emrinizdedir!"`
+          : rankIdx >= 3
+            ? `"Şeref verdin ${rankDef.honorific} ${state.playerName}! Sancağının gölgesi ${node.name} yollarına güven veriyor. Buyur, ne emredersin?"`
+            : `"Hoş geldin Beyim ${state.playerName}! ${node.name} kapıları ve çarşısı sancağının dostudur. Ticaret yapabilir, gönüllü toplayabilirsin."`;
 
   if (deliveryHere && deliveryHere.completed) {
     text = `"Demek Subaşı Hasan Bey’in mühürlü fermanını sağ salim getirdin! Aferin genç bey, sözümüz sözdür — ödülün hazır."`;
@@ -351,13 +378,22 @@ export function buildRoamingWarbandParley(state: GameState, entity: RoamingEntit
         ? 'dag'
         : 'orman';
 
+  const rDef = getRankDef(state.rank);
+  const rIdx = getRankIndex(state.rank);
+  const roamText =
+    rIdx === 0
+      ? `"Haha, atı bile olmayan yaya bir acemi! ${entity.name} topraklarında ne arıyorsun? Kılıcın varsa meydana çık!"`
+      : rIdx >= 4
+        ? `"Durun! Gelen ${rDef.title} ${state.playerName}! ${entity.name} olarak geri adım atmayız ama bu iş kanlı olacak!"`
+        : `"Dur bakalım ${rDef.honorific}! ${entity.name} topraklarında izinsiz dolaşıyorsun. Kılıçların keskinse meydana çık, yoksa toz ol!"`;
+
   return {
     id: `roam_war_${entity.id}`,
     title: `${entity.name} — Yol Kesme`,
     speakerName: 'Çete Başı',
     speakerRole: 'Gezen Düşman Birliği',
     portrait: 'komutan',
-    text: `"Dur bakalım! ${entity.name} topraklarında izinsiz dolaşıyorsun. Kılıçların keskinse meydana çık, yoksa toz ol!"`,
+    text: roamText,
     choices: [
       {
         id: 'fight_roaming',

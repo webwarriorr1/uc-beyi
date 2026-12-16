@@ -122,55 +122,191 @@ export const REGIONS: RegionDef[] = [
 
 export interface RankDef {
   id: RankId;
+  tier: number;
+  icon: string;
   title: string;
+  honorific: string;
   minNam: number;
   baseCap: number;
   badgeColor: string;
+  primaryColor: string;
+  trimColor: string;
+  dailyTributeAkce: number;
+  powerBonusPct: number;
+  startKpBonus: number;
+  marketDiscount: number;
+  mapMounted: boolean;
+  mapHasBanner: boolean;
+  mapEscorts: number;
   description: string;
+  unlocks: string[];
 }
 
 export const RANKS: RankDef[] = [
   {
     id: 'adsiz_alp',
-    title: 'Adsız Alp',
+    tier: 1,
+    icon: '⚔️',
+    title: 'Adsız Savaşçı',
+    honorific: 'Genç Er',
     minNam: 0,
     baseCap: 4,
-    badgeColor: '#9ca3af',
-    description: 'Sınır boyunda bir ateş, bir kılıç ve tek bir hayal.',
+    badgeColor: '#a8a29e',
+    primaryColor: '#6b4c35',
+    trimColor: '#d6c3a5',
+    dailyTributeAkce: 0,
+    powerBonusPct: 0,
+    startKpBonus: 0,
+    marketDiscount: 0,
+    mapMounted: false,
+    mapHasBanner: false,
+    mapEscorts: 0,
+    description: 'Ne atın var ne sancağın; elinde yalın bir kılıçla sıfırdan yola çıktın.',
+    unlocks: [
+      'Yaya başlangıç (4 kişilik küçük mangaya komuta)',
+      'Yaya Acemi ve Kalkanlı Alp toplama yetkisi',
+    ],
   },
   {
     id: 'bolukbasi',
-    title: 'Bölükbaşı',
-    minNam: 45,
+    tier: 2,
+    icon: '🛡️',
+    title: 'Bölük Komutanı',
+    honorific: 'Komutan',
+    minNam: 35,
     baseCap: 7,
     badgeColor: '#60a5fa',
-    description: 'Söğüt çarşısında adın anılıyor; bölüğün şekillenmeye başladı.',
+    primaryColor: '#8c2d19',
+    trimColor: '#e2e8f0',
+    dailyTributeAkce: 6,
+    powerBonusPct: 8,
+    startKpBonus: 1,
+    marketDiscount: 0,
+    mapMounted: true,
+    mapHasBanner: false,
+    mapEscorts: 1,
+    description: 'İlk savaş atına kavuştun! Artık Söğüt’te adın «Komutan» diye anılıyor.',
+    unlocks: [
+      '🐎 Savaş Atı & Haritada 1 Atlı Yaver eşliği!',
+      '🏹 Kemankeş (Okçu) ve Atlı Akıncı alımı açılır',
+      '⚔️ +%8 Ordu Gücü • +1 Başlangıç KP • +6 Akçe/gün dirlik',
+    ],
   },
   {
     id: 'akinci_beyi',
-    title: 'Akıncı Beyi',
-    minNam: 120,
+    tier: 3,
+    icon: '🚩',
+    title: 'Oba Beyi',
+    honorific: 'Beyim',
+    minNam: 100,
     baseCap: 11,
-    badgeColor: '#34d399',
-    description: 'Atlı akıncılarınla bozkır geçitlerine güven ve korku salıyorsun.',
+    badgeColor: '#2dd4bf',
+    primaryColor: '#b91c1c',
+    trimColor: '#fbbf24',
+    dailyTributeAkce: 15,
+    powerBonusPct: 15,
+    startKpBonus: 1,
+    marketDiscount: 0.05,
+    mapMounted: true,
+    mapHasBanner: true,
+    mapEscorts: 2,
+    description: 'Kendi sancağın göğe çekildi! Obalar ve tüccarlar sana artık «Beyim» diyor.',
+    unlocks: [
+      '🚩 Altın İşlemeli Bey Sancağı & 2 Süvari Muhafız!',
+      '🐪 Kendi İpek Yolu Ticaret Kervanlarını kurma yetkisi açılır',
+      '💰 +15 Akçe/gün Oba Vergisi • +%15 Ordu Gücü • %5 Pazar İndirimi',
+    ],
   },
   {
     id: 'sancak_beyi',
+    tier: 4,
+    icon: '🦅',
     title: 'Sancak Beyi',
-    minNam: 230,
-    baseCap: 16,
+    honorific: 'Sancak Beyim',
+    minNam: 210,
+    baseCap: 15,
     badgeColor: '#f59e0b',
-    description: 'Taş hisarın, müttefik obaların ve güçlü bir sancağın var.',
+    primaryColor: '#991b1b',
+    trimColor: '#fde047',
+    dailyTributeAkce: 32,
+    powerBonusPct: 22,
+    startKpBonus: 2,
+    marketDiscount: 0.09,
+    mapMounted: true,
+    mapHasBanner: true,
+    mapEscorts: 2,
+    description: 'Çelik zırhlı sipahilerin ve taş surlarınla tüm bölgede korku ve güven salıyorsun.',
+    unlocks: [
+      '🛡️ Elit Ağır Sipahi & Bölükbaşı alımı açılır!',
+      '⚡ Savaşta Yeni 3. Güç: «Sancak Hücumu» (5 KP — Şok Dalgası & Kalkan Kırma)',
+      '💰 +32 Akçe/gün Sancak Vergisi • +%22 Ordu Gücü • +2 Başlangıç KP',
+    ],
   },
   {
     id: 'uc_beyi',
+    tier: 5,
+    icon: '👑',
     title: 'Uç Beyi',
-    minNam: 390,
-    baseCap: 24,
+    honorific: 'Ulu Uç Beyim',
+    minNam: 360,
+    baseCap: 19,
     badgeColor: '#ef4444',
-    description: 'Anadolu sınır boyunun tartışmasız hâkimi ve kendi beyliğinin kurucusu.',
+    primaryColor: '#7f1d1d',
+    trimColor: '#fef08a',
+    dailyTributeAkce: 60,
+    powerBonusPct: 30,
+    startKpBonus: 2,
+    marketDiscount: 0.14,
+    mapMounted: true,
+    mapHasBanner: true,
+    mapEscorts: 3,
+    description: 'Anadolu sınır boyunun büyük hakimi; üç atlı muhafız alayınla Tekfurlara meydan okuyorsun.',
+    unlocks: [
+      '👑 Altın Hale & 3 Zırhlı Muhafız Alayı eşliği!',
+      '💰 +60 Akçe/gün Uç Beyliği Vergisi • %14 Şehir Pazar İndirimi',
+      '⚔️ +%30 Ordu Gücü • 19 Askerlik Büyük Ordu Kapasitesi',
+    ],
+  },
+  {
+    id: 'sultan',
+    tier: 6,
+    icon: '🌟',
+    title: 'Anadolu Sultanı',
+    honorific: 'Sultanım',
+    minNam: 560,
+    baseCap: 24,
+    badgeColor: '#fbbf24',
+    primaryColor: '#0f766e',
+    trimColor: '#fef08a',
+    dailyTributeAkce: 120,
+    powerBonusPct: 42,
+    startKpBonus: 3,
+    marketDiscount: 0.22,
+    mapMounted: true,
+    mapHasBanner: true,
+    mapEscorts: 4,
+    description: 'Sıfırdan bir kılıçla çıkıp Anadolu tahtına oturdun! Bütün beyler ve şehirler önünde diz çöker.',
+    unlocks: [
+      '🌟 İmparatorluk Turkuaz-Altın Zırhı, Sultan Tuğu & 4 Hassa Muhafızı!',
+      '👑 Savaşta «Sultan Fermanı» (5 KP — Gökten Ok Tufanı + Tam Ordu Şifası!)',
+      '💰 +120 Akçe/gün Saltanat Hazinesi • +%42 Ordu Gücü • %22 İndirim',
+    ],
   },
 ];
+
+export function getRankDef(rankId: RankId): RankDef {
+  return RANKS.find((r) => r.id === rankId) || RANKS[0];
+}
+
+export function getRankIndex(rankId: RankId): number {
+  const idx = RANKS.findIndex((r) => r.id === rankId);
+  return idx >= 0 ? idx : 0;
+}
+
+export function hasReachedRank(current: RankId, required?: RankId): boolean {
+  if (!required) return true;
+  return getRankIndex(current) >= getRankIndex(required);
+}
 
 export interface RoleDef {
   id: SoldierRole;
@@ -183,6 +319,7 @@ export interface RoleDef {
   recruitCost: number;
   isRanged?: boolean;
   isMounted?: boolean;
+  minRank?: RankId;
   promotesTo: SoldierRole[];
   requiresBuilding?: { id: BuildingId; level: number };
   description: string;
@@ -236,6 +373,7 @@ export const SOLDIER_ROLES: Record<SoldierRole, RoleDef> = {
     upkeepAkce: 4,
     recruitCost: 58,
     isRanged: true,
+    minRank: 'bolukbasi',
     promotesTo: ['akinci'],
     description: 'Usta Türk yayıyla düşmanı daha yaklaşmadan yıpratır.',
   },
@@ -250,6 +388,7 @@ export const SOLDIER_ROLES: Record<SoldierRole, RoleDef> = {
     recruitCost: 115,
     isRanged: true,
     isMounted: true,
+    minRank: 'bolukbasi',
     promotesTo: [],
     requiresBuilding: { id: 'ahir', level: 1 },
     description: 'Hızlı ve ölümcül atlı okçu. Hilal taktiğinde düşmanı nefes aldırmaz.',
@@ -264,6 +403,7 @@ export const SOLDIER_ROLES: Record<SoldierRole, RoleDef> = {
     upkeepAkce: 8,
     recruitCost: 130,
     isMounted: true,
+    minRank: 'sancak_beyi',
     promotesTo: [],
     requiresBuilding: { id: 'ahir', level: 1 },
     description: 'Zırhlı ağır süvari. Hücumda düşman saflarını yarar.',
@@ -277,6 +417,7 @@ export const SOLDIER_ROLES: Record<SoldierRole, RoleDef> = {
     def: 17,
     upkeepAkce: 7,
     recruitCost: 120,
+    minRank: 'sancak_beyi',
     promotesTo: [],
     requiresBuilding: { id: 'demirci', level: 1 },
     description: 'Tecrübeli subay. Savaşta birliğin direncini yükseltir.',
