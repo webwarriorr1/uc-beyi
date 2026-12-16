@@ -649,6 +649,23 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           ctx.fillText('!', p.sx + 18, p.sy - 10);
         }
 
+        if (isObj && !isCurrent) {
+          const bob = Math.sin(t * 4.2) * 2.2;
+          const objTag = '🎯 Hedef';
+          ctx.font = '800 9.5px Inter, sans-serif';
+          const ow = ctx.measureText(objTag).width + 12;
+          ctx.fillStyle = 'rgba(13, 62, 61, 0.96)';
+          ctx.beginPath();
+          ctx.roundRect(p.sx - ow / 2, p.sy - 42 + bob, ow, 16, 99);
+          ctx.fill();
+          ctx.strokeStyle = '#5eead4';
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+          ctx.fillStyle = '#f0fdfa';
+          ctx.textAlign = 'center';
+          ctx.fillText(objTag, p.sx, p.sy - 30.5 + bob);
+        }
+
         ctx.font = '700 11px Inter, sans-serif';
         const tw = ctx.measureText(n.name).width;
         const pw = tw + 14;
@@ -812,96 +829,180 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           // Pulsing golden Silk Road beacon so caravans are immediately unmistakable on the map!
           const pulse = 0.5 + 0.5 * Math.sin(t * 4.2 + pt.x);
           const halo = ctx.createRadialGradient(pt.x, pt.y - 2, 4, pt.x, pt.y - 2, 26 + pulse * 6);
-          halo.addColorStop(0, 'rgba(251, 191, 36, 0.52)');
-          halo.addColorStop(0.55, 'rgba(245, 158, 11, 0.22)');
+          halo.addColorStop(0, 'rgba(251, 191, 36, 0.5)');
+          halo.addColorStop(0.55, 'rgba(245, 158, 11, 0.2)');
           halo.addColorStop(1, 'rgba(245, 158, 11, 0)');
           ctx.fillStyle = halo;
           ctx.beginPath();
           ctx.arc(pt.x, pt.y - 2, 26 + pulse * 6, 0, Math.PI * 2);
           ctx.fill();
 
-          // Soft pulsing gold ring
-          ctx.strokeStyle = `rgba(253, 224, 71, ${0.42 + pulse * 0.42})`;
-          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = `rgba(253, 224, 71, ${0.4 + pulse * 0.4})`;
+          ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.arc(pt.x, pt.y - 2, 17 + pulse * 4, 0, Math.PI * 2);
+          ctx.arc(pt.x, pt.y - 2, 18 + pulse * 4, 0, Math.PI * 2);
           ctx.stroke();
 
-          // Ground shadow
+          // Ground shadow under both camel & merchant guide
           ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
           ctx.beginPath();
-          ctx.ellipse(pt.x, pt.y + 8, 17, 5, 0, 0, Math.PI * 2);
+          ctx.ellipse(pt.x, pt.y + 9, 20, 5, 0, 0, Math.PI * 2);
           ctx.fill();
 
-          // Covered Anatolian Silk Road Caravan Wagon + Camel Emblem
+          // Animated Silk Road Camel + Walking Merchant Guide ("deve ve adam")!
+          const stride = Math.sin(t * 7.5 + pt.x);
+          const bob = Math.abs(Math.cos(t * 7.5 + pt.x)) * 1.1;
+
           ctx.save();
-          ctx.translate(pt.x, pt.y - 2);
+          ctx.translate(pt.x, pt.y + 1);
           ctx.scale(dir, 1);
 
-          // Wagon wooden bed
-          ctx.fillStyle = '#6b3e1b';
-          ctx.strokeStyle = '#fbbf24';
-          ctx.lineWidth = 1.2;
+          // --- 1. ANATOLIAN CAMEL (back-left to center) ---
+          const cx = -7;
+          const cy = -bob * 0.6;
+
+          // Back legs (darker sand)
+          ctx.strokeStyle = '#925d2b';
+          ctx.lineWidth = 2.1;
+          ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.roundRect(-14, -2, 25, 8, 2.5);
-          ctx.fill();
+          ctx.moveTo(cx - 5, cy + 1);
+          ctx.lineTo(cx - 6 - stride * 2.5, cy + 8);
+          ctx.moveTo(cx + 4, cy + 1);
+          ctx.lineTo(cx + 3 + stride * 2.5, cy + 8);
           ctx.stroke();
 
-          // Arched ivory-cream silk canopy with Seljuk turquoise stripe
-          ctx.fillStyle = '#fef3c7';
-          ctx.strokeStyle = '#b45309';
-          ctx.lineWidth = 1.3;
+          // Front legs (warm camel sand)
+          ctx.strokeStyle = '#d49a5a';
+          ctx.lineWidth = 2.2;
           ctx.beginPath();
-          ctx.moveTo(-13, -2);
-          ctx.quadraticCurveTo(-12, -16, -1, -16);
-          ctx.quadraticCurveTo(10, -16, 10, -2);
-          ctx.closePath();
-          ctx.fill();
+          ctx.moveTo(cx - 3.5, cy + 1);
+          ctx.lineTo(cx - 3 + stride * 2.5, cy + 8);
+          ctx.moveTo(cx + 5.5, cy + 1);
+          ctx.lineTo(cx + 6 - stride * 2.5, cy + 8);
           ctx.stroke();
 
-          // Turquoise decorative arch band on canopy
-          ctx.strokeStyle = '#14b8a6';
-          ctx.lineWidth = 2.4;
-          ctx.beginPath();
-          ctx.moveTo(-8, -3);
-          ctx.quadraticCurveTo(-1, -14, 5, -3);
-          ctx.stroke();
-
-          // Two wooden wheels with gold hubs
-          const wheelRot = t * 5;
-          [-8, 5].forEach((wx) => {
-            ctx.fillStyle = '#3b2110';
-            ctx.strokeStyle = '#f59e0b';
-            ctx.lineWidth = 1.4;
-            ctx.beginPath();
-            ctx.arc(wx, 7, 4.4, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
-            ctx.strokeStyle = '#fde68a';
-            ctx.lineWidth = 0.8;
-            ctx.beginPath();
-            ctx.moveTo(wx + Math.cos(wheelRot) * 3.5, 7 + Math.sin(wheelRot) * 3.5);
-            ctx.lineTo(wx - Math.cos(wheelRot) * 3.5, 7 - Math.sin(wheelRot) * 3.5);
-            ctx.stroke();
-          });
-
-          // Tall golden silk pennant fluttering above wagon
-          const wave = Math.sin(t * 6.5) * 2.2;
-          ctx.strokeStyle = '#fde68a';
+          // Tail
+          ctx.strokeStyle = '#8a5526';
           ctx.lineWidth = 1.4;
           ctx.beginPath();
-          ctx.moveTo(-1, -16);
-          ctx.lineTo(-1, -26);
+          ctx.moveTo(cx - 7.5, cy - 2);
+          ctx.lineTo(cx - 10.5, cy + 2 + stride * 0.8);
           ctx.stroke();
-          ctx.fillStyle = '#0d9488';
+
+          // Camel torso & arched hump
+          ctx.fillStyle = '#d99b52';
+          ctx.strokeStyle = '#6b3e17';
+          ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.moveTo(-1, -26);
-          ctx.lineTo(-13, -23 + wave);
-          ctx.lineTo(-1, -19);
+          ctx.ellipse(cx + 0.5, cy - 2.5, 8.2, 4.6, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Tall hump
+          ctx.beginPath();
+          ctx.arc(cx - 0.5, cy - 6.8, 4.4, Math.PI, 0);
+          ctx.fill();
+          ctx.stroke();
+
+          // Colorful Seljuk turquoise & gold kilim saddlebag draped over hump!
+          ctx.fillStyle = '#0f766e';
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.roundRect(cx - 4.8, cy - 9.2, 8.8, 7.6, 2.5);
+          ctx.fill();
+          ctx.stroke();
+          // Gold carpet diamond pattern on saddlebag
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.moveTo(cx - 0.4, cy - 7.4);
+          ctx.lineTo(cx + 1.8, cy - 5.4);
+          ctx.lineTo(cx - 0.4, cy - 3.4);
+          ctx.lineTo(cx - 2.6, cy - 5.4);
           ctx.closePath();
           ctx.fill();
-          ctx.strokeStyle = '#fde047';
+
+          // Graceful curved camel neck & head facing forward (+x)
+          ctx.strokeStyle = '#d99b52';
+          ctx.lineWidth = 3.4;
+          ctx.beginPath();
+          ctx.moveTo(cx + 6.5, cy - 3.5);
+          ctx.quadraticCurveTo(cx + 10, cy - 10.5, cx + 12.2, cy - 12);
+          ctx.stroke();
+          // Camel head & snout
+          ctx.fillStyle = '#e2aa63';
+          ctx.strokeStyle = '#6b3e17';
           ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.ellipse(cx + 13.6, cy - 12.3, 3.3, 2.1, -0.1, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          // Little ear + eye
+          ctx.fillStyle = '#3b2110';
+          ctx.beginPath();
+          ctx.arc(cx + 14.2, cy - 12.6, 0.7, 0, Math.PI * 2);
+          ctx.fill();
+
+          // --- 2. REINS / LEASH CONNECTING CAMEL TO MERCHANT GUIDE ---
+          const mx = 12.5;
+          const my = -bob;
+          ctx.strokeStyle = '#fde68a';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(cx + 15, cy - 11.4);
+          ctx.quadraticCurveTo(cx + 18, cy - 5.5, mx - 2.5, my - 4.2);
+          ctx.stroke();
+
+          // --- 3. WALKING CARAVAN MERCHANT MAN (leading the camel!) ---
+          // Walking legs
+          ctx.strokeStyle = '#3b2416';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(mx - 1, my + 2);
+          ctx.lineTo(mx - 1.5 - stride * 2.6, my + 8);
+          ctx.moveTo(mx + 1, my + 2);
+          ctx.lineTo(mx + 1.5 + stride * 2.6, my + 8);
+          ctx.stroke();
+
+          // Merchant kaftan robe (rich Anatolian crimson-amber with gold trim)
+          ctx.fillStyle = '#9a3412';
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 0.95;
+          ctx.beginPath();
+          ctx.moveTo(mx - 3.6, my + 3);
+          ctx.lineTo(mx - 2.6, my - 6.5);
+          ctx.lineTo(mx + 2.6, my - 6.5);
+          ctx.lineTo(mx + 3.8, my + 3);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Turquoise waist sash
+          ctx.fillStyle = '#14b8a6';
+          ctx.fillRect(mx - 3, my - 2, 6, 1.8);
+
+          // Walking staff in front hand
+          ctx.strokeStyle = '#78350f';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(mx + 3.4, my - 6.5);
+          ctx.lineTo(mx + 5.2, my + 8);
+          ctx.stroke();
+
+          // Head & warm skin
+          ctx.fillStyle = '#f3cfa4';
+          ctx.beginPath();
+          ctx.arc(mx, my - 8.6, 2.7, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Seljuk white-and-gold merchant turban (sarık)
+          ctx.fillStyle = '#fffbeb';
+          ctx.strokeStyle = '#d97706';
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.ellipse(mx, my - 10.6, 3.6, 2.3, 0, 0, Math.PI * 2);
+          ctx.fill();
           ctx.stroke();
 
           ctx.restore();
@@ -912,14 +1013,14 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           const cw = ctx.measureText(cTag).width + 14;
           ctx.fillStyle = 'rgba(13, 62, 61, 0.95)';
           ctx.beginPath();
-          ctx.roundRect(pt.x - cw / 2, pt.y + 11, cw, 16, 6);
+          ctx.roundRect(pt.x - cw / 2, pt.y + 12, cw, 16, 6);
           ctx.fill();
           ctx.strokeStyle = '#fbbf24';
           ctx.lineWidth = 1.4;
           ctx.stroke();
           ctx.fillStyle = '#fef3c7';
           ctx.textAlign = 'center';
-          ctx.fillText(cTag, pt.x, pt.y + 22.5);
+          ctx.fillText(cTag, pt.x, pt.y + 23.5);
         } else {
           drawAnimatedWarrior(ctx, {
             x: pt.x,

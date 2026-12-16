@@ -1909,59 +1909,190 @@ export function buyConsumable(state: GameState, id: ConsumableId, discount = 1):
   };
 }
 
-/** Smart "Ne Yapmalıyım?" Warband Advisor — gives clear purpose and actionable next step at all times! */
+/** Smart 1-Tap Main Quest Wayfinder — keeps the player's purpose and next road step 100% clear at all times! */
 export function getTacticalGuidance(state: GameState): {
   headline: string;
   advice: string;
-  actionType: 'quests' | 'recruit' | 'inventory' | 'oba' | 'map';
+  ctaLabel: string;
+  actionType: 'claim' | 'quests' | 'recruit' | 'companions' | 'inventory' | 'oba' | 'diplomacy' | 'anatolia' | 'focus_node' | 'enter_current';
+  targetNodeId?: string;
+  claimQuestId?: string;
 } {
+  // 1. Ready-to-claim reward ALWAYS gets immediate 1-tap priority!
   const readyQuest = state.quests.find((q) => q.accepted && q.completed && !q.claimed);
   if (readyQuest) {
     return {
       headline: `✅ Ödül Hazır: ${readyQuest.title}`,
-      advice: 'Dokunup ödülünü (Akçe, Nam & Ekipman) hemen al!',
-      actionType: 'quests',
+      advice: `+${readyQuest.rewardAkce} Akçe • +${readyQuest.rewardNam} Nam${readyQuest.rewardItemId ? ' • 🎁 Ekipman' : ''} — Tek dokunuşla al!`,
+      ctaLabel: 'Ödülü Al',
+      actionType: 'claim',
+      claimQuestId: readyQuest.id,
     };
   }
 
-  if ((state.consumables?.sandik || 0) > 0) {
-    return {
-      headline: `🎁 Heybende ${state.consumables.sandik} Ganimet Sandığı Var!`,
-      advice: 'Envanter’e girip sandığı aç — Akçe, Demir ve ekipman kazan!',
-      actionType: 'inventory',
-    };
-  }
-
-  const cap = getSquadCap(state);
-  if (state.soldiers.length < cap && state.akce >= 45) {
-    return {
-      headline: `🛡️ Bölüğünü Büyüt (${state.soldiers.length}/${cap} Asker)`,
-      advice: 'Alttaki «Bölük → Asker Topla» sekmesinden hemen yeni asker al!',
-      actionType: 'recruit',
-    };
-  }
-
+  const allMain = state.quests.filter((q) => q.category === 'main');
   const activeMain = getActiveMainQuest(state);
   const power = computeQuickSquadPower(state);
+
   if (activeMain) {
-    if (activeMain.kind === 'capture_node' && activeMain.targetNodeId) {
+    const stepNum = Math.max(1, allMain.findIndex((q) => q.id === activeMain.id) + 1);
+    const totalSteps = Math.max(1, allMain.length);
+    const chapTag = `[${stepNum}/${totalSteps}]`;
+
+    // Visit a specific city/oba (e.g. Bölüm I: Söğüt'e İlk Adım)
+    if (activeMain.kind === 'visit_node' && activeMain.targetNodeId) {
       const target = state.nodes.find((n) => n.id === activeMain.targetNodeId);
-      if (target && target.enemyPower && power < target.enemyPower * 0.9) {
+      if (target) {
+        if (target.regionId !== state.activeRegionId) {
+          const reg = REGIONS.find((r) => r.id === target.regionId);
+          return {
+            headline: `${chapTag} ${activeMain.title}`,
+            advice: `Anadolu haritasından ${reg?.name || 'hedef bölgeye'} geç → ${target.name}`,
+            ctaLabel: 'Anadolu →',
+            actionType: 'anatolia',
+          };
+        }
+        if (state.currentNodeId === target.id) {
+          return {
+            headline: `${chapTag} ${activeMain.title}`,
+            advice: `${target.name} kapısındasın — şimdi içeri girip gez!`,
+            ctaLabel: 'İçeri Gir',
+            actionType: 'enter_current',
+            targetNodeId: target.id,
+          };
+        }
         return {
-          headline: `⚔️ Hedef: ${target.name} (Güç: ${target.enemyPower})`,
-          advice: `Gücün ${power} — önce haritadaki kırmızı düşman birliklerini avla, asker topla veya Envanter’de silahını döv!`,
-          actionType: 'map',
+          headline: `${chapTag} ${activeMain.title}`,
+          advice: `Haritada «${target.name}» noktasına yürü ve içeri gir.`,
+          ctaLabel: 'Göster →',
+          actionType: 'focus_node',
+          targetNodeId: target.id,
+        };
+      }
+    }
+
+    // Recruit squad size (Bölüm II: İlk Bölüğünü Kur)
+    if (activeMain.kind === 'reach_squad_size') {
+      return {
+        headline: `${chapTag} ${activeMain.title} (${state.soldiers.length}/${activeMain.targetCount})`,
+        advice: 'Buraya dokunup «Asker Topla» sekmesinden hemen yeni erler al!',
+        ctaLabel: 'Asker Al →',
+        actionType: 'recruit',
+      };
+    }
+
+    // Build Oba / Launch Caravan
+    if (activeMain.kind === 'build_oba' || activeMain.kind === 'launch_caravan') {
+      const progTxt = `(${activeMain.progress}/${activeMain.targetCount})`;
+      if (state.currentNodeId !== 'player_oba') {
+        const obaNode = state.nodes.find((n) => n.id === 'player_oba');
+        if (obaNode && obaNode.regionId !== state.activeRegionId) {
+          return {
+            headline: `${chapTag} ${activeMain.title} ${progTxt}`,
+            advice: 'Anadolu haritasından Batı Uç Boyu’na dönüp kendi obana git.',
+            ctaLabel: 'Anadolu →',
+            actionType: 'anatolia',
+          };
+        }
+        return {
+          headline: `${chapTag} ${activeMain.title} ${progTxt}`,
+          advice: 'Önce haritada kendi obana dön, sonra Bey Otağı’nı aç.',
+          ctaLabel: 'Obaya Git',
+          actionType: 'focus_node',
+          targetNodeId: 'player_oba',
         };
       }
       return {
-        headline: `🚩 Hazırsın: ${activeMain.shortObjective}`,
-        advice: `Bölük gücün (${power}) yeterli — doğrudan hedefe yürüyüp meydan savaşına gir!`,
-        actionType: 'map',
+        headline: `${chapTag} ${activeMain.title} ${progTxt}`,
+        advice:
+          activeMain.kind === 'launch_caravan'
+            ? 'Bey Otağı’nı açıp «Kervan Kur» butonuna dokun (85 Akçe).'
+            : 'Bey Otağı’nı açıp Çadır, Demirci veya Kiler inşa et!',
+        ctaLabel: activeMain.kind === 'launch_caravan' ? 'Kervan Kur' : 'İnşa Et',
+        actionType: 'oba',
       };
     }
+
+    // Recruit Companion
+    if (activeMain.kind === 'recruit_companion') {
+      const owned = state.companions || ['turgut'];
+      const nextComp = (Object.keys(COMPANIONS) as CompanionId[]).find((cid) => !owned.includes(cid));
+      const compDef = nextComp ? COMPANIONS[nextComp] : null;
+      const compNode = compDef ? state.nodes.find((n) => n.id === compDef.recruitNodeId) : null;
+      return {
+        headline: `${chapTag} ${activeMain.title} (${owned.length}/${activeMain.targetCount})`,
+        advice: compDef && compNode
+          ? `${compDef.name} (${compDef.recruitCost}🪙) seni ${compNode.name}’nde bekliyor!`
+          : 'Bölük → Yoldaşlar sekmesinden özel bir yoldaşı kat!',
+        ctaLabel: 'Yoldaşlar',
+        actionType: 'companions',
+      };
+    }
+
+    // Ally Tribe
+    if (activeMain.kind === 'ally_tribe') {
+      return {
+        headline: `${chapTag} ${activeMain.title}`,
+        advice: 'Yaylacı Obası’na gidip hediye ver, ticaret yap ve ilişkini 60+ yap!',
+        ctaLabel: 'Diplomasi',
+        actionType: 'diplomacy',
+      };
+    }
+
+    // Capture Fortress / Bandit Camp / Final Boss
+    if (activeMain.kind === 'capture_node' && activeMain.targetNodeId) {
+      const target = state.nodes.find((n) => n.id === activeMain.targetNodeId);
+      if (target) {
+        if (target.regionId !== state.activeRegionId) {
+          const reg = REGIONS.find((r) => r.id === target.regionId);
+          return {
+            headline: `${chapTag} ${activeMain.title}`,
+            advice: `Anadolu haritasından «${reg?.name || 'Hedef Bölge'}» tarafına geç → ${target.name}`,
+            ctaLabel: 'Anadolu →',
+            actionType: 'anatolia',
+          };
+        }
+        const neededPower = target.enemyPower || 60;
+        const cap = getSquadCap(state);
+        if (power < neededPower * 0.88) {
+          if (state.soldiers.length < cap && state.akce >= 40) {
+            return {
+              headline: `${chapTag} Hazırlan: ${target.name} (Güç ${power}/${neededPower})`,
+              advice: 'Önce bölüğüne yeni asker al, sonra hedefe yürüyüp zafere ulaş!',
+              ctaLabel: 'Asker Al',
+              actionType: 'recruit',
+            };
+          }
+          if ((state.consumables?.sandik || 0) > 0) {
+            return {
+              headline: `${chapTag} Hazırlan: ${target.name} (Güç ${power}/${neededPower})`,
+              advice: 'Heybende Ganimet Sandığı var — Envanter’de açıp silahını güçlendir!',
+              ctaLabel: 'Envanter',
+              actionType: 'inventory',
+            };
+          }
+          return {
+            headline: `${chapTag} Hazırlan: ${target.name} (Güç ${power}/${neededPower})`,
+            advice: 'Gezen kırmızı çeteleri avla, silahını döv veya asker topla!',
+            ctaLabel: 'Hedefi Gör',
+            actionType: 'focus_node',
+            targetNodeId: target.id,
+          };
+        }
+        return {
+          headline: `${chapTag} Saldırıya Hazırsın: ${target.name}`,
+          advice: `Gücün (${power}) yeterli — haritadan ${target.name} üzerine yürü!`,
+          ctaLabel: 'Hedefe Git',
+          actionType: 'focus_node',
+          targetNodeId: target.id,
+        };
+      }
+    }
+
     return {
-      headline: `🎯 ${activeMain.title}`,
+      headline: `${chapTag} ${activeMain.title}`,
       advice: activeMain.shortObjective,
+      ctaLabel: 'Detay →',
       actionType: 'quests',
     };
   }
@@ -1969,7 +2100,8 @@ export function getTacticalGuidance(state: GameState): {
   return {
     headline: '👑 Anadolu’nun Uç Beyi Sensin!',
     advice: 'Haritadaki düşman birliklerini avla, şehir görevlerini bitir ve kalelerini koru.',
-    actionType: 'map',
+    ctaLabel: 'Görevler',
+    actionType: 'quests',
   };
 }
 

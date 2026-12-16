@@ -863,19 +863,36 @@ export function App() {
 
               {saveToast && <div className="save-toast">{saveToast}</div>}
 
-              {/* SMART "NE YAPMALIYIM?" TACTICAL GUIDANCE BAR (1-TAP TO RELEVANT ACTION!) */}
+              {/* SMART 1-TAP MAIN QUEST WAYFINDER BAR */}
               {!selectedNode && !activeMarch && (
                 <button
-                  className={`objective-banner ${state.pipMode ? 'shifted-for-pip' : ''}`}
+                  className={`objective-banner ${guidance.actionType === 'claim' ? 'claim-ready' : ''} ${state.pipMode ? 'shifted-for-pip' : ''}`}
                   onClick={() => {
+                    if (guidance.actionType === 'claim' && guidance.claimQuestId) {
+                      sound.playVictory();
+                      setState((s) => claimQuestReward(s, guidance.claimQuestId!));
+                      return;
+                    }
                     sound.playClick();
                     if (guidance.actionType === 'recruit') {
                       setSquadInitialTab('recruit');
+                      setSheet('squad');
+                    } else if (guidance.actionType === 'companions') {
+                      setSquadInitialTab('companions');
                       setSheet('squad');
                     } else if (guidance.actionType === 'inventory') {
                       setSheet('inventory');
                     } else if (guidance.actionType === 'oba') {
                       setSheet('oba');
+                    } else if (guidance.actionType === 'diplomacy') {
+                      setSheet('diplomacy');
+                    } else if (guidance.actionType === 'anatolia') {
+                      setMapView('anatolia');
+                    } else if (guidance.actionType === 'enter_current' && guidance.targetNodeId) {
+                      handleEnterNode(guidance.targetNodeId);
+                    } else if (guidance.actionType === 'focus_node' && guidance.targetNodeId) {
+                      setMapView('region');
+                      setSelectedNodeId(guidance.targetNodeId);
                     } else {
                       setSheet('quests');
                     }
@@ -886,6 +903,7 @@ export function App() {
                     <span className="obj-text">{guidance.headline}</span>
                     <small className="obj-sub">{guidance.advice}</small>
                   </div>
+                  <span className="obj-cta">{guidance.ctaLabel}</span>
                 </button>
               )}
 
