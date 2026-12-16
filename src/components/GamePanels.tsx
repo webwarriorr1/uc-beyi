@@ -821,9 +821,9 @@ export const MarketSheet: React.FC<{
               </button>
             </div>
 
-            <div className="section-label">Savaş & Kamp Eşyaları (Envanterde Kullanılır)</div>
+            <div className="section-label">Savaş, Kamp & Savaş Risaleleri (Envanterde Kullanılır)</div>
             <div className="supply-row">
-              {(['merhem', 'bileme', 'kimiz', 'boru'] as ConsumableId[]).map((cid) => {
+              {(['merhem', 'bileme', 'kimiz', 'boru', 'cengname'] as ConsumableId[]).map((cid) => {
                 const cdef = CONSUMABLES[cid];
                 const price = Math.round(cdef.price * discount);
                 return (
@@ -1208,12 +1208,12 @@ export const InventorySheet: React.FC<{
               {totalConsumables === 0 ? (
                 <p className="empty-msg">Şu an kullanılabilir eşyan yok. Haritadaki düşman birliklerini yenerek Ganimet Sandığı veya pazardan Merhem/Bileme Taşı alabilirsin!</p>
               ) : (
-                (['sandik', 'merhem', 'bileme', 'kimiz', 'boru'] as ConsumableId[])
+                (['cengname', 'sandik', 'merhem', 'bileme', 'kimiz', 'boru'] as ConsumableId[])
                   .filter((cid) => (cons[cid] || 0) > 0)
                   .map((cid) => {
                     const cdef = CONSUMABLES[cid];
                     return (
-                      <div key={cid} className={`item-card ${cid === 'sandik' ? 'ready-card' : ''}`}>
+                      <div key={cid} className={`item-card ${cid === 'sandik' || cid === 'cengname' ? 'ready-card' : ''}`}>
                         <div className="item-head">
                           <div className="item-title">
                             <span className="emoji">{cdef.icon}</span>

@@ -365,7 +365,7 @@ export function buildRoamingWarbandParley(state: GameState, entity: RoamingEntit
   const playerPower = computeQuickSquadPower(state);
   const warbandPower = entity.power || Math.max(30, Math.round(playerPower * 0.85));
   const verdict =
-    playerPower >= warbandPower * 1.1
+    playerPower >= warbandPower * 1.15
       ? 'Üstünlük sende — harika ganimet & XP fırsatı!'
       : playerPower >= warbandPower * 0.82
         ? 'Denk çarpışma — canlı taktiklerle kazanabilirsin!'
@@ -380,57 +380,87 @@ export function buildRoamingWarbandParley(state: GameState, entity: RoamingEntit
 
   const rDef = getRankDef(state.rank);
   const rIdx = getRankIndex(state.rank);
-  const roamText =
-    rIdx === 0
+  const canSurrender =
+    (playerPower >= warbandPower * 1.45 || (rIdx >= 3 && warbandPower <= 75)) && !entity.isElite;
+  const surrenderAkce = Math.round(28 + warbandPower * 0.48);
+  const surrenderNam = Math.round(8 + warbandPower * 0.12);
+
+  const roamText = canSurrender
+    ? `"Aman ${rDef.honorific}! ${rDef.title} ${state.playerName} olduğunu bilmiyorduk! ${entity.name} olarak karşında duracak halimiz yok; canımızı bağışla, ganimetimizi bırakıp dağılalım!"`
+    : rIdx === 0
       ? `"Haha, atı bile olmayan yaya bir acemi! ${entity.name} topraklarında ne arıyorsun? Kılıcın varsa meydana çık!"`
-      : rIdx >= 4
-        ? `"Durun! Gelen ${rDef.title} ${state.playerName}! ${entity.name} olarak geri adım atmayız ama bu iş kanlı olacak!"`
-        : `"Dur bakalım ${rDef.honorific}! ${entity.name} topraklarında izinsiz dolaşıyorsun. Kılıçların keskinse meydana çık, yoksa toz ol!"`;
+      : entity.isElite
+        ? `"Demek namı yürüyen ${rDef.title} ${state.playerName} sensin! ${entity.name} senin gibi beyleri çok gördü — çeliğini konuştur!"`
+        : rIdx >= 4
+          ? `"Durun! Gelen ${rDef.title} ${state.playerName}! ${entity.name} olarak geri adım atmayız ama bu iş kanlı olacak!"`
+          : `"Dur bakalım ${rDef.honorific}! ${entity.name} topraklarında izinsiz dolaşıyorsun. Kılıçların keskinse meydana çık, yoksa toz ol!"`;
+
+  const choices: DialogueChoice[] = [];
+  if (canSurrender) {
+    choices.push({
+      id: 'surrender_roaming',
+      label: `👑 Sancağınla Sindir & Teslim Al (+${surrenderAkce} Akçe, +${surrenderNam} Nam)`,
+      hint: 'Kan dökmeden haracını al ve birliği haritadan dağıt!',
+      tone: 'quest',
+      action: 'event_effect',
+      effect: {
+        akce: surrenderAkce,
+        nam: surrenderNam,
+        moral: 4,
+        removeRoamingId: entity.id,
+        logText: `${entity.name} şanından ürküp silah bıraktı (+${surrenderAkce} Akçe, +${surrenderNam} Nam)!`,
+      },
+    });
+  }
+
+  choices.push(
+    {
+      id: 'fight_roaming',
+      label: entity.isElite
+        ? '⚔️ Elit Meydan Muharebesine Gir! (Yüksek Ganimet)'
+        : '⚔️ Meydan Muharebesine Gir! (Canlı Savaş)',
+      hint: `Senin Gücün: ${playerPower} vs Düşman: ${warbandPower} • ${verdict}`,
+      tone: 'bold',
+      action: 'start_skirmish',
+      skirmish: {
+        id: `sk_${entity.id}`,
+        name: entity.name,
+        leaderName: entity.isElite ? 'Alay Komutanı' : 'Çete Başı',
+        terrain: regionTerrain,
+        enemyPower: warbandPower,
+        enemyCount: Math.max(5, Math.min(16, Math.round(warbandPower / 11))),
+        rewardAkce: Math.round((entity.isElite ? 75 : 45) + warbandPower * 0.78),
+        rewardNam: Math.round((entity.isElite ? 22 : 14) + warbandPower * 0.22),
+        roamingId: entity.id,
+      },
+    },
+    {
+      id: 'bribe_roaming',
+      label: 'Yol Hakkı Verip Sıyrıl (-20 Akçe)',
+      hint: state.akce >= 20 ? 'Savaşmadan yoluna devam et' : 'Yeterli akçen yok',
+      tone: 'neutral',
+      disabled: state.akce < 20,
+      action: 'event_effect',
+      effect: {
+        akce: -20,
+        logText: `${entity.name} birliğine 20 Akçe bırakıp çatışmadan uzaklaştın.`,
+      },
+    },
+    {
+      id: 'avoid_roaming',
+      label: 'Atları Sür & Uzaklaş',
+      action: 'close',
+    }
+  );
 
   return {
     id: `roam_war_${entity.id}`,
-    title: `${entity.name} — Yol Kesme`,
-    speakerName: 'Çete Başı',
-    speakerRole: 'Gezen Düşman Birliği',
+    title: entity.isElite ? `🦅 ${entity.name} — Seçkin Ordu` : `${entity.name} — Yol Kesme`,
+    speakerName: entity.isElite ? 'Düşman Alay Komutanı' : 'Çete Başı',
+    speakerRole: entity.isElite ? 'Üst Kademe Sınır Ordusu' : 'Gezen Düşman Birliği',
     portrait: 'komutan',
     text: roamText,
-    choices: [
-      {
-        id: 'fight_roaming',
-        label: '⚔️ Meydan Muharebesine Gir! (Canlı Savaş)',
-        hint: `Senin Gücün: ${playerPower} vs Düşman: ${warbandPower} • ${verdict}`,
-        tone: 'bold',
-        action: 'start_skirmish',
-        skirmish: {
-          id: `sk_${entity.id}`,
-          name: entity.name,
-          leaderName: 'Çete Başı',
-          terrain: regionTerrain,
-          enemyPower: warbandPower,
-          enemyCount: Math.max(5, Math.min(14, Math.round(warbandPower / 10))),
-          rewardAkce: Math.round(45 + warbandPower * 0.72),
-          rewardNam: Math.round(14 + warbandPower * 0.2),
-          roamingId: entity.id,
-        },
-      },
-      {
-        id: 'bribe_roaming',
-        label: 'Yol Hakkı Verip Sıyrıl (-20 Akçe)',
-        hint: state.akce >= 20 ? 'Savaşmadan yoluna devam et' : 'Yeterli akçen yok',
-        tone: 'neutral',
-        disabled: state.akce < 20,
-        action: 'event_effect',
-        effect: {
-          akce: -20,
-          logText: `${entity.name} birliğine 20 Akçe bırakıp çatışmadan uzaklaştın.`,
-        },
-      },
-      {
-        id: 'avoid_roaming',
-        label: 'Atları Sür & Uzaklaş',
-        action: 'close',
-      },
-    ],
+    choices,
   };
 }
 
@@ -712,4 +742,213 @@ export function rollRoadEvent(state: GameState, guaranteed = false): DialogueEve
   ];
 
   return pool[Math.floor(Math.random() * pool.length)]();
+}
+
+/**
+ * Royal Beylik / Saltanat Divanı Council Petitions (unlocks at Oba Beyi & scales up to Anadolu Sultanı!)
+ */
+export function rollDivanPetition(state: GameState): DialogueEvent {
+  const rDef = getRankDef(state.rank);
+  const honor = rDef.honorific;
+  const petitions: (() => DialogueEvent)[] = [
+    () => ({
+      id: `divan_tax_${state.day}`,
+      title: `📜 ${rDef.title} Divanı — Köylü Arzuhali`,
+      speakerName: 'Köy İhtiyarı',
+      speakerRole: 'Sınır Ahalisi Temsilcisi',
+      portrait: 'bilge',
+      text: `"${honor}, bu yıl ekinler kurak geçti. Eğer bu mevsim vergiyi affedip ambardan azık dağıtırsan bütün köyler dualarını ve yiğitlerini sancağına gönderir."`,
+      choices: [
+        {
+          id: 'div_mercy',
+          label: 'Vergiyi Affet & Azık Dağıt (-8 Azık)',
+          hint: '+22 Nam, +12 Dirlik + 1 Gönüllü Asker!',
+          tone: 'quest',
+          disabled: state.azik < 8,
+          action: 'event_effect',
+          effect: {
+            azik: -8,
+            nam: 22,
+            moral: 12,
+            addRecruit: true,
+            logText: 'Divanda adaletle hükmettin; köylüler şükranla 1 yiğit gönderdi (+22 Nam, +12 Dirlik)!',
+          },
+        },
+        {
+          id: 'div_collect',
+          label: 'Hazineye Akçe Lazım, Vergiyi Topla',
+          hint: '+95 Akçe ama -8 Dirlik, -6 Nam',
+          tone: 'danger',
+          action: 'event_effect',
+          effect: {
+            akce: 95,
+            moral: -8,
+            nam: -6,
+            logText: 'Divan emriyle ağır vergi toplandı (+95 Akçe, -8 Dirlik).',
+          },
+        },
+        {
+          id: 'div_half',
+          label: 'Orta Yol: Yarım Vergi Al',
+          hint: '+40 Akçe, +6 Nam',
+          tone: 'diplomatic',
+          action: 'event_effect',
+          effect: {
+            akce: 40,
+            nam: 6,
+            logText: 'Dengeli vergi fermanı yayınladın (+40 Akçe, +6 Nam).',
+          },
+        },
+      ],
+    }),
+    () => ({
+      id: `divan_book_${state.day}`,
+      title: `📜 ${rDef.title} Divanı — Gezgin Alim`,
+      speakerName: 'Müneccim & Alim İdris',
+      speakerRole: 'Horasan Seyyahı',
+      portrait: 'bilge',
+      text: `"${honor}, Şam ve Konya medreselerinden kadim bir Cengname — büyük komutanların gizli meydan taktiklerini içeren bir kitap getirdim. Divanına armağan etmek isterim!"`,
+      choices: [
+        {
+          id: 'div_buy_book',
+          label: 'Alimi Ağırlayıp Cengname’yi Al (-75 Akçe)',
+          hint: '+1 📜 Cengname (Envanterde okuyup yeni savaş taktiği öğren!) & +14 Nam',
+          tone: 'quest',
+          disabled: state.akce < 75,
+          action: 'event_effect',
+          effect: {
+            akce: -75,
+            nam: 14,
+            giveConsumableId: 'cengname',
+            logText: 'Gezgin alimden kadim Cengname Risalesi aldın (Envanterden okuyabilirsin)!',
+          },
+        },
+        {
+          id: 'div_bless_alim',
+          label: 'Yalnızca Hayır Duasını Al',
+          hint: '+8 Nam, +6 Dirlik',
+          tone: 'diplomatic',
+          action: 'event_effect',
+          effect: {
+            nam: 8,
+            moral: 6,
+            logText: 'Horasanlı alimi hürmetle uğurladın (+8 Nam, +6 Dirlik).',
+          },
+        },
+      ],
+    }),
+    () => ({
+      id: `divan_guild_${state.day}`,
+      title: `📜 ${rDef.title} Divanı — Ahiler & Lonca`,
+      speakerName: 'Ahi Evran Temsilcisi',
+      speakerRole: 'Anadolu Esnaf Loncası',
+      portrait: 'elci',
+      text: `"${honor}, çarşı yolları sayende güven buldu. Ahiler olarak demirci ocaklarına destek verelim mi, yoksa hazinene ticaret bağışı mı sunalım?"`,
+      choices: [
+        {
+          id: 'div_guild_steel',
+          label: 'Orduya Çelik & Silah Desteği İste',
+          hint: '+7 Demir, +6 Kereste, +1 Bileme Taşı!',
+          tone: 'quest',
+          action: 'event_effect',
+          effect: {
+            demir: 7,
+            kereste: 6,
+            giveConsumableId: 'bileme',
+            logText: 'Ahiler orduna +7 Demir, +6 Kereste ve 1 Bileme Taşı yolladı!',
+          },
+        },
+        {
+          id: 'div_guild_gold',
+          label: 'Hazineye Lonca Bağışı Kabul Et',
+          hint: '+110 Akçe, +12 Nam',
+          tone: 'diplomatic',
+          action: 'event_effect',
+          effect: {
+            akce: 110,
+            nam: 12,
+            logText: 'Anadolu esnaf loncası hazinene +110 Akçe bağışladı (+12 Nam)!',
+          },
+        },
+      ],
+    }),
+    () => ({
+      id: `divan_tekfur_${state.day}`,
+      title: `📜 ${rDef.title} Divanı — Tekfur Elçisi`,
+      speakerName: 'Bizans Elçisi',
+      speakerRole: 'Sınır Tekfurluğu',
+      portrait: 'komutan',
+      text: `"${honor}, efendim Tekfur senin yükselişinden endişeli. Sınırda barış için sana altın sandığı gönderdi — karşılığında obalara yardımı kesmeni ister."`,
+      choices: [
+        {
+          id: 'div_reject_tekfur',
+          label: 'Elçiyi Kov! Sınır Türkmenindir!',
+          hint: '+28 Nam, +10 Dirlik, Yaylacı +15 İlişki!',
+          tone: 'bold',
+          action: 'event_effect',
+          effect: {
+            nam: 28,
+            moral: 10,
+            relationTribeId: 'yaylaci',
+            relationDelta: 15,
+            logText: 'Tekfur elçisini sertçe geri çevirdin! Türkmen obaları seni alkışladı (+28 Nam)!',
+          },
+        },
+        {
+          id: 'div_take_gold',
+          label: 'Altınları Al, Vakit Kazan',
+          hint: '+145 Akçe ama -10 Nam, Yaylacı -12 İlişki',
+          tone: 'neutral',
+          action: 'event_effect',
+          effect: {
+            akce: 145,
+            nam: -10,
+            relationTribeId: 'yaylaci',
+            relationDelta: -12,
+            logText: 'Tekfurun barış altını hazineye girdi (+145 Akçe, -10 Nam).',
+          },
+        },
+      ],
+    }),
+    () => ({
+      id: `divan_refugee_${state.day}`,
+      title: `📜 ${rDef.title} Divanı — Göçebe Oymak`,
+      speakerName: 'Oymak Aksakalı',
+      speakerRole: 'Doğudan Gelen Türkmenler',
+      portrait: 'elci',
+      text: `"${honor}, Moğol akınından kaçan yirmi çadırlık oymağımız sancağına sığındı. Bize yurt ve azık verirsen gençlerimiz kılıç kuşanıp emrine girer!"`,
+      choices: [
+        {
+          id: 'div_welcome_tribe',
+          label: 'Yurt Ver & Sancağına Kat (-50 Akçe, -6 Azık)',
+          hint: '+1 Asker, +24 Nam, +10 Dirlik, +6 Kereste!',
+          tone: 'quest',
+          disabled: state.akce < 50 || state.azik < 6,
+          action: 'event_effect',
+          effect: {
+            akce: -50,
+            azik: -6,
+            kereste: 6,
+            nam: 24,
+            moral: 10,
+            addRecruit: true,
+            logText: 'Göçebe oymağa yurt verdin; gençleri bölüğüne katıldı (+24 Nam, +6 Kereste)!',
+          },
+        },
+        {
+          id: 'div_pass_tribe',
+          label: 'Yol Erzağı Verip Güvenle Uğurla',
+          hint: '+10 Nam',
+          tone: 'neutral',
+          action: 'event_effect',
+          effect: {
+            nam: 10,
+            logText: 'Göçebe oymağı hayır duasıyla uğurladın (+10 Nam).',
+          },
+        },
+      ],
+    }),
+  ];
+
+  return petitions[Math.floor(Math.random() * petitions.length)]();
 }

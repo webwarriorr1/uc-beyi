@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BattleCombatStats, BattleFormation, GameState, MapNode, SkirmishTarget, TribeId } from '../types/game';
 import { computeQuickSquadPower } from '../engine/gameLogic';
-import { getRankDef, hasReachedRank, pickBattlefieldBackground, TIME_INFO, WEATHER_INFO } from '../data/worldData';
+import { getRankDef, hasReachedRank, pickBattlefieldBackground, TIME_INFO, WAR_TACTICS, WEATHER_INFO } from '../data/worldData';
 import { drawAnimatedWarrior } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
 import { sound } from '../engine/sound';
@@ -24,6 +24,7 @@ type InfantryOrder = 'duvar' | 'hucum' | 'geri';
 type ArcherOrder = 'yaylim' | 'serbest' | 'geri';
 type CavalryOrder = 'kanat' | 'yarma' | 'ricat';
 type EnemyPhase = 'duzen' | 'kalkan' | 'hucum' | 'kanat';
+type BossSpecialKind = 'ok_tufani' | 'demir_yarma' | 'kalkan_kenet';
 
 interface Fighter {
   id: number;
@@ -74,60 +75,31 @@ interface FloatingText {
   life: number;
 }
 
-const PREP_FORMATIONS: {
-  id: BattleFormation;
-  name: string;
-  bonus: string;
-  desc: string;
-  defaults: [InfantryOrder, ArcherOrder, CavalryOrder];
-}[] = [
-  {
-    id: 'hilal',
-    name: '🌙 Hilal & Kanat',
-    bonus: '+%18 Süvari Hasarı',
-    desc: 'Piyade merkezi tutar, süvari kanattan okçulara dalar',
-    defaults: ['duvar', 'serbest', 'kanat'],
-  },
-  {
-    id: 'kalkan',
-    name: '🛡️ Kalkan Duvarı',
-    bonus: '+%24 Piyade Canı',
-    desc: 'Sıkı kalkan hattı + arkadan yoğun yaylım ateşi',
-    defaults: ['duvar', 'yaylim', 'ricat'],
-  },
-  {
-    id: 'hucum',
-    name: '⚔️ Topyekûn Hücum',
-    bonus: '+%20 Yakın Hasar',
-    desc: 'Piyade ve süvariyle düşman merkezini sert yarma',
-    defaults: ['hucum', 'yaylim', 'yarma'],
-  },
-  {
-    id: 'pusu',
-    name: '🏹 Sahte Ricat',
-    bonus: '+%22 Okçu • +2 KP',
-    desc: 'Düşmanı ok menziline çekip komuta gücüyle çevir',
-    defaults: ['geri', 'yaylim', 'ricat'],
-  },
-];
-
 export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish, onFinish }) => {
   const targetName = node?.name || skirmish?.name || 'Meydan Muharebesi';
   const targetTerrain = node?.terrain || skirmish?.terrain || 'bozkir';
   const enemyPower = node?.enemyPower || skirmish?.enemyPower || 48;
   const enemyRawCount = node?.enemyCount || skirmish?.enemyCount || 6;
   const isFortress = targetTerrain === 'kale' || node?.type === 'fortress';
+  const hasBossMechanics = Boolean(node?.isBoss || isFortress || enemyPower >= 82);
+
+  // Only show tactics the player has ACTUALLY learned (ZERO spoilers about hidden/unlearned tactics!)
+  const knownTacticIds: BattleFormation[] =
+    state.unlockedTactics && state.unlockedTactics.length > 0 ? state.unlockedTactics : ['hucum'];
+  const availableFormations = knownTacticIds.map((id) => WAR_TACTICS[id]).filter(Boolean);
 
   const [phase, setPhase] = useState<'prep' | 'fighting'>('prep');
-  const [formation, setFormation] = useState<BattleFormation>('hilal');
+  const [formation, setFormation] = useState<BattleFormation>(knownTacticIds[0] || 'hucum');
   const [selectedAlly, setSelectedAlly] = useState<TribeId | null>(null);
   const [paused, setPaused] = useState(false);
 
+  const initDef = WAR_TACTICS[knownTacticIds[0] || 'hucum'];
   // Separate live commands for all 3 unit classes!
-  const [infOrder, setInfOrder] = useState<InfantryOrder>('duvar');
-  const [arcOrder, setArcOrder] = useState<ArcherOrder>('serbest');
-  const [cavOrder, setCavOrder] = useState<CavalryOrder>('kanat');
+  const [infOrder, setInfOrder] = useState<InfantryOrder>(initDef.defaults[0]);
+  const [arcOrder, setArcOrder] = useState<ArcherOrder>(initDef.defaults[1]);
+  const [cavOrder, setCavOrder] = useState<CavalryOrder>(initDef.defaults[2]);
   const [enemyPhase, setEnemyPhase] = useState<EnemyPhase>('duzen');
+  const [bossWarning, setBossWarning] = useState<string | null>(null);
 
   const [kp, setKp] = useState(2);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -150,6 +122,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
   const cavOrderRef = useRef<CavalryOrder>('kanat');
   const enemyPhaseRef = useRef<EnemyPhase>('duzen');
   const enemyPhaseTimerRef = useRef(9.5);
+  const bossNextTimerRef = useRef(13.0);
+  const bossChargeRef = useRef<{ kind: BossSpecialKind; timeLeft: number } | null>(null);
   const rageRef = useRef(0);
   const kpRef = useRef(2);
   const finishedRef = useRef(false);
@@ -261,7 +235,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
   const applyPrepFormation = (f: BattleFormation) => {
     sound.playClick();
     setFormation(f);
-    const meta = PREP_FORMATIONS.find((x) => x.id === f);
+    const meta = WAR_TACTICS[f];
     if (meta) {
       setInfOrder(meta.defaults[0]);
       setArcOrder(meta.defaults[1]);
@@ -302,12 +276,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     const totalVisPlayer = visInf + visArc + visCav;
     const perUnitPower = Math.max(12, totalPlayerPower / totalVisPlayer);
 
-    // Real starting formation bonuses (so all 4 tactics genuinely shape the battle!)
-    const formInfHp = formation === 'kalkan' ? 1.24 : 1.0;
-    const formInfAtk = formation === 'hucum' ? 1.2 : 1.0;
-    const formArcAtk = formation === 'pusu' ? 1.22 : 1.0;
-    const formCavAtk = formation === 'hilal' ? 1.18 : formation === 'hucum' ? 1.2 : 1.0;
-    const formCavHp = formation === 'hilal' ? 1.12 : 1.0;
+    // Real starting formation bonuses from the discovered War Tactic!
+    const tacticDef = WAR_TACTICS[formation] || WAR_TACTICS.hucum;
+    const formInfHp = tacticDef.infHpMult || 1.0;
+    const formInfAtk = tacticDef.infAtkMult || 1.0;
+    const formArcAtk = tacticDef.arcAtkMult || 1.0;
+    const formCavAtk = tacticDef.cavAtkMult || 1.0;
+    const formCavHp = tacticDef.cavHpMult || 1.0;
 
     // 1. Player Frontline Infantry (Piyade)
     for (let i = 0; i < visInf; i++) {
@@ -535,7 +510,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       10,
       2 +
         getRankDef(state.rank).startKpBonus +
-        (formation === 'pusu' ? 2 : 0) +
+        (tacticDef.extraKp || 0) +
         (state.battleBuffs?.startKpBonus || 0)
     );
     kpRef.current = startKp;
@@ -547,6 +522,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     enemyPhaseRef.current = 'duzen';
     setEnemyPhase('duzen');
     enemyPhaseTimerRef.current = 9.0;
+    bossNextTimerRef.current = 12.5;
+    bossChargeRef.current = null;
+    setBossWarning(null);
     finishedRef.current = false;
     setBannerMsg('⚔️ Çarpışma başladı! Piyade, Okçu ve Süvari emirlerini canlı yönet!');
     setPhase('fighting');
@@ -737,6 +715,82 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             setBannerMsg('⚠️ DÜŞMAN KANATTAN SARMAYA ÇALIŞIYOR! Piyade/Süvariyle karşıla!');
           } else {
             setBannerMsg('⚔️ Düşman yeniden saf tuttu — fırsat yarat!');
+          }
+        }
+
+        // Boss / Elite Enemy Commander Telegraphed Special Attacks (counter with right unit order for +2 KP!)
+        if (hasBossMechanics) {
+          if (bossChargeRef.current) {
+            bossChargeRef.current.timeLeft -= dt;
+            if (bossChargeRef.current.timeLeft <= 0) {
+              const kind = bossChargeRef.current.kind;
+              bossChargeRef.current = null;
+              setBossWarning(null);
+
+              const liveP = fightersRef.current.filter((f) => f.side !== 'enemy' && f.hp > 0);
+              const liveE = fightersRef.current.filter((f) => f.side === 'enemy' && f.hp > 0);
+              const countered =
+                (kind === 'ok_tufani' && infOrderRef.current === 'duvar') ||
+                (kind === 'demir_yarma' && infOrderRef.current === 'duvar') ||
+                (kind === 'kalkan_kenet' && cavOrderRef.current === 'kanat');
+
+              if (countered) {
+                sound.playShieldBlock();
+                kpRef.current = Math.min(10, kpRef.current + 2);
+                setKp(Math.floor(kpRef.current));
+                setBannerMsg(
+                  kind === 'ok_tufani'
+                    ? '✓ KALKAN DUVARI OK TUFANINI KIRDI! (+2 KP)'
+                    : kind === 'demir_yarma'
+                      ? '✓ YARMA PÜSKÜRTÜLDÜ! Düşman ağır sarsıldı (+2 KP)!'
+                      : '✓ KANAT KUŞATMASI DÜŞMAN KALKANINI DAĞITTI! (+2 KP)'
+                );
+                liveE.slice(0, 6).forEach((e) => {
+                  const backDmg = 24;
+                  e.hp = Math.max(0, e.hp - backDmg);
+                  e.hitFlash = 0.5;
+                  floatsRef.current.push({ x: e.x, y: e.y - 0.05, text: `-${backDmg}`, color: '#5eead4', life: 0.9 });
+                });
+              } else {
+                sound.playBattleCry();
+                shakeRef.current = 0.35;
+                setBannerMsg(
+                  kind === 'ok_tufani'
+                    ? '💥 DÜŞMAN OK TUFANI SAFLARINI VURDU!'
+                    : kind === 'demir_yarma'
+                      ? '💥 DÜŞMAN AĞIR YARMASI HATTINI SARSTI!'
+                      : '💥 DÜŞMAN DEMİR KALKANLA TOPARLANDI!'
+                );
+                if (kind === 'kalkan_kenet') {
+                  liveE.forEach((e) => {
+                    e.hp = Math.min(e.maxHp, e.hp + 28);
+                  });
+                } else {
+                  liveP.forEach((p) => {
+                    const hit = kind === 'ok_tufani' ? 22 : 26;
+                    p.hp = Math.max(0, p.hp - hit);
+                    p.hitFlash = 0.5;
+                    floatsRef.current.push({ x: p.x, y: p.y - 0.05, text: `-${hit}`, color: '#f87171', life: 0.9 });
+                  });
+                }
+              }
+            }
+          } else {
+            bossNextTimerRef.current -= dt;
+            if (bossNextTimerRef.current <= 0) {
+              bossNextTimerRef.current = 14 + Math.random() * 4;
+              const specials: BossSpecialKind[] = ['ok_tufani', 'demir_yarma', 'kalkan_kenet'];
+              const picked = specials[Math.floor(Math.random() * specials.length)];
+              bossChargeRef.current = { kind: picked, timeLeft: 3.6 };
+              sound.playAlert();
+              setBossWarning(
+                picked === 'ok_tufani'
+                  ? '⚠️ KOMUTAN HAMLESİ: OK TUFANI GELİYOR! → Piyadeyi KALKAN yap!'
+                  : picked === 'demir_yarma'
+                    ? '⚠️ KOMUTAN HAMLESİ: AĞIR YARMA! → Piyadeyi KALKAN yap!'
+                    : '⚠️ KOMUTAN HAMLESİ: DEMİR KALKAN! → Süvariyi KANAT yap!'
+              );
+            }
           }
         }
 
@@ -1199,9 +1253,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             <strong>{weatherDef.icon} {weatherDef.name} • {timeDef.icon} {timeDef.name}:</strong> {weatherDef.battleTip}
           </div>
 
-          <div className="section-label">Başlangıç Taktiği & Diziliş Seç (4 Taktik)</div>
-          <div className="formation-grid">
-            {PREP_FORMATIONS.map((f) => (
+          <div className="section-label">Bildiklerin Arasından Başlangıç Taktiği Seç</div>
+          <div className={`formation-grid ${availableFormations.length === 1 ? 'single-col' : ''}`}>
+            {availableFormations.map((f) => (
               <button
                 key={f.id}
                 type="button"
@@ -1272,7 +1326,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
 
       <div className="battle-canvas-wrap">
         <canvas ref={canvasRef} className="battle-canvas" />
-        <div className="battle-banner">{bannerMsg}</div>
+        <div className={`battle-banner ${bossWarning ? 'boss-alert' : ''}`}>
+          {bossWarning || bannerMsg}
+        </div>
         {rageActive > 0 && (
           <div className="buff-strip">
             <span className="buff-pill orange">🔥 Börü Narası {rageActive.toFixed(1)}s</span>

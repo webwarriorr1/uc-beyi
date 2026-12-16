@@ -38,7 +38,7 @@ export interface Soldier {
 }
 
 export type TradeGoodId = 'tuz' | 'kurk' | 'hali' | 'baharat' | 'demir_kulce';
-export type ConsumableId = 'merhem' | 'bileme' | 'kimiz' | 'boru' | 'sandik';
+export type ConsumableId = 'merhem' | 'bileme' | 'kimiz' | 'boru' | 'sandik' | 'cengname';
 
 export interface ConsumableDef {
   id: ConsumableId;
@@ -119,6 +119,7 @@ export interface RoamingEntity {
   toNodeId: string;
   progress: number; // 0..1
   speed: number;
+  isElite?: boolean;
 }
 
 export interface TribeState {
@@ -197,6 +198,8 @@ export interface MapNode {
     kereste: number;
     nam: number;
   };
+  garrisonLevel?: number; // 0..3 player stronghold garrison fortification
+  governorId?: CompanionId | null; // assigned companion governor
   description: string;
 }
 
@@ -275,6 +278,8 @@ export interface DialogueChoice {
     addRecruit?: boolean;
     giveItemId?: string;
     giveConsumableId?: ConsumableId;
+    removeRoamingId?: string;
+    unlockTacticId?: BattleFormation;
     damageSquad?: number;
     logText: string;
   };
@@ -291,7 +296,14 @@ export interface DialogueEvent {
   battleNodeId?: string;
 }
 
-export type BattleFormation = 'hilal' | 'kalkan' | 'hucum' | 'pusu';
+export type BattleFormation =
+  | 'hucum'
+  | 'kalkan'
+  | 'hilal'
+  | 'pusu'
+  | 'ates_kiskac'
+  | 'demir_kama'
+  | 'saltanat_hilali';
 
 export interface BattleCombatStats {
   durationSec: number;
@@ -379,6 +391,9 @@ export interface GameState {
   activeRaid: ActiveRaid | null;
   tournamentsWon: number;
   lastTournamentDay: number;
+  unlockedTactics?: BattleFormation[];
+  pendingDivan?: DialogueEvent | null;
+  lastDivanDay?: number;
 
   // Stats
   battlesWon: number;
@@ -392,6 +407,7 @@ export interface GameState {
   activeSkirmish: SkirmishTarget | null;
   lastBattleResult: BattleResultSummary | null;
   pendingRankUp?: { fromRank: RankId; toRank: RankId } | null;
+  pendingTacticUnlock?: { id: BattleFormation; reason: string } | null;
   logs: LogEntry[];
 
   // Settings

@@ -1067,30 +1067,38 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           ctx.textAlign = 'center';
           ctx.fillText(cTag, pt.x, pt.y + 23.5);
         } else {
+          if (r.isElite) {
+            ctx.fillStyle = 'rgba(220, 38, 38, 0.25)';
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y - 2, 18 + Math.sin(t * 4.5) * 2.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
           drawAnimatedWarrior(ctx, {
             x: pt.x,
             y: pt.y + 2,
-            scale: 0.76,
+            scale: r.isElite ? 0.86 : 0.74,
             facing: dir,
             mounted: true,
             isEnemy: true,
-            primaryColor: '#7f1d1d',
-            trimColor: '#fca5a5',
+            primaryColor: r.isElite ? '#581c87' : '#7f1d1d',
+            trimColor: r.isElite ? '#fbbf24' : '#fca5a5',
             walkPhase: t * 6.5,
+            bannerPhase: t * 2.4,
             attackSwing: 0,
             hitFlash: 0,
+            hasBanner: Boolean(r.isElite),
           });
-          const tag = `⚔ ${r.power}`;
-          ctx.font = '700 9.5px Inter, sans-serif';
+          const tag = r.isElite ? `🦅 ${r.power}` : `⚔ ${r.power}`;
+          ctx.font = '800 9.5px Inter, sans-serif';
           const tw = ctx.measureText(tag).width + 12;
-          ctx.fillStyle = 'rgba(90, 14, 14, 0.94)';
+          ctx.fillStyle = r.isElite ? 'rgba(76, 16, 88, 0.95)' : 'rgba(90, 14, 14, 0.94)';
           ctx.beginPath();
           ctx.roundRect(pt.x - tw / 2, pt.y + 8, tw, 15, 6);
           ctx.fill();
-          ctx.strokeStyle = '#f87171';
-          ctx.lineWidth = 1.1;
+          ctx.strokeStyle = r.isElite ? '#fbbf24' : '#f87171';
+          ctx.lineWidth = r.isElite ? 1.4 : 1.1;
           ctx.stroke();
-          ctx.fillStyle = '#fecaca';
+          ctx.fillStyle = r.isElite ? '#fef3c7' : '#fecaca';
           ctx.textAlign = 'center';
           ctx.fillText(tag, pt.x, pt.y + 18.5);
         }

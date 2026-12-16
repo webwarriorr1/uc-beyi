@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  assignNodeGovernor,
   buyConsumable,
   buyEquipment,
   buySupply,
@@ -38,6 +39,7 @@ import {
   tribeDiplomacyAction,
   unequipSlot,
   upgradeBuilding,
+  upgradeNodeGarrison,
   useConsumable,
 } from './engine/gameLogic';
 import {
@@ -54,7 +56,19 @@ import {
   buildSettlementNpcDialogue,
   rollRoadEvent,
 } from './data/events';
-import { BUILDINGS, DAYS_PER_SEASON, RANKS, REGIONS, SEASON_INFO, SOLDIER_ROLES, TIME_INFO, WEATHER_INFO } from './data/worldData';
+import {
+  BUILDINGS,
+  COMPANIONS,
+  DAYS_PER_SEASON,
+  GARRISON_SPECS,
+  RANKS,
+  REGIONS,
+  SEASON_INFO,
+  SOLDIER_ROLES,
+  TIME_INFO,
+  WAR_TACTICS,
+  WEATHER_INFO,
+} from './data/worldData';
 import { sound } from './engine/sound';
 import { checkForFreshBuild, forceFreshReload } from './version';
 import { ActionVignetteModal, ActiveVignette } from './components/ActionVignetteModal';
@@ -574,6 +588,22 @@ export function App() {
     }
   }, [state.pendingRankUp, state.lastBattleResult, activeBattleNode, state.activeSkirmish]);
 
+  // Show an inspiring Seljuk-turquoise discovery banner whenever the player learns a hidden War Tactic!
+  useEffect(() => {
+    if (state.pendingTacticUnlock && !activeBattleNode && !state.activeSkirmish) {
+      const td = WAR_TACTICS[state.pendingTacticUnlock.id];
+      if (td) {
+        sound.playQuestAccept();
+        showQuestBanner(
+          'accepted',
+          `Yeni Savaş Taktiği: ${td.name}`,
+          `${td.bonus} — ${state.pendingTacticUnlock.reason}`
+        );
+      }
+      setState((s) => ({ ...s, pendingTacticUnlock: null }));
+    }
+  }, [state.pendingTacticUnlock, activeBattleNode, state.activeSkirmish]);
+
   // Detect newly accepted or newly completed quests (Main & NPC) -> cinematic banner + dedicated SFX!
   useEffect(() => {
     if (inMenu || !state.started) {
@@ -917,6 +947,29 @@ export function App() {
                 </button>
               )}
 
+              {/* ROYAL DIVAN COUNCIL ALERT (Oba Beyi+ Governance Decisions!) */}
+              {state.pendingDivan && !state.activeRaid && !activeMarch && !selectedNode && (
+                <div className="divan-alert-bar">
+                  <div className="raid-text">
+                    <strong>📜 DİVAN TOPLANTISI BEKLİYOR!</strong>
+                    <small>{state.pendingDivan.speakerName} huzuruna çıktı — fermanını ver!</small>
+                  </div>
+                  <button
+                    className="btn-sm primary"
+                    onClick={() => {
+                      sound.playGate();
+                      setState((s) => ({
+                        ...s,
+                        activeDialogue: s.pendingDivan || null,
+                        pendingDivan: null,
+                      }));
+                    }}
+                  >
+                    Divanı Aç
+                  </button>
+                </div>
+              )}
+
               {/* CONTEXTUAL NODE POPOVER WHEN USER TAPS A SETTLEMENT */}
               {selectedNode && mapView === 'region' && (
                 <div className="node-popover">
@@ -939,6 +992,69 @@ export function App() {
                       ⚔ Düşman Gücü: <strong>{selectedNode.enemyPower}</strong> • Senin Gücün: <strong>{squadPower}</strong>
                     </div>
                   )}
+
+                  {/* STRONGHOLD GARRISON & COMPANION GOVERNOR MANAGEMENT */}
+                  {selectedNode.controlledBy === 'player' && selectedNode.id !== 'player_oba' && (() => {
+                    const gLv = selectedNode.garrisonLevel || 0;
+                    const nextG = gLv < GARRISON_SPECS.length ? GARRISON_SPECS[gLv] : null;
+                    const disc = state.companions?.includes('balaban') ? 0.85 : 1.0;
+                    const gAkce = nextG ? Math.round(nextG.akce * disc) : 0;
+                    const gKer = nextG ? Math.max(1, Math.round(nextG.kereste * disc)) : 0;
+                    const gDem = nextG ? Math.max(1, Math.round(nextG.demir * disc)) : 0;
+                    const canUp = !!nextG && state.akce >= gAkce && state.kereste >= gKer && state.demir >= gDem;
+                    const curGov = selectedNode.governorId ? COMPANIONS[selectedNode.governorId] : null;
+                    const myComps = state.companions || [];
+
+                    return (
+                      <div className="stronghold-mgmt">
+                        <div className="sh-row">
+                          <div>
+                            <strong>🏰 Garnizon Sv.{gLv}/3</strong>
+                            <small>
+                              {gLv > 0 ? `+${GARRISON_SPECS[gLv - 1].dailyTax}🪙/gün` : 'Henüz kurulmadı'}
+                              {gLv >= 3 ? ' • Baskınları otomatik kırar!' : ''}
+                            </small>
+                          </div>
+                          {nextG ? (
+                            <button
+                              className="btn-sm primary"
+                              disabled={!canUp}
+                              onClick={() => {
+                                sound.playBuild();
+                                setState((s) => upgradeNodeGarrison(s, selectedNode.id));
+                              }}
+                            >
+                              Sv.{nextG.level} ({gAkce}🪙 {gKer}🪵 {gDem}⛓️)
+                            </button>
+                          ) : (
+                            <span className="lv-pill done-text">Azami ✓</span>
+                          )}
+                        </div>
+                        <div className="sh-gov">
+                          <small>
+                            👑 Vali: <strong>{curGov ? `${curGov.name} (${curGov.id === 'yunus' ? '+%35 Vergi' : curGov.id === 'balaban' ? 'Kale Savunması' : 'Düzen'})` : 'Atanmadı'}</strong>
+                          </small>
+                          <div className="gov-pills">
+                            {myComps.map((cid) => {
+                              const activeGov = selectedNode.governorId === cid;
+                              return (
+                                <button
+                                  key={cid}
+                                  className={`gov-chip ${activeGov ? 'active' : ''}`}
+                                  onClick={() => {
+                                    sound.playClick();
+                                    setState((s) => assignNodeGovernor(s, selectedNode.id, activeGov ? null : cid));
+                                  }}
+                                >
+                                  {COMPANIONS[cid].name.split(' ')[0]}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <div className="pop-actions">
                     {selectedNode.id === currentNode.id ? (

@@ -1,10 +1,12 @@
 import {
+  BOOK_TACTIC_ORDER,
   BUILDINGS,
   CARAVAN_COST,
   COMPANIONS,
   CONSUMABLES,
   DAYS_PER_SEASON,
   EQUIPMENT_CATALOG,
+  GARRISON_SPECS,
   getRankDef,
   getRankIndex,
   hasReachedRank,
@@ -19,11 +21,13 @@ import {
   TIME_INFO,
   TRADE_GOODS,
   TURKMEN_NAMES,
+  WAR_TACTICS,
   WEATHER_INFO,
 } from '../data/worldData';
-import { buildPreBattleParley, computeQuickSquadPower } from '../data/events';
+import { buildPreBattleParley, computeQuickSquadPower, rollDivanPetition } from '../data/events';
 import {
   BattleCombatStats,
+  BattleFormation,
   BattleResultSummary,
   BuildingId,
   CompanionId,
@@ -159,7 +163,9 @@ export function getCargoWeightAndCap(state: GameState): { used: number; cap: num
 export function spawnRegionWarbands(
   nodes: GameState['nodes'],
   regionId: RegionId,
-  existing: RoamingEntity[]
+  existing: RoamingEntity[],
+  rank: RankId = 'adsiz_alp',
+  playerPower = 60
 ): RoamingEntity[] {
   const regionNodes = nodes.filter((n) => n.regionId === regionId);
   if (regionNodes.length < 2) return existing;
@@ -167,43 +173,69 @@ export function spawnRegionWarbands(
   const list = [...existing];
   const patrolsHere = list.filter((r) => r.regionId === regionId && r.kind === 'patrol');
   const caravansHere = list.filter((r) => r.regionId === regionId && r.kind === 'caravan');
+  const rIdx = getRankIndex(rank);
 
   const warbandTemplates: Record<RegionId, { names: string[]; minP: number; maxP: number }> = {
     bati_uc: {
-      names: ['Kızıl Dere Çapulcuları', 'Orman Haydutları', 'Tekfur Öncü Kolu', 'Sınır Yağmacıları'],
+      names: ['Kızıl Dere Çapulcuları', 'Orman Haydutları', 'Sınır Yağmacıları'],
       minP: 34,
-      maxP: 54,
+      maxP: 56,
     },
     ic_bozkir: {
-      names: ['Sarpkaya Haramiləri', 'Kervan Basan Çete', 'Bozkır Çapulcuları', 'Demir Yolu Eşkıyası'],
+      names: ['Sarpkaya Haramiləri', 'Kervan Basan Çete', 'Demir Yolu Eşkıyası'],
       minP: 68,
-      maxP: 102,
+      maxP: 104,
     },
     kuzey_sinir: {
-      names: ['Tekfur Keşif Müfrezesi', 'İznik Süvari Kolu', 'Noyan Öncüleri', 'Kuzey Akıncı Haydutları'],
+      names: ['Tekfur Keşif Müfrezesi', 'İznik Süvari Kolu', 'Kuzey Akıncı Haydutları'],
       minP: 120,
       maxP: 175,
     },
   };
 
+  // Rank-scaled Elite Challengers so higher-ranked Beys & Sultans ALWAYS face worthy, thrilling armies!
+  const eliteByRank: { names: string[]; minP: number; maxP: number }[] = [
+    { names: ['Kızıl Dere Öncüleri', 'Çamlıbel Çetesi'], minP: 42, maxP: 64 },
+    { names: ['Tekfur Sınır Müfrezesi', 'Zırhlı Harami Kolu'], minP: 68, maxP: 102 },
+    { names: ['Tekfur Öncü Alayı', 'Kervan Avcıları'], minP: 98, maxP: 148 },
+    { names: ['Zırhlı Tekfur Alayı', 'Rakip Sancak Akıncıları'], minP: 158, maxP: 238 },
+    { names: ['Bizans Katafrakt Birliği', 'Moğol Noyan Öncüleri'], minP: 240, maxP: 340 },
+    { names: ['İmparatorluk Katafrakt Ordusu', 'Büyük Moğol Tümeni', 'İsyancı Uç Beyi Alayı'], minP: 330, maxP: 460 },
+  ];
+
   const tmpl = warbandTemplates[regionId];
-  // Always keep 2 live enemy warbands visibly patrolling every region!
+  const eliteTmpl = eliteByRank[Math.min(eliteByRank.length - 1, rIdx)];
+  const hasElite = patrolsHere.some((p) => p.isElite);
+
+  // Keep 2 patrolling warbands per region: 1 regional local band + 1 Rank-Scaled Elite Challenger!
   let needed = Math.max(0, 2 - patrolsHere.length);
+  let spawnEliteNext = !hasElite && rIdx >= 1;
   while (needed > 0) {
     const a = regionNodes[Math.floor(Math.random() * regionNodes.length)];
     const others = regionNodes.filter((n) => n.id !== a.id);
     const b = others[Math.floor(Math.random() * others.length)];
-    const power = Math.round(tmpl.minP + Math.random() * (tmpl.maxP - tmpl.minP));
+    const makeElite = spawnEliteNext;
+    spawnEliteNext = false;
+
+    const src = makeElite ? eliteTmpl : tmpl;
+    let power = Math.round(src.minP + Math.random() * (src.maxP - src.minP));
+    if (makeElite && playerPower > 0) {
+      // Gently align elite challengers near player's actual army strength (0.85x–1.18x)
+      const targetBand = Math.round(playerPower * (0.86 + Math.random() * 0.3));
+      power = Math.max(src.minP, Math.round(power * 0.45 + targetBand * 0.55));
+    }
+
     list.push({
       id: `roam_pat_${regionId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       kind: 'patrol',
       regionId,
-      name: tmpl.names[Math.floor(Math.random() * tmpl.names.length)],
+      name: src.names[Math.floor(Math.random() * src.names.length)],
       power,
       fromNodeId: a.id,
       toNodeId: b.id,
       progress: 0.1 + Math.random() * 0.45,
       speed: 0.008 + Math.random() * 0.005,
+      isElite: makeElite,
     });
     needed--;
   }
@@ -259,7 +291,7 @@ export function createInitialState(): GameState {
     cargo: { tuz: 0, kurk: 0, hali: 0, baharat: 0, demir_kulce: 0 },
     equipped: { weapon: starterSword ? { ...starterSword, upgradeLevel: 0 } : null, armor: null, helmet: starterHelm ? { ...starterHelm, upgradeLevel: 0 } : null, mount: null },
     inventory: [],
-    consumables: { merhem: 2, bileme: 1, kimiz: 1, boru: 0, sandik: 1 },
+    consumables: { merhem: 2, bileme: 1, kimiz: 1, boru: 0, sandik: 1, cengname: 0 },
     battleBuffs: { atkBoost: false, startKpBonus: 0 },
 
     activeRegionId: 'bati_uc',
@@ -281,6 +313,9 @@ export function createInitialState(): GameState {
     activeRaid: null,
     tournamentsWon: 0,
     lastTournamentDay: 0,
+    unlockedTactics: ['hucum'],
+    pendingDivan: null,
+    lastDivanDay: 0,
 
     battlesWon: 0,
     battlesLost: 0,
@@ -422,11 +457,18 @@ export function getDailyPassiveIncome(state: GameState): {
   else if (state.buildings.sur >= 3) akce += 45;
 
   for (const n of state.nodes) {
-    if (n.controlledBy === 'player' && n.dailyIncome) {
-      akce += n.dailyIncome.akce || 0;
-      azik += n.dailyIncome.azik || 0;
-      demir += n.dailyIncome.demir || 0;
-      kereste += n.dailyIncome.kereste || 0;
+    if (n.controlledBy === 'player') {
+      const govTaxMult = n.governorId === 'yunus' ? 1.35 : 1.0;
+      if (n.dailyIncome) {
+        akce += Math.round((n.dailyIncome.akce || 0) * govTaxMult);
+        azik += n.dailyIncome.azik || 0;
+        demir += n.dailyIncome.demir || 0;
+        kereste += n.dailyIncome.kereste || 0;
+      }
+      if (n.garrisonLevel && n.garrisonLevel > 0) {
+        const gSpec = GARRISON_SPECS[n.garrisonLevel - 1];
+        if (gSpec) akce += Math.round(gSpec.dailyTax * govTaxMult);
+      }
     }
   }
 
@@ -579,6 +621,27 @@ export function syncRankAndQuests(state: GameState): GameState {
     next.logs = addLog(next, 'ZAFER! Kızıl Bozkır Ordugâhı düştü — Anadolu’nun Uç Beyi sensin!', 'good');
   }
 
+  // Organic Hidden Battle Tactic Discovery (NO spoiler count shown — learned from battle experience & ascension!)
+  const knownTactics: BattleFormation[] =
+    next.unlockedTactics && next.unlockedTactics.length > 0 ? [...next.unlockedTactics] : ['hucum'];
+  let newlyLearned: { id: BattleFormation; reason: string } | null = null;
+  if (next.battlesWon >= 2 && !knownTactics.includes('kalkan')) {
+    knownTactics.push('kalkan');
+    newlyLearned = { id: 'kalkan', reason: 'Meydan muharebelerindeki tecrübenden yeni taktik keşfettin!' };
+  } else if (next.battlesWon >= 5 && !knownTactics.includes('pusu')) {
+    knownTactics.push('pusu');
+    newlyLearned = { id: 'pusu', reason: 'Bozkır savaşlarının kadim sırrını meydanda bizzat çözdün!' };
+  } else if (hasReachedRank(next.rank, 'uc_beyi') && !knownTactics.includes('saltanat_hilali')) {
+    knownTactics.push('saltanat_hilali');
+    newlyLearned = { id: 'saltanat_hilali', reason: 'Yüksek komutanlık rütbenle büyük Saltanat düzenini öğrendin!' };
+  }
+  next.unlockedTactics = knownTactics;
+  if (newlyLearned) {
+    const td = WAR_TACTICS[newlyLearned.id];
+    next.pendingTacticUnlock = newlyLearned;
+    next.logs = addLog(next, `📜 YENİ SAVAŞ TAKTİĞİ ÖĞRENDİN: ${td.name} (${td.bonus})!`, 'good');
+  }
+
   return next;
 }
 
@@ -685,14 +748,31 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       };
     });
 
-    // Always maintain active roaming enemy warbands & occasional caravans in the active region!
+    // Always maintain active roaming enemy warbands (rank-scaled elites + local bands) & caravans!
     let currentRoamers = (next.roamingEntities || [])
       .filter((r) => r.progress < 0.85)
       .map((r) => ({ ...r, progress: r.progress + 0.25 }));
-    currentRoamers = spawnRegionWarbands(next.nodes, next.activeRegionId, currentRoamers);
+    const curPow = computeQuickSquadPower(next);
+    currentRoamers = spawnRegionWarbands(next.nodes, next.activeRegionId, currentRoamers, next.rank, curPow);
     next.roamingEntities = currentRoamers;
 
-    // Fortress Raid countdown or new Raid event on captured player strongholds!
+    // Royal Beylik / Saltanat Divanı Council Petition (Oba Beyi+ every ~3 days!)
+    if (
+      hasReachedRank(next.rank, 'akinci_beyi') &&
+      !next.pendingDivan &&
+      next.day - (next.lastDivanDay || 0) >= 3 &&
+      Math.random() < 0.55
+    ) {
+      next.pendingDivan = rollDivanPetition(next);
+      next.lastDivanDay = next.day;
+      next.logs = addLog(
+        next,
+        `📜 DİVAN TOPLANTISI: Otağında seni bekleyen bir mesele var (${next.pendingDivan.speakerName})!`,
+        'info'
+      );
+    }
+
+    // Fortress Raid countdown or new Rank-Scaled Raid event on captured player strongholds!
     if (next.activeRaid) {
       const left = next.activeRaid.daysLeft - 1;
       if (left <= 0) {
@@ -714,19 +794,39 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       );
       if (playerStrongholds.length > 0) {
         const target = playerStrongholds[Math.floor(Math.random() * playerStrongholds.length)];
-        next.activeRaid = {
-          nodeId: target.id,
-          nodeName: target.name,
-          regionId: target.regionId,
-          enemyPower: Math.round((target.enemyPower || 55) * 0.78),
-          enemyName: `${target.name} Baskıncıları`,
-          daysLeft: 3,
-        };
-        next.logs = addLog(
-          next,
-          `🚨 BASKIN HABERİ! Düşman ${target.name} üzerine yürüyor (3 gün içinde savun veya garnizon öde)!`,
-          'warn'
-        );
+        const gLv = target.garrisonLevel || 0;
+        const gMult = gLv > 0 ? GARRISON_SPECS[gLv - 1].raidMult : 1.0;
+        const balabanGovMult = target.governorId === 'balaban' ? 0.72 : 1.0;
+        const rankScale = getRankIndex(next.rank) * 24;
+        const raidPower = Math.round(((target.enemyPower || 55) * 0.8 + rankScale) * gMult * balabanGovMult);
+
+        // Lv 3 Garrison (or Lv 2 + Balaban Governor) automatically repels weak raids!
+        if (gLv >= 3 || (gLv >= 2 && target.governorId === 'balaban')) {
+          next.akce += 35;
+          next.nam += 8;
+          next.logs = addLog(
+            next,
+            `🏰 GARNİZON ZAFERİ! ${target.name} muhafızların düşman baskınını kendiliğinden püskürttü (+35 Akçe, +8 Nam)!`,
+            'good'
+          );
+        } else {
+          next.activeRaid = {
+            nodeId: target.id,
+            nodeName: target.name,
+            regionId: target.regionId,
+            enemyPower: Math.max(38, raidPower),
+            enemyName:
+              getRankIndex(next.rank) >= 4
+                ? `${target.name} Tekfur Akıncıları`
+                : `${target.name} Baskıncıları`,
+            daysLeft: gLv >= 1 ? 4 : 3,
+          };
+          next.logs = addLog(
+            next,
+            `🚨 BASKIN HABERİ! Düşman ${target.name} üzerine yürüyor (${next.activeRaid.daysLeft} gün içinde savun veya garnizon öde)!`,
+            'warn'
+          );
+        }
       }
     }
 
@@ -764,7 +864,13 @@ export function travelToRegion(state: GameState, regionId: RegionId): GameState 
   };
   const regTravel = getRegionTravelDetails(state, state.activeRegionId, regionId);
   next = advanceDay(next, regTravel.phases);
-  next.roamingEntities = spawnRegionWarbands(next.nodes, regionId, next.roamingEntities || []);
+  next.roamingEntities = spawnRegionWarbands(
+    next.nodes,
+    regionId,
+    next.roamingEntities || [],
+    next.rank,
+    computeQuickSquadPower(next)
+  );
   next.logs = addLog(
     next,
     `${reg.name} bölgesine uzun seferle ulaşıldı (${regTravel.label}, ${WEATHER_INFO[next.weather].name}).`,
@@ -1013,11 +1119,28 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
     }
 
     if (e.giveConsumableId) {
-      const curCons = next.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0 };
+      const curCons = next.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0, cengname: 0 };
       next.consumables = {
         ...curCons,
         [e.giveConsumableId]: (curCons[e.giveConsumableId] || 0) + 1,
       };
+    }
+
+    if (e.removeRoamingId) {
+      next.roamingEntities = (next.roamingEntities || []).filter((r) => r.id !== e.removeRoamingId);
+    }
+
+    if (e.unlockTacticId) {
+      const known: BattleFormation[] =
+        next.unlockedTactics && next.unlockedTactics.length > 0 ? [...next.unlockedTactics] : ['hucum'];
+      if (!known.includes(e.unlockTacticId)) {
+        known.push(e.unlockTacticId);
+        next.unlockedTactics = known;
+        next.pendingTacticUnlock = {
+          id: e.unlockTacticId,
+          reason: 'Kadim savaş bilgisinden yeni taktik öğrendin!',
+        };
+      }
     }
 
     next.logs = addLog(next, e.logText, (e.moral || 0) < 0 ? 'warn' : 'good');
@@ -1841,10 +1964,40 @@ export function forgeUpgradeEquipped(
 }
 
 export function useConsumable(state: GameState, id: ConsumableId): { state: GameState; message: string } {
-  const curCons = state.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0 };
+  const curCons = state.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0, cengname: 0 };
   if ((curCons[id] || 0) <= 0) return { state, message: '' };
 
   const nextCons = { ...curCons, [id]: curCons[id] - 1 };
+
+  if (id === 'cengname') {
+    const known: BattleFormation[] =
+      state.unlockedTactics && state.unlockedTactics.length > 0 ? [...state.unlockedTactics] : ['hucum'];
+    const nextBookTactic = BOOK_TACTIC_ORDER.find((tid) => !known.includes(tid));
+    if (nextBookTactic) {
+      known.push(nextBookTactic);
+      const td = WAR_TACTICS[nextBookTactic];
+      const next = syncRankAndQuests({
+        ...state,
+        consumables: nextCons,
+        unlockedTactics: known,
+        nam: state.nam + 10,
+        pendingTacticUnlock: {
+          id: nextBookTactic,
+          reason: 'Cengname Risalesi’ni okuyarak kadim bir meydan taktiği öğrendin!',
+        },
+        logs: addLog(state, `📜 Cengname okundu! Yeni savaş taktiği öğrenildi: ${td.name} (${td.bonus})!`, 'good'),
+      });
+      return { state: next, message: `📜 Yeni Taktik Öğrendin: ${td.name}!` };
+    }
+    const next = syncRankAndQuests({
+      ...state,
+      consumables: nextCons,
+      nam: state.nam + 15,
+      soldiers: state.soldiers.map((s) => ({ ...s, xp: s.xp + 24 })),
+      logs: addLog(state, '📜 Cengname tekrar mütalaa edildi: Tüm birlik +24 XP, +15 Nam!', 'good'),
+    });
+    return { state: next, message: '📜 Birlik +24 XP ve +15 Nam kazandı!' };
+  }
 
   if (id === 'merhem') {
     const next: GameState = {
@@ -1927,12 +2080,66 @@ export function buyConsumable(state: GameState, id: ConsumableId, discount = 1):
   if (!def || id === 'sandik') return state;
   const price = Math.round(def.price * discount);
   if (state.akce < price) return state;
-  const curCons = state.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0 };
+  const curCons = state.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0, cengname: 0 };
   return {
     ...state,
     akce: state.akce - price,
     consumables: { ...curCons, [id]: (curCons[id] || 0) + 1 },
     logs: addLog(state, `${def.icon} ${def.name} alındı (-${price} Akçe).`, 'info'),
+  };
+}
+
+export function upgradeNodeGarrison(state: GameState, nodeId: string): GameState {
+  const node = state.nodes.find((n) => n.id === nodeId);
+  if (!node || node.controlledBy !== 'player' || node.id === 'player_oba') return state;
+  const curLv = node.garrisonLevel || 0;
+  if (curLv >= GARRISON_SPECS.length) return state;
+  const spec = GARRISON_SPECS[curLv];
+  const disc = state.companions?.includes('balaban') ? 0.85 : 1.0;
+  const akceCost = Math.round(spec.akce * disc);
+  const keresteCost = Math.max(1, Math.round(spec.kereste * disc));
+  const demirCost = Math.max(1, Math.round(spec.demir * disc));
+  if (state.akce < akceCost || state.kereste < keresteCost || state.demir < demirCost) return state;
+
+  return syncRankAndQuests({
+    ...state,
+    akce: state.akce - akceCost,
+    kereste: state.kereste - keresteCost,
+    demir: state.demir - demirCost,
+    nam: state.nam + 12,
+    nodes: state.nodes.map((n) => (n.id === nodeId ? { ...n, garrisonLevel: curLv + 1 } : n)),
+    logs: addLog(
+      state,
+      `🏰 ${node.name} Garnizonu yükseltildi: ${spec.title} (+${spec.dailyTax} Akçe/gün vergi)!`,
+      'good'
+    ),
+  });
+}
+
+export function assignNodeGovernor(
+  state: GameState,
+  nodeId: string,
+  companionId: CompanionId | null
+): GameState {
+  const node = state.nodes.find((n) => n.id === nodeId);
+  if (!node || node.controlledBy !== 'player' || node.id === 'player_oba') return state;
+  if (companionId && !(state.companions || []).includes(companionId)) return state;
+  const compName = companionId ? COMPANIONS[companionId].name : 'Vali Kaldırıldı';
+  return {
+    ...state,
+    nodes: state.nodes.map((n) => {
+      if (n.id === nodeId) return { ...n, governorId: companionId };
+      // Each companion can govern 1 stronghold at a time
+      if (companionId && n.governorId === companionId) return { ...n, governorId: null };
+      return n;
+    }),
+    logs: addLog(
+      state,
+      companionId
+        ? `👑 ${compName}, ${node.name} Valisi olarak atandı!`
+        : `${node.name} valiliği boşaltıldı.`,
+      'good'
+    ),
   };
 }
 

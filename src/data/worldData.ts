@@ -1,4 +1,5 @@
 import {
+  BattleFormation,
   BuildingId,
   CompanionDef,
   CompanionId,
@@ -570,7 +571,106 @@ export const CONSUMABLES: Record<ConsumableId, ConsumableDef> = {
     description: 'Savaşlardan ve yol olaylarından düşen kilitli sandık — açınca Akçe, Demir ve sürpriz ekipman çıkar!',
     useLabel: 'Sandığı Aç!',
   },
+  cengname: {
+    id: 'cengname',
+    name: 'Cengname (Savaş Kitabı)',
+    icon: '📜',
+    price: 95,
+    description: 'Eski komutanların savaş hatıraları ve gizli meydan taktikleri. Envanterde okuyarak yeni bir savaş taktiği keşfet!',
+    useLabel: 'Kitabı Oku 📖',
+  },
 };
+
+export interface WarTacticDef {
+  id: BattleFormation;
+  name: string;
+  bonus: string;
+  desc: string;
+  defaults: ['duvar' | 'hucum' | 'geri', 'yaylim' | 'serbest' | 'geri', 'kanat' | 'yarma' | 'ricat'];
+  infHpMult?: number;
+  infAtkMult?: number;
+  arcAtkMult?: number;
+  cavAtkMult?: number;
+  cavHpMult?: number;
+  extraKp?: number;
+}
+
+export const WAR_TACTICS: Record<BattleFormation, WarTacticDef> = {
+  hucum: {
+    id: 'hucum',
+    name: '⚔️ Öncü Safı',
+    bonus: '+%12 Yakın Hasar',
+    desc: 'Temel meydan düzeni: piyade ve atlılar doğrudan düşman hattına yürür.',
+    defaults: ['hucum', 'serbest', 'yarma'],
+    infAtkMult: 1.12,
+    cavAtkMult: 1.12,
+  },
+  kalkan: {
+    id: 'kalkan',
+    name: '🛡️ Kalkan Duvarı',
+    bonus: '+%24 Piyade Canı',
+    desc: 'Kalkanları kenetleyip düşman hücumunu kırar, arkadan yaylım ateşi açar.',
+    defaults: ['duvar', 'yaylim', 'ricat'],
+    infHpMult: 1.24,
+  },
+  hilal: {
+    id: 'hilal',
+    name: '🌙 Hilal & Kanat',
+    bonus: '+%18 Süvari Hasarı',
+    desc: 'Piyade merkezi oyalarken atlılar kanatlardan düşman okçularını sarar.',
+    defaults: ['duvar', 'serbest', 'kanat'],
+    cavAtkMult: 1.18,
+    cavHpMult: 1.12,
+  },
+  pusu: {
+    id: 'pusu',
+    name: '🏹 Sahte Ricat',
+    bonus: '+%22 Okçu • +2 KP',
+    desc: 'Geri çekilir gibi yapıp düşmanı yoğun ok menziline ve pusu ateşine çeker.',
+    defaults: ['geri', 'yaylim', 'ricat'],
+    arcAtkMult: 1.22,
+    extraKp: 2,
+  },
+  ates_kiskac: {
+    id: 'ates_kiskac',
+    name: '🔥 Ateşli Kıskaç',
+    bonus: '+%18 Okçu • +%14 Piyade',
+    desc: 'Yoğun ok yaylımıyla düşman düzenini dağıtıp iki yandan sıkıştırır.',
+    defaults: ['hucum', 'yaylim', 'kanat'],
+    arcAtkMult: 1.18,
+    infAtkMult: 1.14,
+  },
+  demir_kama: {
+    id: 'demir_kama',
+    name: '⚡ Demir Kama',
+    bonus: '+%26 Süvari • +%15 Piyade',
+    desc: 'Ağır zırhlı kama dizilişiyle düşmanın merkezini tek darbede yarar.',
+    defaults: ['hucum', 'serbest', 'yarma'],
+    cavAtkMult: 1.26,
+    infAtkMult: 1.15,
+  },
+  saltanat_hilali: {
+    id: 'saltanat_hilali',
+    name: '👑 Saltanat Hilali',
+    bonus: '+%24 Tüm Ordu • +2 KP',
+    desc: 'Büyük Uç Beyleri ve Sultanların kusursuz üç kollu meydan kuşatması.',
+    defaults: ['duvar', 'yaylim', 'kanat'],
+    infHpMult: 1.22,
+    infAtkMult: 1.24,
+    arcAtkMult: 1.24,
+    cavAtkMult: 1.24,
+    cavHpMult: 1.16,
+    extraKp: 2,
+  },
+};
+
+export const BOOK_TACTIC_ORDER: BattleFormation[] = ['hilal', 'ates_kiskac', 'demir_kama'];
+
+export const GARRISON_SPECS = [
+  { level: 1, title: 'Gözcü Garnizonu', akce: 65, kereste: 4, demir: 2, dailyTax: 10, raidMult: 0.85 },
+  { level: 2, title: 'Zırhlı Kule Muhafızı', akce: 145, kereste: 8, demir: 6, dailyTax: 22, raidMult: 0.68 },
+  { level: 3, title: 'Aşılmaz Hisar Alayı', akce: 260, kereste: 14, demir: 12, dailyTax: 40, raidMult: 0.45 },
+];
 
 export const TRADE_GOODS: Record<TradeGoodId, TradeGoodDef> = {
   tuz: { id: 'tuz', name: 'Kaya Tuzu', icon: '🧂', basePrice: 18, hint: 'Büyük şehir ve hanlarda ucuz, obalarda kârlı.' },

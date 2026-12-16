@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GameState } from '../types/game';
+import { getRankIndex } from '../data/worldData';
 import { drawAnimatedWarrior } from '../engine/warriorRenderer';
 import { sound } from '../engine/sound';
 import { Shield, Swords, Flame, Trophy, X } from 'lucide-react';
@@ -13,11 +14,13 @@ interface ArenaDuelModalProps {
   onClose: () => void;
 }
 
-const OPPONENTS = [
-  'Söğütlü Demirci Kalfa',
-  'Kütahyalı Pehlivan',
-  'Karahisar Çavuşu',
-  'Bozkır Şampiyonu Sungur',
+const RANK_OPPONENTS: { name: string; hp: number; dmgBonus: number }[] = [
+  { name: 'Söğütlü Demirci Kalfa', hp: 92, dmgBonus: 0 },
+  { name: 'Bursa Subaşı Yaveri', hp: 108, dmgBonus: 3 },
+  { name: 'Karahisar Kılıç Çavuşu', hp: 124, dmgBonus: 6 },
+  { name: 'Tekfur Şövalyesi Niketas', hp: 142, dmgBonus: 9 },
+  { name: 'Bozkır Başpehlivanı Sungur', hp: 162, dmgBonus: 12 },
+  { name: 'İmparatorluk Hassa Şampiyonu', hp: 185, dmgBonus: 15 },
 ];
 
 const MOVE_META: Record<Move, { label: string; beats: Move; hint: string }> = {
@@ -43,13 +46,14 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
   onFinish,
   onClose,
 }) => {
+  const rankTierIdx = Math.min(RANK_OPPONENTS.length - 1, getRankIndex(state.rank));
+  const oppDef = RANK_OPPONENTS[rankTierIdx];
+  const heroMaxHp = 100 + rankTierIdx * 14 + (state.equipped.armor?.defBonus || 0) * 2;
   const [phase, setPhase] = useState<'wager' | 'duel' | 'done'>('wager');
   const [wager, setWager] = useState<number>(0);
-  const [opponentName] = useState(
-    () => OPPONENTS[Math.floor(Math.random() * OPPONENTS.length)]
-  );
-  const [playerHp, setPlayerHp] = useState(100);
-  const [enemyHp, setEnemyHp] = useState(100);
+  const [opponentName] = useState(() => oppDef.name);
+  const [playerHp, setPlayerHp] = useState(heroMaxHp);
+  const [enemyHp, setEnemyHp] = useState(oppDef.hp);
   const [nextEnemyMove, setNextEnemyMove] = useState<Move>(() => pickMove());
   const [telegraphAccurate, setTelegraphAccurate] = useState<boolean>(true);
   const [shownHintMove, setShownHintMove] = useState<Move>(() => pickMove());
@@ -78,10 +82,10 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
   const beginDuel = (chosenWager: number) => {
     sound.playHorn();
     setWager(chosenWager);
-    setPlayerHp(100);
-    setEnemyHp(100);
+    setPlayerHp(heroMaxHp);
+    setEnemyHp(oppDef.hp);
     rollNextRound();
-    setRoundLog('Halk tezahürat ediyor! Rakibin duruşunu okuyup hamleni yap!');
+    setRoundLog(`Halk tezahürat ediyor! Rakibin ${oppDef.name} — duruşunu okuyup hamleni yap!`);
     setPhase('duel');
   };
 
@@ -108,7 +112,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
       setRoundLog(`🔥 MÜTHİŞ! ${MOVE_META[playerMove].label} ile rakibin hamlesini bozdun (-${dmg} Can)!`);
     } else if (MOVE_META[enemyMove].beats === playerMove) {
       // Enemy wins exchange
-      const dmg = 24;
+      const dmg = 22 + oppDef.dmgBonus;
       newPHp = Math.max(0, playerHp - dmg);
       pHitRef.current = 1;
       sound.playSword();
@@ -116,7 +120,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
     } else {
       // Clash / draw
       const pDmg = 10 + Math.round(heroAtkBonus * 0.3);
-      const eDmg = 10;
+      const eDmg = 9 + Math.round(oppDef.dmgBonus * 0.4);
       newEHp = Math.max(0, enemyHp - pDmg);
       newPHp = Math.max(0, playerHp - eDmg);
       pHitRef.current = 0.6;
@@ -281,16 +285,16 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
           <>
             <div className="battle-hud-top arena-bars">
               <div className="hp-col">
-                <div className="hp-label">{state.playerName.toLocaleUpperCase('tr-TR')}</div>
+                <div className="hp-label">{state.playerName.toLocaleUpperCase('tr-TR')} ({playerHp}/{heroMaxHp})</div>
                 <div className="hp-track">
-                  <div className="hp-fill player" style={{ width: `${playerHp}%` }} />
+                  <div className="hp-fill player" style={{ width: `${Math.max(0, (playerHp / heroMaxHp) * 100)}%` }} />
                 </div>
               </div>
               <div className="vs-mid">VS</div>
               <div className="hp-col right">
-                <div className="hp-label">{opponentName.toUpperCase()}</div>
+                <div className="hp-label">{opponentName.toUpperCase()} ({enemyHp}/{oppDef.hp})</div>
                 <div className="hp-track">
-                  <div className="hp-fill enemy" style={{ width: `${enemyHp}%` }} />
+                  <div className="hp-fill enemy" style={{ width: `${Math.max(0, (enemyHp / oppDef.hp) * 100)}%` }} />
                 </div>
               </div>
             </div>

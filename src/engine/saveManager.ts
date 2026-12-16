@@ -104,17 +104,23 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
       parsed.state.equipped.helmet = null;
     }
     if (!parsed.state.consumables) {
-      parsed.state.consumables = { merhem: 2, bileme: 1, kimiz: 1, boru: 0, sandik: 1 };
+      parsed.state.consumables = { merhem: 2, bileme: 1, kimiz: 1, boru: 0, sandik: 1, cengname: 0 };
+    } else if (typeof parsed.state.consumables.cengname !== 'number') {
+      parsed.state.consumables.cengname = 0;
+    }
+    if (!Array.isArray(parsed.state.unlockedTactics) || parsed.state.unlockedTactics.length === 0) {
+      parsed.state.unlockedTactics = ['hucum'];
     }
     if (!parsed.state.battleBuffs) {
       parsed.state.battleBuffs = { atkBoost: false, startKpBonus: 0 };
     }
     parsed.state.activeSkirmish = null;
-    // Ensure live enemy warbands exist on loaded saves too!
+    // Ensure live rank-scaled enemy warbands exist on loaded saves too!
     parsed.state.roamingEntities = spawnRegionWarbands(
       parsed.state.nodes,
       parsed.state.activeRegionId,
-      parsed.state.roamingEntities || []
+      parsed.state.roamingEntities || [],
+      parsed.state.rank
     );
     // Seamlessly merge any newly added progressive quests into existing saves!
     const existingIds = new Set((parsed.state.quests || []).map((q) => q.id));
