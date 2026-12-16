@@ -115,8 +115,28 @@ export function App() {
   const [sheet, setSheet] = useState<ActiveSheet>(null);
   const [activeMarch, setActiveMarch] = useState<ActiveMarch | null>(null);
   const [transitionBanner, setTransitionBanner] = useState<{ title: string; sub: string } | null>(null);
+  const [questBanner, setQuestBanner] = useState<{
+    id: number;
+    kind: 'accepted' | 'completed';
+    title: string;
+    sub: string;
+  } | null>(null);
+  const [questDockPulse, setQuestDockPulse] = useState(false);
   const [resPulse, setResPulse] = useState<{ akce?: 'up' | 'down'; azik?: 'up' | 'down'; power?: 'up' | 'down'; moral?: 'up' | 'down' }>({});
   const prevResRef = React.useRef({ akce: 75, azik: 18, power: 0, moral: 80 });
+  const prevQuestSnapRef = React.useRef<Record<string, { accepted: boolean; completed: boolean }> | null>(null);
+  const questTimerRef = React.useRef<number | null>(null);
+
+  const showQuestBanner = (kind: 'accepted' | 'completed', title: string, sub: string) => {
+    const id = Date.now() + Math.random();
+    setQuestBanner({ id, kind, title, sub });
+    setQuestDockPulse(true);
+    if (questTimerRef.current !== null) clearTimeout(questTimerRef.current);
+    questTimerRef.current = window.setTimeout(() => {
+      setQuestBanner((cur) => (cur?.id === id ? null : cur));
+    }, kind === 'completed' ? 4000 : 3400);
+    window.setTimeout(() => setQuestDockPulse(false), 2200);
+  };
 
   const runTransition = (title: string, sub: string, action: () => void, durationMs = 620) => {
     setTransitionBanner({ title, sub });
@@ -457,8 +477,46 @@ export function App() {
     setSheet(null);
   };
 
+  // Detect newly accepted or newly completed quests (Main & NPC) -> cinematic banner + dedicated SFX!
+  useEffect(() => {
+    if (inMenu || !state.started) {
+      prevQuestSnapRef.current = null;
+      return;
+    }
+    const curSnap: Record<string, { accepted: boolean; completed: boolean }> = {};
+    for (const q of state.quests) {
+      curSnap[q.id] = { accepted: q.accepted, completed: q.completed };
+    }
+    const prev = prevQuestSnapRef.current;
+    prevQuestSnapRef.current = curSnap;
+    if (!prev) return;
+
+    const newlyCompleted = state.quests.find(
+      (q) => q.accepted && q.completed && !q.claimed && !prev[q.id]?.completed
+    );
+    if (newlyCompleted) {
+      sound.playQuestComplete();
+      showQuestBanner(
+        'completed',
+        newlyCompleted.title,
+        `Ödül hazır (+${newlyCompleted.rewardAkce}🪙, +${newlyCompleted.rewardNam} Nam) — Almak için dokun!`
+      );
+      return;
+    }
+
+    const newlyAccepted = state.quests.find((q) => q.accepted && !prev[q.id]?.accepted);
+    if (newlyAccepted) {
+      sound.playQuestAccept();
+      showQuestBanner('accepted', newlyAccepted.title, newlyAccepted.shortObjective);
+    }
+  }, [state.quests, inMenu, state.started]);
+
   const handleDialogueChoice = (choice: DialogueChoice) => {
-    sound.playClick();
+    if (choice.action === 'claim_quest') {
+      sound.playVictory();
+    } else if (choice.action !== 'accept_quest') {
+      sound.playClick();
+    }
     setState((s) => resolveDialogueChoice(s, choice));
   };
 
@@ -883,7 +941,7 @@ export function App() {
             </button>
 
             <button
-              className={`dock-btn ${sheet === 'quests' ? 'active' : ''}`}
+              className={`dock-btn ${sheet === 'quests' ? 'active' : ''} ${questDockPulse ? 'quest-pulse' : ''}`}
               onClick={() => {
                 sound.playClick();
                 setSheet('quests');
@@ -1191,6 +1249,31 @@ export function App() {
             state={state}
             onClose={() => setState((s) => ({ ...s, lastBattleResult: null }))}
           />
+        )}
+
+        {/* CINEMATIC QUEST ACCEPTED / COMPLETED BANNER */}
+        {questBanner && (
+          <button
+            key={questBanner.id}
+            className={`quest-toast ${questBanner.kind}`}
+            onClick={() => {
+              sound.playClick();
+              const openSheet = questBanner.kind === 'completed' || questBanner.kind === 'accepted';
+              setQuestBanner(null);
+              if (openSheet) setSheet('quests');
+            }}
+          >
+            <div className="qt-shine" />
+            <div className="qt-seal">{questBanner.kind === 'completed' ? '🏆' : '📜'}</div>
+            <div className="qt-body">
+              <span className="qt-eyebrow">
+                {questBanner.kind === 'completed' ? 'GÖREV TAMAMLANDI!' : 'YENİ GÖREV ALINDI'}
+              </span>
+              <strong>{questBanner.title}</strong>
+              <small>{questBanner.sub}</small>
+            </div>
+            <div className="qt-progress" />
+          </button>
         )}
 
         {/* CINEMATIC SCENE TRANSITION CURTAIN */}

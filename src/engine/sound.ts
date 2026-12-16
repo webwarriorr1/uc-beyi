@@ -1012,6 +1012,31 @@ class SoundEngine {
     addPluck(pcm, 0.12, 293.66, 0.78, 0.28, 0.44, 0.996);
     this.playSnippet(pcm, 0.42);
   }
+
+  /** Distinct wax-seal thump + warm rising Anatolian Kopuz ferman chord when accepting a quest */
+  playQuestAccept() {
+    const pcm = new Float32Array(Math.floor(1.05 * SR));
+    addFrameDrum(pcm, 0, 'dum', 0.42);
+    addPluck(pcm, 0.04, 146.83, 0.75, 0.34, 0.48, 0.996);
+    addPluck(pcm, 0.15, 174.61, 0.72, 0.36, 0.52, 0.996);
+    addPluck(pcm, 0.27, 220.0, 0.75, 0.4, 0.56, 0.9965);
+    addFrameDrum(pcm, 0.27, 'tek', 0.16);
+    this.playSnippet(pcm, 0.5);
+  }
+
+  /** Celebratory Bendir + shimmering Kanun/Oud fanfare when a quest is completed! */
+  playQuestComplete() {
+    const pcm = new Float32Array(Math.floor(1.35 * SR));
+    addFrameDrum(pcm, 0, 'dum', 0.42);
+    addPluck(pcm, 0.02, 146.83, 0.85, 0.32, 0.56, 0.996);
+    addPluck(pcm, 0.12, 220.0, 0.85, 0.35, 0.6, 0.996);
+    addPluck(pcm, 0.22, 293.66, 0.9, 0.38, 0.64, 0.9965);
+    addPluck(pcm, 0.34, 369.99, 0.95, 0.4, 0.68, 0.9965);
+    addPluck(pcm, 0.355, 370.8, 0.9, 0.24, 0.7, 0.996);
+    addPluck(pcm, 0.46, 440.0, 0.88, 0.36, 0.68, 0.9965);
+    addFrameDrum(pcm, 0.34, 'kos', 0.38);
+    this.playSnippet(pcm, 0.52);
+  }
 }
 
 export const sound = new SoundEngine();
