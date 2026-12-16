@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { GameState, MapNode, RegionId, RoamingEntity } from '../types/game';
-import { REGIONS, SCENE_ASSETS } from '../data/worldData';
+import { REGION_MAP_ASSETS, REGIONS, SCENE_ASSETS } from '../data/worldData';
 import { getActiveMainQuest, getTotalObaLevel } from '../engine/gameLogic';
 import { drawAnimatedWarrior } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
@@ -13,6 +13,7 @@ export interface ActiveMarch {
   targetName: string;
   startTime: number;
   durationMs: number;
+  subLabel?: string;
 }
 
 interface WorldCanvasProps {
@@ -53,7 +54,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const anatoliaImgRef = useRef<HTMLImageElement | null>(null);
-  const regionImgRef = useRef<HTMLImageElement | null>(null);
+  const regionImgsRef = useRef<Partial<Record<RegionId, HTMLImageElement>>>({});
   const particlesRef = useRef<WeatherParticle[]>([]);
   const dustRef = useRef<DustPuff[]>([]);
   const roamingHitsRef = useRef<{ entity: RoamingEntity; x: number; y: number }[]>([]);
@@ -75,11 +76,13 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     aImg.onload = () => {
       anatoliaImgRef.current = aImg;
     };
-    const rImg = new Image();
-    rImg.src = SCENE_ASSETS.regionMap;
-    rImg.onload = () => {
-      regionImgRef.current = rImg;
-    };
+    (Object.keys(REGION_MAP_ASSETS) as RegionId[]).forEach((rid) => {
+      const rImg = new Image();
+      rImg.src = REGION_MAP_ASSETS[rid];
+      rImg.onload = () => {
+        regionImgsRef.current[rid] = rImg;
+      };
+    });
   }, []);
 
   useEffect(() => {
@@ -460,14 +463,10 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         return;
       }
 
-      /* ================= REGIONAL LIVING MAP (CLEAN, ZERO DASHED-LINE CLUTTER) ================= */
-      drawCoverImage(regionImgRef.current, w, h);
-
-      const regDef = REGIONS.find((r) => r.id === st.activeRegionId);
-      if (regDef) {
-        ctx.fillStyle = regDef.tintColor;
-        ctx.fillRect(0, 0, w, h);
-      }
+      /* ================= REGIONAL LIVING MAP (UNIQUE HAND-PAINTED ART PER REGION) ================= */
+      const activeRegionImg =
+        regionImgsRef.current[st.activeRegionId] || regionImgsRef.current.bati_uc || null;
+      drawCoverImage(activeRegionImg, w, h);
 
       if (st.timeOfDay === 'gece') {
         ctx.fillStyle = 'rgba(12, 22, 46, 0.42)';

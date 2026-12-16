@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { GameState, MapNode } from '../types/game';
-import { SCENE_ASSETS } from '../data/worldData';
+import { SCENE_ASSETS, SETTLEMENT_SCENE_ASSETS } from '../data/worldData';
 import { drawAnimatedWarrior, drawTownNPC } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
-import { buildPainterlyCityCanvas } from '../engine/cityArtRenderer';
 import { getTotalObaLevel } from '../engine/gameLogic';
 import { sound } from '../engine/sound';
 import { ArrowLeft, ChevronLeft, ChevronRight, MessageSquare } from 'lucide-react';
@@ -57,8 +56,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
   onExit,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const obaImgRef = useRef<HTMLImageElement | null>(null);
-  const cityCanvasCacheRef = useRef<{ w: number; h: number; canvas: HTMLCanvasElement } | null>(null);
+  const sceneImgRef = useRef<HTMLImageElement | null>(null);
 
   const playerXRef = useRef(0.18);
   const targetXRef = useRef(0.18);
@@ -223,12 +221,18 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
   }, [node.type, node.id]);
 
   useEffect(() => {
-    const imgOba = new Image();
-    imgOba.src = SCENE_ASSETS.obaScene;
-    imgOba.onload = () => {
-      obaImgRef.current = imgOba;
+    const src =
+      SETTLEMENT_SCENE_ASSETS[node.id] ||
+      (node.type === 'city' ? SCENE_ASSETS.cityScene : SCENE_ASSETS.obaScene);
+    const img = new Image();
+    img.src = src;
+    img.onload = () => {
+      sceneImgRef.current = img;
     };
-  }, []);
+    return () => {
+      img.onload = null;
+    };
+  }, [node.id, node.type]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -250,68 +254,31 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
     const ro = new ResizeObserver(resize);
     if (canvas.parentElement) ro.observe(canvas.parentElement);
 
-    const drawPainterlyCityCourtyard = (worldW: number, h: number, t: number) => {
+    const drawCityLiveOverlays = (worldW: number, h: number, t: number) => {
       const groundY = h * 0.78;
-
-      if (
-        !cityCanvasCacheRef.current ||
-        Math.abs(cityCanvasCacheRef.current.w - worldW) > 10 ||
-        Math.abs(cityCanvasCacheRef.current.h - h) > 10
-      ) {
-        cityCanvasCacheRef.current = {
-          w: worldW,
-          h,
-          canvas: buildPainterlyCityCanvas(worldW, h),
-        };
-      }
-      ctx.drawImage(cityCanvasCacheRef.current.canvas, 0, 0, worldW, h);
-
-      // Live animated Şadırvan fountain water jets (x = 0.34)
+      // Subtle animated water shimmer on the Seljuk Şadırvan fountain (x ~ 0.34)
       const fx = worldW * 0.34;
-      const splash = Math.sin(t * 9) * 3;
-      ctx.strokeStyle = 'rgba(224, 244, 255, 0.85)';
-      ctx.lineWidth = 1.6;
+      const splash = Math.sin(t * 8) * 2.5;
+      ctx.strokeStyle = 'rgba(224, 244, 255, 0.55)';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.moveTo(fx, groundY - 62);
-      ctx.quadraticCurveTo(fx - 13, groundY - 66 + splash, fx - 19, groundY - 39);
-      ctx.moveTo(fx, groundY - 62);
-      ctx.quadraticCurveTo(fx + 13, groundY - 66 - splash, fx + 19, groundY - 39);
+      ctx.moveTo(fx - 4, groundY - 62);
+      ctx.quadraticCurveTo(fx - 12, groundY - 64 + splash, fx - 16, groundY - 46);
+      ctx.moveTo(fx + 4, groundY - 62);
+      ctx.quadraticCurveTo(fx + 12, groundY - 64 - splash, fx + 16, groundY - 46);
       ctx.stroke();
 
-      // Live fluttering Bey flags outside Bey Konağı (x = 0.89)
-      const lx = worldW * 0.89;
-      [-62, 62].forEach((off, i) => {
-        const wv = Math.sin(t * 4.5 + i) * 3;
-        ctx.strokeStyle = '#4a2b14';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(lx + off, groundY - 6);
-        ctx.lineTo(lx + off, groundY - 122);
-        ctx.stroke();
-        ctx.fillStyle = '#a82424';
-        ctx.beginPath();
-        ctx.moveTo(lx + off, groundY - 122);
-        ctx.lineTo(lx + off + 24, groundY - 116 + wv);
-        ctx.lineTo(lx + off, groundY - 103);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = '#f5c556';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      });
-
-      // Live warm flickering lanterns at Bazaar, Han & Smithy forge
+      // Subtle warm flickering lantern/forge glow over the painted smithy & bazaar
       const glowPulse = 0.85 + Math.sin(t * 7) * 0.14;
       [
-        { rx: 0.14, yOff: 68, rad: 34 },
-        { rx: 0.54, yOff: 56, rad: 44 },
-        { rx: 0.745, yOff: 34, rad: 30 },
+        { rx: 0.14, yOff: 72, rad: 34 },
+        { rx: 0.70, yOff: 56, rad: 42 },
       ].forEach(({ rx, yOff, rad }) => {
         const gx = worldW * rx;
         const gy = groundY - yOff;
         const lg = ctx.createRadialGradient(gx, gy, 2, gx, gy, rad * glowPulse);
-        lg.addColorStop(0, 'rgba(255, 226, 130, 0.55)');
-        lg.addColorStop(0.55, 'rgba(245, 145, 30, 0.18)');
+        lg.addColorStop(0, 'rgba(255, 210, 110, 0.34)');
+        lg.addColorStop(0.6, 'rgba(245, 130, 25, 0.12)');
         lg.addColorStop(1, 'rgba(245, 130, 20, 0)');
         ctx.fillStyle = lg;
         ctx.beginPath();
@@ -338,7 +305,8 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         return;
       }
 
-      const worldW = node.type === 'city' ? Math.max(w * 2.4, 1040) : Math.max(w * 2.2, 920);
+      // Panoramic 16:9 width keeps every hand-painted city & oba crisp without vertical stretching
+      const worldW = Math.max(w * 2.25, Math.round(h * (16 / 9)));
       const groundY = h * 0.78;
 
       let isMoving = false;
@@ -390,17 +358,17 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       ctx.save();
       ctx.translate(-camX, 0);
 
-      if (node.type === 'city') {
-        drawPainterlyCityCourtyard(worldW, h, t);
+      const bg = sceneImgRef.current;
+      if (bg && bg.complete && bg.naturalWidth > 0) {
+        ctx.drawImage(bg, 0, 0, worldW, h);
       } else {
-        const bg = obaImgRef.current;
-        if (bg && bg.complete && bg.naturalWidth > 0) {
-          ctx.drawImage(bg, 0, 0, worldW, h);
-        } else {
-          ctx.fillStyle = '#2d241c';
-          ctx.fillRect(0, 0, worldW, h);
-        }
+        ctx.fillStyle = '#2d241c';
+        ctx.fillRect(0, 0, worldW, h);
+      }
 
+      if (node.type === 'city') {
+        drawCityLiveOverlays(worldW, h, t);
+      } else {
         const obaLv = getTotalObaLevel(state);
         if (node.type === 'oba') {
           for (let b = 0; b < Math.min(4, obaLv); b++) {
@@ -542,7 +510,8 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const w = rect.width;
-    const worldW = node.type === 'city' ? Math.max(w * 2.4, 1040) : Math.max(w * 2.2, 920);
+    const h = rect.height;
+    const worldW = Math.max(w * 2.25, Math.round(h * (16 / 9)));
     const camX = Math.max(0, Math.min(worldW - w, playerXRef.current * worldW - w * 0.5));
     const tapWorldX = (e.clientX - rect.left + camX) / worldW;
 

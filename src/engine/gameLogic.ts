@@ -104,6 +104,38 @@ export function getTravelDetails(state: GameState): { phases: number; durationMs
   return { phases, durationMs, label };
 }
 
+export function getRegionTravelDetails(
+  state: GameState,
+  fromRegionId: RegionId,
+  toRegionId: RegionId
+): { phases: number; durationMs: number; label: string } {
+  const w = WEATHER_INFO[state.weather || 'acik'];
+  const t = TIME_INFO[state.timeOfDay || 'ogle'];
+  const ahirSpeed = state.buildings.ahir >= 2 ? 0.88 : 1.0;
+  const kayaSpeed = state.companions?.includes('kaya') ? 0.82 : 1.0;
+
+  // Cross-Anatolia expeditions feel genuinely substantial both in-game and in real time!
+  const isLongCross =
+    (fromRegionId === 'ic_bozkir' && toRegionId === 'kuzey_sinir') ||
+    (fromRegionId === 'kuzey_sinir' && toRegionId === 'ic_bozkir');
+  const basePhases = isLongCross ? 6 : 4; // 1 full day (4 vakit) adjacent, 1.5 days (6 vakit) across Anatolia
+  const weatherExtra = w.travelDays > 1 ? 2 : 0; // +2 vakit in snow/blizzard
+  const phases = basePhases + weatherExtra;
+
+  // Real-time march animation: ~3.8s (adjacent clear) up to ~6.4s (long winter march)
+  const baseMs = isLongCross ? 4900 : 3800;
+  const durationMs = Math.round((baseMs / w.marchSpeedMult) * t.travelDelayMult * ahirSpeed * kayaSpeed);
+
+  const daysText =
+    phases === 4
+      ? '1 Gün (4 Vakit)'
+      : phases === 6
+        ? '1.5 Gün (6 Vakit)'
+        : `${phases / 4} Gün (${phases} Vakit)`;
+  const label = weatherExtra > 0 ? `${daysText} • ${w.name}` : daysText;
+  return { phases, durationMs, label };
+}
+
 export function getCargoWeightAndCap(state: GameState): { used: number; cap: number } {
   const tradeWeight = Object.values(state.cargo).reduce((a, b) => a + b * 2, 0);
   const resWeight = Math.ceil(state.azik * 0.25 + state.demir * 0.5 + state.kereste * 0.4);
@@ -628,11 +660,11 @@ export function travelToRegion(state: GameState, regionId: RegionId): GameState 
     insideNodeId: null,
     lastBattleResult: null,
   };
-  const travel = getTravelDetails(next);
-  next = advanceDay(next, travel.phases + 1);
+  const regTravel = getRegionTravelDetails(state, state.activeRegionId, regionId);
+  next = advanceDay(next, regTravel.phases);
   next.logs = addLog(
     next,
-    `${reg.name} bölgesine ulaşıldı (${WEATHER_INFO[next.weather].name}).`,
+    `${reg.name} bölgesine uzun seferle ulaşıldı (${regTravel.label}, ${WEATHER_INFO[next.weather].name}).`,
     'info'
   );
   return syncRankAndQuests(next);

@@ -11,6 +11,7 @@ import {
   getActiveMainQuest,
   getDailyPassiveIncome,
   getDailyUpkeep,
+  getRegionTravelDetails,
   getSquadCap,
   getTravelDetails,
   launchPlayerCaravan,
@@ -305,7 +306,8 @@ export function App() {
     if (!toReg) return;
 
     setSelectedNodeId(null);
-    const durationMs = travelMeta.durationMs;
+    const regTravel = getRegionTravelDetails(state, state.activeRegionId, regionId);
+    const durationMs = regTravel.durationMs;
     setActiveMarch({
       fromX: fromReg.x,
       fromY: fromReg.y,
@@ -314,6 +316,7 @@ export function App() {
       targetName: toReg.name,
       startTime: performance.now(),
       durationMs,
+      subLabel: regTravel.label,
     });
 
     setTimeout(() => {
@@ -705,7 +708,8 @@ export function App() {
 
               {activeMarch && (
                 <div className="march-banner">
-                  🐎 <strong>{activeMarch.targetName}</strong> yönüne sefer ediliyor...
+                  🐎 <strong>{activeMarch.targetName}</strong> yönüne sefer ediliyor
+                  {activeMarch.subLabel ? ` (${activeMarch.subLabel})` : '...'}
                 </div>
               )}
 

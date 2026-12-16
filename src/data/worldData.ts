@@ -8,6 +8,7 @@ import {
   Quest,
   RankId,
   RegionDef,
+  RegionId,
   Season,
   SoldierRole,
   TimeOfDay,
@@ -28,9 +29,24 @@ export const SCENE_ASSETS = {
   anatoliaMap: './assets/bg_anatolia_map.jpg',
   regionMap: './assets/bg_region_frontier.jpg',
   obaScene: './assets/scene_oba.jpg',
-  cityScene: './assets/scene_city.jpg',
+  cityScene: './assets/scene_sogut.jpg',
   battleSteppe: './assets/battle_steppe.jpg',
   battleFortress: './assets/battle_fortress.jpg',
+};
+
+export const REGION_MAP_ASSETS: Record<RegionId, string> = {
+  bati_uc: './assets/bg_region_frontier.jpg',
+  ic_bozkir: './assets/bg_region_steppe.jpg',
+  kuzey_sinir: './assets/bg_region_marmara.jpg',
+};
+
+export const SETTLEMENT_SCENE_ASSETS: Record<string, string> = {
+  player_oba: './assets/scene_oba.jpg',
+  yaylaci_oba: './assets/scene_oba_yaylaci.jpg',
+  kizilkaya_oba: './assets/scene_oba_kizilkaya.jpg',
+  bozok_oba: './assets/scene_oba_bozok.jpg',
+  sogut_sehri: './assets/scene_sogut.jpg',
+  karahisar_sehri: './assets/scene_karahisar.jpg',
 };
 
 export const REGIONS: RegionDef[] = [
