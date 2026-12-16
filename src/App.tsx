@@ -46,9 +46,10 @@ import {
   saveToSlot,
 } from './engine/saveManager';
 import { buildSettlementNpcDialogue } from './data/events';
-import { DAYS_PER_SEASON, RANKS, REGIONS, SEASON_INFO, TIME_INFO, WEATHER_INFO } from './data/worldData';
+import { BUILDINGS, DAYS_PER_SEASON, RANKS, REGIONS, SEASON_INFO, SOLDIER_ROLES, TIME_INFO, WEATHER_INFO } from './data/worldData';
 import { sound } from './engine/sound';
 import { checkForFreshBuild, forceFreshReload } from './version';
+import { ActionVignetteModal, ActiveVignette } from './components/ActionVignetteModal';
 import {
   BuildingId,
   DialogueChoice,
@@ -116,6 +117,7 @@ export function App() {
   const [sheet, setSheet] = useState<ActiveSheet>(null);
   const [activeMarch, setActiveMarch] = useState<ActiveMarch | null>(null);
   const [transitionBanner, setTransitionBanner] = useState<{ title: string; sub: string } | null>(null);
+  const [activeVignette, setActiveVignette] = useState<ActiveVignette | null>(null);
   const [questBanner, setQuestBanner] = useState<{
     id: number;
     kind: 'accepted' | 'completed';
@@ -475,9 +477,35 @@ export function App() {
   };
 
   const handleCampAction = (action: 'rest' | 'hunt' | 'train') => {
-    sound.playCamp();
-    setState((s) => performCampAction(s, action));
     setSheet(null);
+    if (action === 'hunt') {
+      setActiveVignette({
+        kind: 'hunt',
+        title: 'Avlan & Odun Topla',
+        subtitle: currentNode.terrain === 'orman' ? 'ORMAN AVLAKLARI' : 'BOZKIR SEFERİ',
+        resultHint: currentNode.terrain === 'orman' ? '🏹 Bereketli av & kereste toplanıyor...' : '🏹 Azık ve odun toplanıyor...',
+        durationMs: 2600,
+        onComplete: () => setState((s) => performCampAction(s, 'hunt')),
+      });
+    } else if (action === 'train') {
+      setActiveVignette({
+        kind: 'train',
+        title: 'Kılıç & Yay Talimi',
+        subtitle: 'MEYDAN TALİMİ',
+        resultHint: '⚔️ Tüm askerler +24 Tecrübe & +4 Dirlik kazanıyor',
+        durationMs: 2500,
+        onComplete: () => setState((s) => performCampAction(s, 'train')),
+      });
+    } else {
+      setActiveVignette({
+        kind: 'rest',
+        title: 'Dinlen & Yaraları Sar',
+        subtitle: 'KAMP ATEŞİ',
+        resultHint: '🔥 Yaralılar iyileşiyor & +10 Dirlik',
+        durationMs: 2300,
+        onComplete: () => setState((s) => performCampAction(s, 'rest')),
+      });
+    }
   };
 
   // Detect newly accepted or newly completed quests (Main & NPC) -> cinematic banner + dedicated SFX!
@@ -997,9 +1025,15 @@ export function App() {
                       className="camp-card"
                       disabled={state.akce < 20}
                       onClick={() => {
-                        sound.playCoin();
-                        setState((s) => tavernFeast(s));
                         setSheet(null);
+                        setActiveVignette({
+                          kind: 'feast',
+                          title: 'Handa Aş & Şerbet İkramı',
+                          subtitle: `${(insideNode || currentNode).name.toLocaleUpperCase('tr-TR')} HANI`,
+                          resultHint: '🍲 +16 Dirlik & tüm askerlere +18 Can!',
+                          durationMs: 2200,
+                          onComplete: () => setState((s) => tavernFeast(s)),
+                        });
                       }}
                     >
                       <Flame size={20} />
@@ -1114,12 +1148,29 @@ export function App() {
           <ObaSheet
             state={state}
             onUpgrade={(bid: BuildingId) => {
-              sound.playBuild();
-              setState((s) => upgradeBuilding(s, bid));
+              const bDef = BUILDINGS[bid];
+              const nextLv = state.buildings[bid];
+              const lvTitle = bDef.levels[nextLv]?.title || bDef.name;
+              setSheet(null);
+              setActiveVignette({
+                kind: 'build',
+                title: `${bDef.name} İnşası`,
+                subtitle: lvTitle.toLocaleUpperCase('tr-TR'),
+                resultHint: `🔨 ${lvTitle} yükseliyor (+12 Nam)`,
+                durationMs: 2400,
+                onComplete: () => setState((s) => upgradeBuilding(s, bid)),
+              });
             }}
             onLaunchCaravan={() => {
-              sound.playCoin();
-              setState((s) => launchPlayerCaravan(s));
+              setSheet(null);
+              setActiveVignette({
+                kind: 'caravan',
+                title: 'Ticaret Kervanı Yola Çıkıyor',
+                subtitle: 'ANADOLU KERVAN HATTI',
+                resultHint: '🐪 Kervan hazırlandı (+18 Akçe/gün pasif gelir!)',
+                durationMs: 2400,
+                onComplete: () => setState((s) => launchPlayerCaravan(s)),
+              });
             }}
             onClose={() => setSheet(null)}
           />
@@ -1129,8 +1180,17 @@ export function App() {
           <SquadSheet
             state={state}
             onPromote={(sid, role) => {
-              sound.playVictory();
-              setState((s) => promoteSoldier(s, sid, role));
+              const sol = state.soldiers.find((x) => x.id === sid);
+              const rDef = SOLDIER_ROLES[role];
+              setSheet(null);
+              setActiveVignette({
+                kind: 'promote',
+                title: `${sol?.name || 'Asker'} — ${rDef.name}`,
+                subtitle: 'SANCAK & TERFİ TÖRENİ',
+                resultHint: `🎖️ ${rDef.name} rütbesine terfi (+6 Nam)!`,
+                durationMs: 2100,
+                onComplete: () => setState((s) => promoteSoldier(s, sid, role)),
+              });
             }}
             onEquip={(itemId) => {
               sound.playEquip();
@@ -1213,9 +1273,28 @@ export function App() {
           <DiplomacySheet
             state={state}
             onAction={(tid, act) => {
-              if (act === 'gift') sound.playCoin();
-              else sound.playSave();
-              setState((s) => tribeDiplomacyAction(s, tid, act));
+              const tr = state.tribes[tid];
+              setSheet(null);
+              const title =
+                act === 'gift'
+                  ? `${tr.name}’na Hediye Heyeti`
+                  : act === 'feast'
+                    ? `${tr.name} ile Ortak Toy`
+                    : `${tr.name} Ticaret Anlaşması`;
+              const hint =
+                act === 'gift'
+                  ? '🎁 +18 İlişki kazanılıyor'
+                  : act === 'feast'
+                    ? '🔥 +22 İlişki & +6 Dirlik!'
+                    : '📜 Kalıcı günlük ticaret geliri & +18 Nam!';
+              setActiveVignette({
+                kind: act === 'feast' ? 'feast' : 'diplomacy',
+                title,
+                subtitle: 'OBALAR ARASI DİPLOMASİ',
+                resultHint: hint,
+                durationMs: 2200,
+                onComplete: () => setState((s) => tribeDiplomacyAction(s, tid, act)),
+              });
             }}
             onClose={() => setSheet(null)}
           />
@@ -1252,6 +1331,14 @@ export function App() {
           <BattleResultModal
             state={state}
             onClose={() => setState((s) => ({ ...s, lastBattleResult: null }))}
+          />
+        )}
+
+        {/* LIVE ANIMATED ACTIVITY VIGNETTE (Hunt, Train, Rest, Feast, Build, Caravan, Promote, Diplomacy) */}
+        {activeVignette && (
+          <ActionVignetteModal
+            vignette={activeVignette}
+            onDone={() => setActiveVignette(null)}
           />
         )}
 
