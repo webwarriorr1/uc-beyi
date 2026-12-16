@@ -74,12 +74,12 @@ export function getEnemyFactionVisuals(name: string, nodeType?: string): EnemyFa
       faction: 'mongol',
       label: 'Moğol',
       icon: '🐺',
-      primary: '#1d4ed8',
-      trim: '#bfdbfe',
-      badgeBg: 'rgba(23, 37, 84, 0.95)',
-      badgeBorder: '#60a5fa',
-      badgeText: '#dbeafe',
-      aura: 'rgba(59, 130, 246, 0.28)',
+      primary: '#18181b',
+      trim: '#a1a1aa',
+      badgeBg: 'rgba(16, 16, 18, 0.96)',
+      badgeBorder: '#71717a',
+      badgeText: '#d4d4d8',
+      aura: 'rgba(24, 24, 27, 0.45)',
     };
   }
   if (

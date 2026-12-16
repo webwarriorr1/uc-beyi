@@ -565,7 +565,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         } else if (n.type === 'fortress') {
           drawFortressIcon(p.sx, p.sy, n.controlledBy === 'player' ? '#dc2626' : '#7c3aed', t);
         } else if (n.type === 'mongol') {
-          drawYurtCluster(p.sx, p.sy, n.controlledBy === 'player' ? '#dc2626' : '#1d4ed8', 3, t);
+          drawYurtCluster(p.sx, p.sy, n.controlledBy === 'player' ? '#dc2626' : '#18181b', 3, t);
         } else if (n.type === 'bandit') {
           drawYurtCluster(p.sx, p.sy, n.controlledBy === 'player' ? '#dc2626' : '#9f1239', 2, t);
         } else if (n.type === 'mine') {
