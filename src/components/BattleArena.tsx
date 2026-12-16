@@ -74,11 +74,41 @@ interface FloatingText {
   life: number;
 }
 
-const PREP_FORMATIONS: { id: BattleFormation; name: string; desc: string; defaults: [InfantryOrder, ArcherOrder, CavalryOrder] }[] = [
-  { id: 'hilal', name: 'Hilal & Kanat', desc: 'Piyade tutar, süvari kanattan okçulara dalar', defaults: ['duvar', 'serbest', 'kanat'] },
-  { id: 'kalkan', name: 'Kalkan Duvarı', desc: 'Sıkı savunma + yoğun yaylım ateşi', defaults: ['duvar', 'yaylim', 'ricat'] },
-  { id: 'hucum', name: 'Topyekûn Hücum', desc: 'Tüm birliklerle sert yarma harekâtı', defaults: ['hucum', 'yaylim', 'yarma'] },
-  { id: 'pusu', name: 'Sahte Ricat', desc: 'Düşmanı ok menziline çekip kanattan çevir', defaults: ['geri', 'yaylim', 'ricat'] },
+const PREP_FORMATIONS: {
+  id: BattleFormation;
+  name: string;
+  bonus: string;
+  desc: string;
+  defaults: [InfantryOrder, ArcherOrder, CavalryOrder];
+}[] = [
+  {
+    id: 'hilal',
+    name: '🌙 Hilal & Kanat',
+    bonus: '+%18 Süvari Hasarı',
+    desc: 'Piyade merkezi tutar, süvari kanattan okçulara dalar',
+    defaults: ['duvar', 'serbest', 'kanat'],
+  },
+  {
+    id: 'kalkan',
+    name: '🛡️ Kalkan Duvarı',
+    bonus: '+%24 Piyade Canı',
+    desc: 'Sıkı kalkan hattı + arkadan yoğun yaylım ateşi',
+    defaults: ['duvar', 'yaylim', 'ricat'],
+  },
+  {
+    id: 'hucum',
+    name: '⚔️ Topyekûn Hücum',
+    bonus: '+%20 Yakın Hasar',
+    desc: 'Piyade ve süvariyle düşman merkezini sert yarma',
+    defaults: ['hucum', 'yaylim', 'yarma'],
+  },
+  {
+    id: 'pusu',
+    name: '🏹 Sahte Ricat',
+    bonus: '+%22 Okçu • +2 KP',
+    desc: 'Düşmanı ok menziline çekip komuta gücüyle çevir',
+    defaults: ['geri', 'yaylim', 'ricat'],
+  },
 ];
 
 export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish, onFinish }) => {
@@ -262,10 +292,17 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     const totalVisPlayer = visInf + visArc + visCav;
     const perUnitPower = Math.max(12, totalPlayerPower / totalVisPlayer);
 
+    // Real starting formation bonuses (so all 4 tactics genuinely shape the battle!)
+    const formInfHp = formation === 'kalkan' ? 1.24 : 1.0;
+    const formInfAtk = formation === 'hucum' ? 1.2 : 1.0;
+    const formArcAtk = formation === 'pusu' ? 1.22 : 1.0;
+    const formCavAtk = formation === 'hilal' ? 1.18 : formation === 'hucum' ? 1.2 : 1.0;
+    const formCavHp = formation === 'hilal' ? 1.12 : 1.0;
+
     // 1. Player Frontline Infantry (Piyade)
     for (let i = 0; i < visInf; i++) {
       const lane = 0.2 + (i / Math.max(1, visInf - 1)) * 0.6;
-      const maxHp = Math.round((215 + eqDef * 3 + perUnitPower * 4.5));
+      const maxHp = Math.round((215 + eqDef * 3 + perUnitPower * 4.5) * formInfHp);
       list.push({
         id: nextId++,
         side: 'player',
@@ -276,7 +313,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         flankSide: i < visInf / 2 ? -1 : 1,
         hp: maxHp,
         maxHp,
-        atk: Math.round((7.5 + (smithAtk + perUnitPower * 0.28)) * buffAtkMult),
+        atk: Math.round((7.5 + (smithAtk + perUnitPower * 0.28)) * buffAtkMult * formInfAtk),
         ranged: false,
         mounted: false,
         isHero: false,
@@ -303,7 +340,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         flankSide: i < visArc / 2 ? -1 : 1,
         hp: maxHp,
         maxHp,
-        atk: Math.round((7.2 + perUnitPower * 0.28) * rangedWeatherMult * buffAtkMult),
+        atk: Math.round((7.2 + perUnitPower * 0.28) * rangedWeatherMult * buffAtkMult * formArcAtk),
         ranged: true,
         mounted: false,
         isHero: false,
@@ -321,7 +358,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       const isHero = i === 0;
       const flankSide: -1 | 1 = i % 2 === 0 ? -1 : 1;
       const lane = flankSide === -1 ? 0.14 + i * 0.03 : 0.84 - i * 0.03;
-      const maxHp = Math.round((isHero ? 340 + eqDef * 6 : 225) + perUnitPower * 4.4);
+      const maxHp = Math.round(((isHero ? 340 + eqDef * 6 : 225) + perUnitPower * 4.4) * formCavHp);
       list.push({
         id: nextId++,
         side: 'player',
@@ -332,7 +369,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         flankSide,
         hp: maxHp,
         maxHp,
-        atk: Math.round((isHero ? 12 + eqAtk * 0.55 + smithAtk : 9.5 + perUnitPower * 0.32) * cavWeatherMult * buffAtkMult),
+        atk: Math.round((isHero ? 12 + eqAtk * 0.55 + smithAtk : 9.5 + perUnitPower * 0.32) * cavWeatherMult * buffAtkMult * formCavAtk),
         ranged: false,
         mounted: true,
         isHero,
@@ -482,7 +519,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       'Sahte Ricat Pususu': 0,
     };
 
-    const startKp = Math.min(10, 2 + (state.battleBuffs?.startKpBonus || 0));
+    const startKp = Math.min(10, 2 + (formation === 'pusu' ? 2 : 0) + (state.battleBuffs?.startKpBonus || 0));
     kpRef.current = startKp;
     setKp(startKp);
     rageRef.current = 0;
@@ -1026,15 +1063,17 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             </span>
           </div>
 
-          <div className="power-vs">
-            <div>
-              <span>Senin Birliğin</span>
+          <div className="versus-bar">
+            <div className="vs-box player">
+              <span>SENİN BİRLİĞİN</span>
               <strong className="pos">⚔ {totalPlayerPower}</strong>
+              <small>{state.soldiers.filter((s) => s.woundedDays === 0 || s.isHero).length} hazır er</small>
             </div>
             <div className="vs-mid">VS</div>
-            <div>
-              <span>Düşman Ordusu</span>
+            <div className="vs-box enemy">
+              <span>DÜŞMAN ORDUSU</span>
               <strong className="neg">☠ {enemyPower}</strong>
+              <small>{enemyRawCount}+ savaşçı</small>
             </div>
           </div>
 
@@ -1050,16 +1089,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             <strong>{weatherDef.icon} {weatherDef.name} • {timeDef.icon} {timeDef.name}:</strong> {weatherDef.battleTip}
           </div>
 
-          <div className="section-label">Başlangıç Dizilişi (Savaşta Piyade / Okçu / Süvariyi Ayrı Yönet!)</div>
+          <div className="section-label">Başlangıç Taktiği & Diziliş Seç (4 Taktik)</div>
           <div className="formation-grid">
             {PREP_FORMATIONS.map((f) => (
               <button
                 key={f.id}
-                className={`form-card ${formation === f.id ? 'active' : ''}`}
+                type="button"
+                className={`formation-btn ${formation === f.id ? 'active' : ''}`}
                 onClick={() => applyPrepFormation(f.id)}
               >
-                <strong>{f.name}</strong>
-                <small>{f.desc}</small>
+                <span className="f-title">{f.name}</span>
+                <span className="f-bonus">{f.bonus}</span>
+                <span className="f-desc">{f.desc}</span>
               </button>
             ))}
           </div>
