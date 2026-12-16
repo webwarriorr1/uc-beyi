@@ -177,7 +177,7 @@ export function buildSettlementNpcDialogue(
         id: 'bilge_claim',
         label: `Görevi Teslim Et (${bilgeQuest.title})`,
         hint: `+${bilgeQuest.rewardAkce} Akçe, +${bilgeQuest.rewardNam} Nam`,
-        tone: 'bold',
+        tone: 'quest',
         action: 'claim_quest',
         questId: bilgeQuest.id,
       });
@@ -187,7 +187,7 @@ export function buildSettlementNpcDialogue(
         id: 'bilge_accept',
         label: `Görevi Kabul Et: ${bilgeQuest.title}`,
         hint: `Ödül: +${bilgeQuest.rewardAkce} Akçe, +${bilgeQuest.rewardNam} Nam`,
-        tone: 'bold',
+        tone: 'quest',
         action: 'accept_quest',
         questId: bilgeQuest.id,
       });
@@ -282,7 +282,7 @@ export function buildSettlementNpcDialogue(
     choices.push({
       id: 'claim_delivery',
       label: `Fermanı Teslim Et (+${deliveryHere.rewardAkce} Akçe, +${deliveryHere.rewardNam} Nam)`,
-      tone: 'bold',
+      tone: 'quest',
       action: 'claim_quest',
       questId: deliveryHere.id,
     });
@@ -295,7 +295,7 @@ export function buildSettlementNpcDialogue(
         id: 'accept_npc_q',
         label: `Görevi Kabul Et: ${npcQuest.title}`,
         hint: `Ödül: +${npcQuest.rewardAkce} Akçe, +${npcQuest.rewardNam} Nam${npcQuest.rewardItemId ? ' + Özel Ekipman' : ''}`,
-        tone: 'bold',
+        tone: 'quest',
         action: 'accept_quest',
         questId: npcQuest.id,
       });
@@ -304,7 +304,7 @@ export function buildSettlementNpcDialogue(
       choices.push({
         id: 'claim_npc_q',
         label: `Ödülü Al (+${npcQuest.rewardAkce} Akçe, +${npcQuest.rewardNam} Nam)`,
-        tone: 'bold',
+        tone: 'quest',
         action: 'claim_quest',
         questId: npcQuest.id,
       });

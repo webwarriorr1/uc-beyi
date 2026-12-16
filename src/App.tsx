@@ -187,20 +187,22 @@ export function App() {
     }
   };
 
-  // Keep sound muted & live scene/weather ambience synced
+    // Keep sound muted & live scene/weather ambience synced (INCLUDING noble Main Menu theme!)
   useEffect(() => {
     sound.muted = state.muted;
     const activeInside = state.insideNodeId
       ? state.nodes.find((n) => n.id === state.insideNodeId) || null
       : null;
     const currentScene =
-      state.activeBattleNodeId || state.activeSkirmish
-        ? 'battle'
-        : activeInside
-          ? activeInside.type === 'city'
-            ? 'city'
-            : 'oba'
-          : 'map';
+      inMenu || !state.started
+        ? 'menu'
+        : state.activeBattleNodeId || state.activeSkirmish
+          ? 'battle'
+          : activeInside
+            ? activeInside.type === 'city'
+              ? 'city'
+              : 'oba'
+            : 'map';
     sound.syncAmbience(state.weather || 'acik', !inMenu && state.started, currentScene);
   }, [state.muted, state.weather, state.activeBattleNodeId, state.activeSkirmish, state.insideNodeId, state.nodes, inMenu, state.started]);
 
@@ -610,17 +612,19 @@ export function App() {
   const handleBattleFinish = (
     outcome: 'victory' | 'defeat' | 'retreat',
     allyTribeId: TribeId | null,
-    playerHpRemainingRatio: number
+    playerHpRemainingRatio: number,
+    stats?: import('./types/game').BattleCombatStats
   ) => {
-    setState((s) => resolveBattleOutcome(s, outcome, allyTribeId, playerHpRemainingRatio));
+    setState((s) => resolveBattleOutcome(s, outcome, allyTribeId, playerHpRemainingRatio, stats));
   };
 
   const handleSkirmishFinish = (
     outcome: 'victory' | 'defeat' | 'retreat',
     allyTribeId: TribeId | null,
-    playerHpRemainingRatio: number
+    playerHpRemainingRatio: number,
+    stats?: import('./types/game').BattleCombatStats
   ) => {
-    setState((s) => resolveSkirmishOutcome(s, outcome, allyTribeId, playerHpRemainingRatio));
+    setState((s) => resolveSkirmishOutcome(s, outcome, allyTribeId, playerHpRemainingRatio, stats));
   };
 
   const handleContinueSlot = (slotId: SaveSlotId) => {
@@ -715,6 +719,8 @@ export function App() {
         <MainMenuScreen
           slots={slots}
           lastSlotId={getLastUsedSlotId()}
+          muted={state.muted}
+          onToggleMute={() => setState((s) => ({ ...s, muted: !s.muted }))}
           onContinue={handleContinueSlot}
           onStartNew={handleStartNewInSlot}
           onDeleteSlot={handleDeleteSlot}

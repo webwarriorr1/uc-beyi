@@ -20,6 +20,7 @@ import {
 } from '../data/worldData';
 import { buildPreBattleParley, computeQuickSquadPower } from '../data/events';
 import {
+  BattleCombatStats,
   BattleResultSummary,
   BuildingId,
   CompanionId,
@@ -199,7 +200,7 @@ export function spawnRegionWarbands(
       fromNodeId: a.id,
       toNodeId: b.id,
       progress: 0.1 + Math.random() * 0.45,
-      speed: 0.028 + Math.random() * 0.014,
+      speed: 0.008 + Math.random() * 0.005,
     });
     needed--;
   }
@@ -220,7 +221,7 @@ export function spawnRegionWarbands(
       fromNodeId: a.id,
       toNodeId: b.id,
       progress: 0.08 + Math.random() * 0.35,
-      speed: 0.026 + Math.random() * 0.012,
+      speed: 0.007 + Math.random() * 0.004,
     });
   }
 
@@ -285,22 +286,19 @@ export function createInitialState(): GameState {
 
     activeDialogue: {
       id: 'intro_briefing',
-      title: '1300’ler Anadolu — Uç Beyliği Seferin Başlıyor',
+      title: '1299 — Batı Uç Boyunun Külleri',
       speakerName: 'Aksakallı Dede',
-      speakerRole: 'Sınır Bilgesi',
+      speakerRole: 'Oba İhtiyarı',
       portrait: 'bilge',
       text:
-        'Amacın net oğul: 3 kişilik küçük bir bölükten başlayıp 3 Anadolu bölgesindeki kaleleri fethetmek ve kendi Uç Beyliğini kurmak!\n\n' +
-        '• ⚔️ 1. Haritada Düşman Avla: Haritada gezen kırmızı düşman birliklerine dokunup gerçek taktik savaşına gir — Akçe, Ganimet Sandığı ve Tecrübe kazan!\n' +
-        '• 🛡️ 2. Asker Topla & Ekipman Döv: Alttaki «Bölük → Asker Topla» sekmesinden hemen yeni asker al; «Envanter»de sandık aç, merhem/bileme taşı kullan ve demirle silahını (+1/+2/+3) döv!\n' +
-        '• ⛺ 3. Obanı & İttifaklarını Büyüt: Obanda binalar ve kervan kur, şehirlerde turnuva ve görev yap.\n' +
-        '• 👑 4. Kaleleri Düşür: Gücün yettiğinde Kızıl Dere’den başlayıp İznik ve Kızıl Bozkır’a yürü!',
+        '"Karlar eridi ama sınır boyu hâlâ puslu, evlat... Selçuklu’nun gölgesi çekilirken Tekfurlar kalelere kapandı, Kızıl Dere’nin haramileri kervan yollarını kesti. Babanın yaktığı ocaktan geriye yalnızca şu küllenmiş ateş, kılıcın ve sana inanan iki yiğit — Turgut ile Gökhan — kaldı.\n\n' +
+        'Vadinin öte yanında Söğüt’ün dumanı tüter; Subaşı Hasan Bey cesur alp arar. Yollarda dolaşan harami kollarını dağıtıp ganimet toplar, obanın otağını yeniden dikip yiğitlerini çoğaltırsan... bir gün İznik burçlarında bile senin sancağın dalgalanır."',
       choices: [
         {
           id: 'start_adventure',
-          label: 'Sancağım Yükselsin! (Sefere Başla)',
-          hint: 'Üstteki Savaş Danışmanı sana her adımda ne yapman gerektiğini söyler',
-          tone: 'bold',
+          label: 'Babanın Ocağı Sönmeyecek! (Yola Çık)',
+          hint: 'Turgut ve Gökhan atlara biniyor...',
+          tone: 'quest',
           action: 'close',
         },
       ],
@@ -1007,7 +1005,8 @@ export function resolveBattleOutcome(
   state: GameState,
   outcome: 'victory' | 'defeat' | 'retreat',
   allyTribeId: TribeId | null,
-  playerHpRemainingRatio: number
+  playerHpRemainingRatio: number,
+  stats?: BattleCombatStats
 ): GameState {
   const nodeId = state.activeBattleNodeId;
   const node = state.nodes.find((n) => n.id === nodeId);
@@ -1133,6 +1132,7 @@ export function resolveBattleOutcome(
       lootedConsumable,
       capturedNode,
       allyHelped,
+      stats,
     };
     next.lastBattleResult = summaryWin;
     return syncRankAndQuests(next);
@@ -1209,6 +1209,7 @@ export function resolveBattleOutcome(
     lootedItem,
     capturedNode,
     allyHelped,
+    stats,
   };
 
   next.lastBattleResult = summary;
@@ -1600,7 +1601,8 @@ export function resolveSkirmishOutcome(
   state: GameState,
   outcome: 'victory' | 'defeat' | 'retreat',
   allyTribeId: TribeId | null,
-  playerHpRemainingRatio: number
+  playerHpRemainingRatio: number,
+  stats?: BattleCombatStats
 ): GameState {
   const sk = state.activeSkirmish;
   if (!sk) return state;
@@ -1758,6 +1760,7 @@ export function resolveSkirmishOutcome(
     lootedConsumable,
     capturedNode: false,
     allyHelped,
+    stats,
   };
   return syncRankAndQuests(next);
 }

@@ -246,7 +246,7 @@ export interface DialogueChoice {
   id: string;
   label: string;
   hint?: string;
-  tone?: 'neutral' | 'bold' | 'diplomatic' | 'danger';
+  tone?: 'neutral' | 'bold' | 'diplomatic' | 'danger' | 'quest';
   disabled?: boolean;
   action:
     | 'close'
@@ -292,6 +292,18 @@ export interface DialogueEvent {
 
 export type BattleFormation = 'hilal' | 'kalkan' | 'hucum' | 'pusu';
 
+export interface BattleCombatStats {
+  durationSec: number;
+  enemiesDefeated: number;
+  enemyTotal: number;
+  playerSurvived: number;
+  playerTotal: number;
+  arrowsFired: number;
+  decisiveTactic: string;
+  xpGained: number;
+  narrative: string;
+}
+
 export interface BattleResultSummary {
   outcome: 'victory' | 'defeat' | 'retreat';
   nodeId: string;
@@ -308,6 +320,7 @@ export interface BattleResultSummary {
   lootedConsumable?: ConsumableId;
   capturedNode: boolean;
   allyHelped?: string;
+  stats?: BattleCombatStats;
 }
 
 export interface LogEntry {

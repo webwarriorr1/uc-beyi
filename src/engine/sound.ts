@@ -271,6 +271,31 @@ function renderSceneVariant(scene: AmbienceScene, variant: 0 | 1 | 2, weather: W
   const G3 = 196.0, A3 = 220.0, Bb3 = 233.08, B3 = 246.94, C4 = 261.63;
   const D4 = 293.66, Eb4 = 311.13, E4 = 329.63, F4 = 349.23, Fs4 = 369.99, G4 = 392.0, A4 = 440.0;
 
+  // ==================== 0. ANA MENÜ — DESTANSI ANADOLU AÇILIŞ TEMASI ====================
+  if (scene === 'menu') {
+    const beat = 60 / 64;
+    const total = Math.floor(16 * beat * SR);
+    const out = new Float32Array(total);
+    // Deep majestic D2 + A2 Kopuz drone chords
+    [0, 4, 8, 12].forEach((b, idx) => {
+      const root = idx === 2 ? G2 : D2;
+      addPluck(out, b * beat, root, 4.0, 0.22, 0.36, 0.9976);
+      addPluck(out, (b + 0.08) * beat, root * 1.5, 3.8, 0.16, 0.38, 0.9972);
+    });
+    // Noble soaring Anatolian Ney melody over warm Kopuz
+    addFluteNote(out, 0.4 * beat, A3, 3.2 * beat, 0.14, 'ney');
+    addFluteNote(out, 4.0 * beat, C4, 2.2 * beat, 0.13, 'ney');
+    addFluteNote(out, 6.4 * beat, B3, 1.8 * beat, 0.12, 'ney');
+    addFluteNote(out, 8.4 * beat, G3, 3.0 * beat, 0.14, 'ney');
+    addFluteNote(out, 11.8 * beat, F3, 1.8 * beat, 0.12, 'ney');
+    addFluteNote(out, 13.6 * beat, D3, 2.6 * beat, 0.14, 'ney');
+    // Subtle deep Bendir heartbeat
+    [0, 8].forEach((b) => addFrameDrum(out, b * beat, 'dum', 0.15));
+    [4, 12].forEach((b) => addFrameDrum(out, b * beat, 'kos', 0.11));
+    applyWrapReverb(out, 0.44);
+    return out;
+  }
+
   // ==================== 1. HARİTA (3 FARKLI DOĞA & BOZKIR AMBİYANSI) ====================
   if (scene === 'map') {
     const total = Math.floor(14.0 * SR);
@@ -593,7 +618,7 @@ class SoundEngine {
       const unlock = () => {
         if (this._muted) return;
         const ctx = this.ensureContext();
-        if (ctx && this.inGame && !this.activeSource) {
+        if (ctx && !this.activeSource) {
           this.startSceneTrack(this.scene, this.weather, false);
         }
       };
@@ -612,7 +637,7 @@ class SoundEngine {
     if (val) {
       this.stopMusic(0.2);
       this.stopMarchLoop();
-    } else if (this.inGame) {
+    } else {
       this.ensureContext();
       this.startSceneTrack(this.scene, this.weather, false);
     }
@@ -673,7 +698,7 @@ class SoundEngine {
     this.scene = nextScene;
     this.weather = weather;
 
-    if (!inGame || this._muted || nextScene === 'menu') {
+    if (this._muted) {
       this.stopMusic(0.35);
       return;
     }
@@ -712,12 +737,12 @@ class SoundEngine {
   }
 
   private startSceneTrack(scene: AmbienceScene, weather: WeatherType, advanceVariant: boolean) {
-    if (this._muted || !this.inGame || scene === 'menu') return;
+    if (this._muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     const prevVar = this.lastVariantByScene[scene];
-    const nextVar = (advanceVariant ? (prevVar + 1) % 3 : prevVar) as 0 | 1 | 2;
+    const nextVar = (scene === 'menu' ? 0 : advanceVariant ? (prevVar + 1) % 3 : prevVar) as 0 | 1 | 2;
     this.lastVariantByScene[scene] = nextVar;
 
     const key = this.makeKey(scene, nextVar, weather);

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BattleFormation, GameState, MapNode, SkirmishTarget, TribeId } from '../types/game';
+import { BattleCombatStats, BattleFormation, GameState, MapNode, SkirmishTarget, TribeId } from '../types/game';
 import { computeQuickSquadPower } from '../engine/gameLogic';
 import { SCENE_ASSETS, TIME_INFO, WEATHER_INFO } from '../data/worldData';
 import { drawAnimatedWarrior } from '../engine/warriorRenderer';
@@ -14,7 +14,8 @@ interface BattleArenaProps {
   onFinish: (
     outcome: 'victory' | 'defeat' | 'retreat',
     allyTribeId: TribeId | null,
-    playerHpRemainingRatio: number
+    playerHpRemainingRatio: number,
+    stats?: BattleCombatStats
   ) => void;
 }
 
@@ -124,8 +125,55 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
   const finishedRef = useRef(false);
   const initMaxPlayerHpRef = useRef(1);
   const initMaxEnemyHpRef = useRef(1);
+  const initPlayerCountRef = useRef(1);
+  const initEnemyCountRef = useRef(1);
+  const arrowsFiredRef = useRef(0);
+  const tacticScoreRef = useRef<Record<string, number>>({
+    'Piyade Kalkan Duvarı': 1,
+    'Piyade İleri Hücumu': 0,
+    'Okçu Yaylım Ateşi': 0,
+    'Süvari Kanat Kuşatması': 0,
+    'Süvari Merkez Yarması': 0,
+    'Sahte Ricat Pususu': 0,
+  });
   const shakeRef = useRef(0);
   const elapsedRef = useRef(0);
+
+  const buildCombatStats = (outcome: 'victory' | 'defeat' | 'retreat'): BattleCombatStats => {
+    const fighters = fightersRef.current;
+    const pAlive = fighters.filter((f) => f.side !== 'enemy' && f.hp > 0).length;
+    const eAlive = fighters.filter((f) => f.side === 'enemy' && f.hp > 0).length;
+    const enemiesDefeated = Math.max(0, initEnemyCountRef.current - eAlive);
+    const dur = Math.max(1, Math.round(elapsedRef.current));
+
+    let bestTactic = 'Piyade Kalkan Duvarı';
+    let bestScore = -1;
+    Object.entries(tacticScoreRef.current).forEach(([name, sc]) => {
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestTactic = name;
+      }
+    });
+
+    const narrative =
+      outcome === 'victory'
+        ? `${dur} saniye süren çetin çarpışmada «${bestTactic}» hamlen belirleyici oldu; ${enemiesDefeated} düşman savaşçısı bozguna uğratıldı!`
+        : outcome === 'retreat'
+          ? `${dur} saniye direndikten sonra ${pAlive} yiğit düzenli biçimde çekildi; ${enemiesDefeated} düşman etkisiz bırakıldı.`
+          : `${dur} saniye süren zorlu muharebede düşman baskısı ağır bastı; ${enemiesDefeated} düşman devrildi ancak hat kırıldı.`;
+
+    return {
+      durationSec: dur,
+      enemiesDefeated,
+      enemyTotal: initEnemyCountRef.current,
+      playerSurvived: pAlive,
+      playerTotal: initPlayerCountRef.current,
+      arrowsFired: arrowsFiredRef.current,
+      decisiveTactic: bestTactic,
+      xpGained: outcome === 'victory' ? 26 + Math.round(enemyPower * 0.15) : 0,
+      narrative,
+    };
+  };
 
   pausedRef.current = paused;
   infOrderRef.current = infOrder;
@@ -422,6 +470,17 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
 
     initMaxPlayerHpRef.current = list.filter((f) => f.side !== 'enemy').reduce((a, b) => a + b.maxHp, 0);
     initMaxEnemyHpRef.current = list.filter((f) => f.side === 'enemy').reduce((a, b) => a + b.maxHp, 0);
+    initPlayerCountRef.current = list.filter((f) => f.side !== 'enemy').length;
+    initEnemyCountRef.current = list.filter((f) => f.side === 'enemy').length;
+    arrowsFiredRef.current = 0;
+    tacticScoreRef.current = {
+      'Piyade Kalkan Duvarı': 1,
+      'Piyade İleri Hücumu': 0,
+      'Okçu Yaylım Ateşi': 0,
+      'Süvari Kanat Kuşatması': 0,
+      'Süvari Merkez Yarması': 0,
+      'Sahte Ricat Pususu': 0,
+    };
 
     const startKp = Math.min(10, 2 + (state.battleBuffs?.startKpBonus || 0));
     kpRef.current = startKp;
@@ -482,7 +541,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       const alivePlayerHp = fightersRef.current
         .filter((f) => f.side !== 'enemy' && f.hp > 0)
         .reduce((a, b) => a + b.hp, 0);
-      onFinish('retreat', selectedAlly, alivePlayerHp / Math.max(1, initMaxPlayerHpRef.current));
+      onFinish(
+        'retreat',
+        selectedAlly,
+        alivePlayerHp / Math.max(1, initMaxPlayerHpRef.current),
+        buildCombatStats('retreat')
+      );
       return;
     }
 
@@ -502,6 +566,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         e.hp = Math.max(0, e.hp - dmg);
         e.hitFlash = 0.45;
         for (let k = 0; k < 2; k++) {
+          arrowsFiredRef.current += 1;
           projectilesRef.current.push({
             x: 0.08 + Math.random() * 0.08,
             y: 0.18 + Math.random() * 0.64,
@@ -555,6 +620,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       if (!pausedRef.current && !finishedRef.current) {
         elapsedRef.current += dt;
         kpRef.current = Math.min(10, kpRef.current + dt * 0.58);
+        if (infOrderRef.current === 'duvar') tacticScoreRef.current['Piyade Kalkan Duvarı'] += dt;
+        if (infOrderRef.current === 'hucum') tacticScoreRef.current['Piyade İleri Hücumu'] += dt * 1.1;
+        if (arcOrderRef.current === 'yaylim') tacticScoreRef.current['Okçu Yaylım Ateşi'] += dt * 1.15;
+        if (cavOrderRef.current === 'kanat') tacticScoreRef.current['Süvari Kanat Kuşatması'] += dt * 1.2;
+        if (cavOrderRef.current === 'yarma') tacticScoreRef.current['Süvari Merkez Yarması'] += dt * 1.15;
+        if (cavOrderRef.current === 'ricat') tacticScoreRef.current['Sahte Ricat Pususu'] += dt * 1.1;
         if (rageRef.current > 0) rageRef.current = Math.max(0, rageRef.current - dt);
         if (shakeRef.current > 0) shakeRef.current = Math.max(0, shakeRef.current - dt);
 
@@ -752,6 +823,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             }
 
             if (f.ranged) {
+              if (f.side !== 'enemy') arrowsFiredRef.current += 1;
               projectilesRef.current.push({
                 x: f.x,
                 y: f.y - 0.03,
@@ -815,8 +887,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           const win = eHp <= 0 && pHp > 0;
           if (win) sound.playVictory();
           else sound.playDefeat();
+          const finalStats = buildCombatStats(win ? 'victory' : 'defeat');
           setTimeout(() => {
-            onFinish(win ? 'victory' : 'defeat', selectedAlly, pHp / Math.max(1, initMaxPlayerHpRef.current));
+            onFinish(
+              win ? 'victory' : 'defeat',
+              selectedAlly,
+              pHp / Math.max(1, initMaxPlayerHpRef.current),
+              finalStats
+            );
           }, 700);
         }
       }

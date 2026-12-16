@@ -74,7 +74,7 @@ export const DialogueModal: React.FC<{
   );
 };
 
-/* ---------- 2. BATTLE RESULT MODAL ---------- */
+/* ---------- 2. ANIMATED MEDIEVAL BATTLE CHRONICLE REPORT ---------- */
 export const BattleResultModal: React.FC<{
   state: GameState;
   onClose: () => void;
@@ -84,77 +84,174 @@ export const BattleResultModal: React.FC<{
 
   const isWin = res.outcome === 'victory';
   const isRetreat = res.outcome === 'retreat';
+  const st = res.stats;
+  const hasGains =
+    res.akceDelta > 0 ||
+    res.azikDelta > 0 ||
+    res.demirDelta > 0 ||
+    res.keresteDelta > 0 ||
+    res.namDelta > 0 ||
+    !!res.lootedItem ||
+    !!res.lootedConsumable ||
+    (st && st.xpGained > 0);
+  const hasLosses =
+    res.akceDelta < 0 ||
+    res.azikDelta < 0 ||
+    res.namDelta < 0 ||
+    res.lostCargoCount > 0 ||
+    res.killedNames.length > 0 ||
+    res.woundedNames.length > 0;
 
   return (
     <div className="modal-backdrop">
-      <div className="sheet-card result-card">
+      <div className="sheet-card result-card chronicle-card">
         <div className={`result-banner ${res.outcome}`}>
-          <h2>{isWin ? 'ZAFER!' : isRetreat ? 'TAKTİK RİCAT' : 'BOZGUN VE YENİLGİ'}</h2>
+          <div className="chronicle-crest">
+            {isWin ? '🏆' : isRetreat ? '🛡️' : '☠️'}
+          </div>
+          <h2>{isWin ? 'MUHAREBE ZAFERİ!' : isRetreat ? 'TAKTİK RİCAT' : 'BOZGUN VE YENİLGİ'}</h2>
           <p>{res.nodeName}</p>
         </div>
 
-        <div className="result-body">
+        <div className="result-body chronicle-scroll">
+          {/* 1. Battle Narrative & Live Telemetry */}
+          {st && (
+            <div className="chronicle-section stagger-1">
+              <div className="chronicle-title">📜 SAVAŞIN SEYRİ</div>
+              <p className="chronicle-narrative">{st.narrative}</p>
+              <div className="chronicle-metrics">
+                <div className="c-metric">
+                  <span>⏱ Süre</span>
+                  <strong>{st.durationSec} sn</strong>
+                </div>
+                <div className="c-metric">
+                  <span>⚔️ Düşman</span>
+                  <strong>{st.enemiesDefeated}/{st.enemyTotal}</strong>
+                </div>
+                <div className="c-metric">
+                  <span>🛡️ Ayakta</span>
+                  <strong>{st.playerSurvived}/{st.playerTotal}</strong>
+                </div>
+                <div className="c-metric">
+                  <span>🏹 Ok</span>
+                  <strong>{st.arrowsFired}</strong>
+                </div>
+              </div>
+              <div className="chronicle-tactic-tag">
+                ⭐ Belirleyici Komuta: <strong>{st.decisiveTactic}</strong>
+              </div>
+            </div>
+          )}
+
           {res.capturedNode && (
-            <div className="res-highlight good">🚩 {res.nodeName} artık senin sancağını taşıyor!</div>
+            <div className="res-highlight good stagger-2">🚩 {res.nodeName} artık senin sancağını taşıyor!</div>
           )}
           {res.allyHelped && (
-            <div className="res-highlight info">🤝 {res.allyHelped} savaşçıları yanında çarpıştı!</div>
+            <div className="res-highlight info stagger-2">🤝 {res.allyHelped} savaşçıları yanında çarpıştı!</div>
           )}
 
-          <div className="res-grid">
-            {res.akceDelta !== 0 && (
-              <div className={`res-stat ${res.akceDelta > 0 ? 'pos' : 'neg'}`}>
-                <span>Akçe</span>
-                <strong>{res.akceDelta > 0 ? `+${res.akceDelta}` : res.akceDelta}</strong>
+          {/* 2. Gains & Spoils */}
+          {hasGains && (
+            <div className="chronicle-section stagger-2">
+              <div className="chronicle-title pos">✨ ELDE EDİLENLER & GANİMET</div>
+              <div className="res-grid">
+                {res.akceDelta > 0 && (
+                  <div className="res-stat pos">
+                    <span>Akçe</span>
+                    <strong>+{res.akceDelta} 🪙</strong>
+                  </div>
+                )}
+                {res.azikDelta > 0 && (
+                  <div className="res-stat pos">
+                    <span>Azık</span>
+                    <strong>+{res.azikDelta} 🍞</strong>
+                  </div>
+                )}
+                {res.demirDelta > 0 && (
+                  <div className="res-stat pos">
+                    <span>Demir</span>
+                    <strong>+{res.demirDelta} ⛓️</strong>
+                  </div>
+                )}
+                {res.keresteDelta > 0 && (
+                  <div className="res-stat pos">
+                    <span>Kereste</span>
+                    <strong>+{res.keresteDelta} 🪵</strong>
+                  </div>
+                )}
+                {res.namDelta > 0 && (
+                  <div className="res-stat pos">
+                    <span>Nam</span>
+                    <strong>+{res.namDelta} 👑</strong>
+                  </div>
+                )}
+                {st && st.xpGained > 0 && (
+                  <div className="res-stat pos">
+                    <span>Tecrübe</span>
+                    <strong>+{st.xpGained} XP</strong>
+                  </div>
+                )}
               </div>
-            )}
-            {res.azikDelta !== 0 && (
-              <div className={`res-stat ${res.azikDelta > 0 ? 'pos' : 'neg'}`}>
-                <span>Azık</span>
-                <strong>{res.azikDelta > 0 ? `+${res.azikDelta}` : res.azikDelta}</strong>
-              </div>
-            )}
-            {res.demirDelta > 0 && (
-              <div className="res-stat pos">
-                <span>Demir</span>
-                <strong>+{res.demirDelta}</strong>
-              </div>
-            )}
-            {res.namDelta !== 0 && (
-              <div className={`res-stat ${res.namDelta > 0 ? 'pos' : 'neg'}`}>
-                <span>Nam</span>
-                <strong>{res.namDelta > 0 ? `+${res.namDelta}` : res.namDelta}</strong>
-              </div>
+              {res.lootedItem && (
+                <div className="res-highlight good">
+                  ⚔️ Ganimet Ekipman: <strong>{res.lootedItem.name}</strong>
+                </div>
+              )}
+              {res.lootedConsumable && (
+                <div className="res-highlight good">
+                  {CONSUMABLES[res.lootedConsumable].icon} Ganimet Eşya:{' '}
+                  <strong>{CONSUMABLES[res.lootedConsumable].name}</strong>{' '}
+                  (Envanterde aç/kullan!)
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 3. Losses & Casualties */}
+          <div className="chronicle-section stagger-3">
+            <div className="chronicle-title neg">🩹 KAYIPLAR & BİRLİK DURUMU</div>
+            {!hasLosses ? (
+              <div className="res-highlight good">✓ Kayıpsız! Tüm yiğitlerin sapasağlam ayakta.</div>
+            ) : (
+              <>
+                <div className="res-grid">
+                  {res.akceDelta < 0 && (
+                    <div className="res-stat neg">
+                      <span>Akçe Kaybı</span>
+                      <strong>{res.akceDelta} 🪙</strong>
+                    </div>
+                  )}
+                  {res.azikDelta < 0 && (
+                    <div className="res-stat neg">
+                      <span>Azık Kaybı</span>
+                      <strong>{res.azikDelta} 🍞</strong>
+                    </div>
+                  )}
+                  {res.namDelta < 0 && (
+                    <div className="res-stat neg">
+                      <span>Nam Kaybı</span>
+                      <strong>{res.namDelta}</strong>
+                    </div>
+                  )}
+                </div>
+                {res.lostCargoCount > 0 && (
+                  <div className="res-highlight neg">
+                    📦 Yağmalanan Ticaret Yükü: <strong>{res.lostCargoCount} parça</strong>
+                  </div>
+                )}
+                {res.killedNames.length > 0 && (
+                  <div className="res-highlight neg">
+                    ☠️ Şehit Düşenler ({res.killedNames.length}): <strong>{res.killedNames.join(', ')}</strong>
+                  </div>
+                )}
+                {res.woundedNames.length > 0 && (
+                  <div className="res-highlight warn">
+                    🩹 Ağır Yaralılar ({res.woundedNames.length}): <strong>{res.woundedNames.join(', ')}</strong>
+                  </div>
+                )}
+              </>
             )}
           </div>
-
-          {res.lootedItem && (
-            <div className="res-highlight good">
-              ⚔️ Ganimet Ekipman: <strong>{res.lootedItem.name}</strong>
-            </div>
-          )}
-          {res.lootedConsumable && (
-            <div className="res-highlight good">
-              {CONSUMABLES[res.lootedConsumable].icon} Ganimet Eşya:{' '}
-              <strong>{CONSUMABLES[res.lootedConsumable].name}</strong>{' '}
-              (Envanterde kullan/aç!)
-            </div>
-          )}
-          {res.lostCargoCount > 0 && (
-            <div className="res-highlight neg">
-              📦 Yağmalanan Ticaret Yükü: <strong>{res.lostCargoCount} parça</strong>
-            </div>
-          )}
-          {res.killedNames.length > 0 && (
-            <div className="res-highlight neg">
-              ☠️ Şehit Düşenler: <strong>{res.killedNames.join(', ')}</strong>
-            </div>
-          )}
-          {res.woundedNames.length > 0 && (
-            <div className="res-highlight warn">
-              🩹 Ağır Yaralılar: <strong>{res.woundedNames.join(', ')}</strong>
-            </div>
-          )}
         </div>
 
         <button className="btn-primary full" onClick={onClose}>

@@ -24,6 +24,8 @@ import {
 interface MainMenuScreenProps {
   slots: Record<SaveSlotId, SaveSlotSummary | null>;
   lastSlotId: SaveSlotId | null;
+  muted: boolean;
+  onToggleMute: () => void;
   onContinue: (slotId: SaveSlotId) => void;
   onStartNew: (slotId: SaveSlotId, playerName: string) => void;
   onDeleteSlot: (slotId: SaveSlotId) => void;
@@ -32,6 +34,8 @@ interface MainMenuScreenProps {
 export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
   slots,
   lastSlotId,
+  muted,
+  onToggleMute,
   onContinue,
   onStartNew,
   onDeleteSlot,
@@ -58,6 +62,13 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
         <div className="title-gradient" />
 
         <div className="menu-shell">
+          <button
+            className={`icon-pill menu-sound-btn ${muted ? 'muted' : ''}`}
+            title={muted ? 'Sesi Aç' : 'Sessiz'}
+            onClick={onToggleMute}
+          >
+            {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+          </button>
           <div className="menu-hero">
             <div className="title-badge">13. YÜZYIL ANADOLU SINIR BOYU</div>
             <h1 className="title-logo">UÇ BEYİ</h1>

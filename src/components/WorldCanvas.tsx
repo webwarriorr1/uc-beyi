@@ -756,9 +756,23 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         return true;
       });
 
-      // Live Patrolling Enemy Warbands & Passing Caravans — tappable for FULL 40-60s battles!
+      // Calm, Slow-Moving Roaming Warbands & Caravans — ONLY revealed when near your warband or strongholds!
       const activeRoamers = (st.roamingEntities || []).filter((r) => r.regionId === st.activeRegionId);
       const hitList: { entity: RoamingEntity; x: number; y: number }[] = [];
+      const hasScoutBonus = st.companions?.includes('kaya') || st.buildings.sur >= 2;
+      const sightRadius = hasScoutBonus ? 0.56 : 0.43; // normalized map distance
+
+      // Sight anchors: hero's current position + any player-owned settlement in this region
+      const sightAnchors: { x: number; y: number }[] = [];
+      if (curNode && curNode.regionId === st.activeRegionId) {
+        sightAnchors.push({ x: curNode.x, y: curNode.y });
+      }
+      for (const pn of regionNodes) {
+        if (pn.controlledBy === 'player') {
+          sightAnchors.push({ x: pn.x, y: pn.y });
+        }
+      }
+
       for (const r of activeRoamers) {
         const nFrom = regionNodes.find((n) => n.id === r.fromNodeId);
         const nTo = regionNodes.find((n) => n.id === r.toNodeId);
@@ -767,18 +781,31 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         if (roamingAnimRef.current[r.id] === undefined) {
           roamingAnimRef.current[r.id] = r.progress;
         } else {
-          roamingAnimRef.current[r.id] += r.speed * 0.014;
+          // Gentle, dignified medieval travel pace across the map!
+          roamingAnimRef.current[r.id] += Math.min(0.014, r.speed) * 0.0045;
         }
-        // Smooth ping-pong patrol along route so warbands stay visibly alive on the map until defeated!
         const raw = roamingAnimRef.current[r.id] % 2;
         const u = raw <= 1 ? raw : 2 - raw;
         const goingForward = raw <= 1;
 
+        // Compute normalized position to check scout visibility radius
+        const normX = nFrom.x + (nTo.x - nFrom.x) * u;
+        const normY = nFrom.y + (nTo.y - nFrom.y) * u;
+        let minDist = Infinity;
+        for (const anc of sightAnchors) {
+          const d = Math.hypot(normX - anc.x, normY - anc.y);
+          if (d < minDist) minDist = d;
+        }
+        if (minDist > sightRadius) continue; // Outside scout sight — hidden in frontier distance!
+
+        const visAlpha = Math.max(0.25, Math.min(1, (sightRadius - minDist) / 0.12));
         const pA = toScreen(nFrom.x, nFrom.y);
         const pB = toScreen(nTo.x, nTo.y);
         const pt = evalQuad(pA.sx, pA.sy, pB.sx, pB.sy, u);
         hitList.push({ entity: r, x: pt.x, y: pt.y });
 
+        ctx.save();
+        ctx.globalAlpha = visAlpha;
         const isCaravan = r.kind === 'caravan';
         if (isCaravan) {
           ctx.fillStyle = 'rgba(24, 18, 12, 0.92)';
@@ -792,7 +819,6 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           ctx.textAlign = 'center';
           ctx.fillText('🐪', pt.x, pt.y + 4);
         } else {
-          // Animated mounted Enemy Warband Rider + clear crimson Power Pill!
           const dir: 1 | -1 = (goingForward ? pB.sx >= pA.sx : pA.sx >= pB.sx) ? 1 : -1;
           drawAnimatedWarrior(ctx, {
             x: pt.x,
@@ -803,7 +829,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             isEnemy: true,
             primaryColor: '#7f1d1d',
             trimColor: '#fca5a5',
-            walkPhase: t * 12,
+            walkPhase: t * 6.5,
             attackSwing: 0,
             hitFlash: 0,
           });
@@ -821,6 +847,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           ctx.textAlign = 'center';
           ctx.fillText(tag, pt.x, pt.y + 18.5);
         }
+        ctx.restore();
       }
       roamingHitsRef.current = hitList;
 
