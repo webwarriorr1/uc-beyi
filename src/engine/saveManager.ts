@@ -115,6 +115,12 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
       parsed.state.battleBuffs = { atkBoost: false, startKpBonus: 0 };
     }
     parsed.state.activeSkirmish = null;
+    // Repair a past typo baked into older saves (enemy settlement names)
+    parsed.state.nodes = (parsed.state.nodes || []).map((n) => ({
+      ...n,
+      name: n.name.replace(/ə/g, 'i'),
+      enemyTitle: n.enemyTitle ? n.enemyTitle.replace(/ə/g, 'i') : n.enemyTitle,
+    }));
     // Ensure live rank-scaled enemy warbands exist on loaded saves too!
     parsed.state.roamingEntities = spawnRegionWarbands(
       parsed.state.nodes,

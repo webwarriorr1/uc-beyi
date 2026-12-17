@@ -79,7 +79,7 @@ export function getEnemyFactionVisuals(name: string, nodeType?: string): EnemyFa
       badgeBg: 'rgba(16, 16, 18, 0.96)',
       badgeBorder: '#71717a',
       badgeText: '#d4d4d8',
-      aura: 'rgba(24, 24, 27, 0.45)',
+      aura: 'rgba(161, 161, 170, 0.30)',
     };
   }
   if (
@@ -1098,7 +1098,7 @@ export const INITIAL_NODES: MapNode[] = [
   {
     id: 'sarpkaya_eskiya',
     regionId: 'ic_bozkir',
-    name: 'Sarpkaya Haramiləri',
+    name: 'Sarpkaya Haramiliri',
     subtitle: 'Ağır Haydut Sığınağı',
     type: 'bandit',
     terrain: 'dag',
@@ -1109,7 +1109,7 @@ export const INITIAL_NODES: MapNode[] = [
     controlledBy: 'enemy',
     enemyPower: 86,
     enemyCount: 5,
-    enemyTitle: 'Sarpkaya Haramiləri',
+    enemyTitle: 'Sarpkaya Haramiliri',
     enemyLeaderName: 'Kara Rüstem',
     dailyIncome: { akce: 22, azik: 3 },
     captureReward: { akce: 135, azik: 16, demir: 5, kereste: 6, nam: 45 },
@@ -1562,13 +1562,13 @@ export const INITIAL_QUESTS: Quest[] = [
   {
     id: 'npc_alaeddin_bandits',
     category: 'npc',
-    title: 'Vali Emri: Sarpkaya Haramiləri',
+    title: 'Vali Emri: Sarpkaya Haramiliri',
     giverName: 'Emir Alâeddin',
     giverRole: 'Karahisar Valisi',
     giverNodeId: 'karahisar_sehri',
     portrait: 'elci',
     description: '"Han-ı Kebir kervanlarını vuran Kara Rüstem’in başı beladır. Sarpkaya sığınağını dağıt, hem akçeni hem zincir zırhını al!"',
-    shortObjective: 'Sarpkaya Haramiləri kampını temizle',
+    shortObjective: 'Sarpkaya Haramiliri kampını temizle',
     kind: 'capture_node',
     targetNodeId: 'sarpkaya_eskiya',
     targetCount: 1,

@@ -1069,7 +1069,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           ctx.fillText(cTag, pt.x, pt.y + 23.5);
         } else {
           const fv = getEnemyFactionVisuals(r.name);
-          if (r.isElite) {
+          if (r.isElite || fv.faction === 'mongol') {
             ctx.fillStyle = fv.aura;
             ctx.beginPath();
             ctx.arc(pt.x, pt.y - 2, 18 + Math.sin(t * 4.5) * 2.5, 0, Math.PI * 2);

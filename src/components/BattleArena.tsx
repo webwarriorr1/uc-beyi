@@ -1370,6 +1370,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       // Align strictly to each stage's painted flat 2D side-view ground plane!
       const groundTop = h * stageRef.current.groundTopRatio;
       const groundH = h * stageRef.current.groundHRatio;
+      const darkScene =
+        state.timeOfDay === 'gece' ||
+        stageRef.current.bgSrc === BATTLEFIELD_ASSETS.nightFire ||
+        stageRef.current.bgSrc === BATTLEFIELD_ASSETS.steppeRain ||
+        stageRef.current.bgSrc === BATTLEFIELD_ASSETS.siegeKeep ||
+        stageRef.current.bgSrc === BATTLEFIELD_ASSETS.campAssault;
 
       const sorted = [...fightersRef.current].filter((f) => f.hp > 0).sort((a, b) => a.y - b.y);
       for (const f of sorted) {
@@ -1410,6 +1416,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           });
         }
 
+        // Dark scenes (night, rain, keep, camp): Mongol charcoal troops get a cold ash rim-light so they never melt into the ground
+        const needsRimLight =
+          enemyFaction.faction === 'mongol' && f.side === 'enemy' && darkScene;
+        if (needsRimLight) {
+          ctx.save();
+          ctx.shadowColor = 'rgba(212, 212, 216, 0.9)';
+          ctx.shadowBlur = 6;
+        }
         drawAnimatedWarrior(ctx, {
           x: fx,
           y: fy,
@@ -1426,6 +1440,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           hitFlash: f.hitFlash,
           hasBanner: f.hasBanner,
         });
+        if (needsRimLight) ctx.restore();
 
         const bw = f.isHero ? 26 : 18;
         const hpR = f.hp / f.maxHp;

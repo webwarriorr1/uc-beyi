@@ -182,7 +182,7 @@ export function spawnRegionWarbands(
       maxP: 56,
     },
     ic_bozkir: {
-      names: ['Sarpkaya Haramiləri', 'Kervan Basan Çete', 'Demir Yolu Eşkıyası'],
+      names: ['Sarpkaya Haramiliri', 'Kervan Basan Çete', 'Demir Yolu Eşkıyası'],
       minP: 68,
       maxP: 104,
     },
