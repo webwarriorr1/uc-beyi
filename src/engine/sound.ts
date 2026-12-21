@@ -2076,6 +2076,21 @@ class SoundEngine {
     });
   }
 
+  /** Distinct construction completion confirmation chime (final hammer tap + warm triumphant building chord) */
+  playBuildComplete() {
+    if (this._muted) return;
+    const pcm = new Float32Array(Math.floor(1.15 * SR));
+    addFrameDrum(pcm, 0.0, 'dum', 0.44);
+    addDistantAnvil(pcm, 0.02, 0.22);
+    addPluck(pcm, 0.1, 220.0, 0.75, 0.36, 0.56, 0.996);
+    addPluck(pcm, 0.22, 293.66, 0.78, 0.38, 0.6, 0.9965);
+    addPluck(pcm, 0.34, 369.99, 0.82, 0.42, 0.64, 0.9965);
+    addPluck(pcm, 0.44, 440.0, 0.78, 0.4, 0.66, 0.9965);
+    addFrameDrum(pcm, 0.34, 'kos', 0.4);
+    applyWrapReverb(pcm, 0.24);
+    this.playSnippet(pcm, 0.58);
+  }
+
   playCamp() {
     const pcm = new Float32Array(Math.floor(0.95 * SR));
     addPluck(pcm, 0.0, 146.83, 0.85, 0.32, 0.42, 0.996);

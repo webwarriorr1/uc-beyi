@@ -15,6 +15,7 @@ export type InteriorAction =
   | 'open_oba'
   | 'open_market'
   | 'open_recruit'
+  | 'open_arena'
   | 'open_camp'
   | 'open_diplomacy'
   | 'open_squad';
@@ -30,6 +31,8 @@ interface Hotspot {
     trimColor: string;
     hasBeard?: boolean;
     hasTurban?: boolean;
+    hasSword?: boolean;
+    isFemale?: boolean;
     questIcon?: '!' | '?' | null;
   };
 }
@@ -66,6 +69,9 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
   const moveDirRef = useRef<-1 | 0 | 1>(0);
   const pendingActionRef = useRef<InteriorAction | null>(null);
   const walkersRef = useRef<AmbientWalker[]>([]);
+  const camXRef = useRef<number | null>(null);
+  const tapMarkerRef = useRef<{ x: number; life: number } | null>(null);
+  const footDustRef = useRef<{ x: number; y: number; life: number; size: number }[]>([]);
   const rankRef = useRef(state.rank);
   rankRef.current = state.rank;
 
@@ -145,10 +151,11 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
 
     if (node.type === 'tribe') {
       const tColor = node.tribeId ? state.tribes[node.tribeId].bannerColor : '#d97706';
+      const isHatun = node.tribeId === 'yaylaci' || !!node.lordName?.includes('Hatun');
       return [
         {
           id: 'tribe_market',
-          x: 0.20,
+          x: 0.2,
           label: 'Oba Pazarı',
           actionLabel: 'Ticaret & Asker',
           action: 'open_market',
@@ -156,15 +163,15 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         },
         {
           id: 'tribe_lord',
-          x: 0.50,
+          x: 0.5,
           label: node.lordName || 'Oba Beyi',
           actionLabel: `${node.lordName || 'Bey'} ile Konuş`,
           action: 'talk_lord',
-          npc: { robeColor: tColor, trimColor: '#fde047', questIcon: lordQuestIcon },
+          npc: { robeColor: tColor, trimColor: '#fde047', isFemale: isHatun, questIcon: lordQuestIcon },
         },
         {
           id: 'tribe_diplo',
-          x: 0.80,
+          x: 0.8,
           label: 'Toy Meydanı',
           actionLabel: 'Diplomasi & İttifak',
           action: 'open_diplomacy',
@@ -176,7 +183,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
     return [
       {
         id: 'bazaar',
-        x: 0.14,
+        x: 0.11,
         label: 'Çarşı Tüccarı',
         actionLabel: 'Çarşı & Ticaret',
         action: 'open_market',
@@ -184,15 +191,23 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       },
       {
         id: 'crier',
-        x: 0.34,
+        x: 0.27,
         label: 'Meydan Tellalı',
         actionLabel: 'Haber & Piyasa Sor',
         action: 'talk_crier',
         npc: { robeColor: '#0f766e', trimColor: '#fde68a', hasTurban: true },
       },
       {
+        id: 'arena',
+        x: 0.44,
+        label: 'Turnuva Ağası',
+        actionLabel: '⚔️ Talim & Turnuva',
+        action: 'open_arena',
+        npc: { robeColor: '#991b1b', trimColor: '#fde047', hasSword: true },
+      },
+      {
         id: 'inn',
-        x: 0.54,
+        x: 0.6,
         label: 'Kervan Hancısı',
         actionLabel: 'Han (Dinlen & Aş)',
         action: 'open_camp',
@@ -200,7 +215,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       },
       {
         id: 'smith',
-        x: 0.72,
+        x: 0.76,
         label: 'Asker Ocağı & Demirci',
         actionLabel: 'Asker Al & Silah',
         action: 'open_recruit',
@@ -208,7 +223,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       },
       {
         id: 'lord',
-        x: 0.89,
+        x: 0.9,
         label: node.lordName || 'Şehir Beyi',
         actionLabel: `${node.lordName || 'Bey'} ile Konuş`,
         action: 'talk_lord',
@@ -228,19 +243,33 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
 
   useEffect(() => {
     const honor = getRankDef(state.rank).honorific;
+    const activeBuild = (state.activeConstructions || [])[0];
     if (node.type === 'city') {
       walkersRef.current = [
-        { x: 0.24, dir: 1, speed: 0.022, robe: '#6b4423', trim: '#e5c185', bark: `Hoş geldin ${honor}! Kervan yeni geldi.` },
-        { x: 0.58, dir: -1, speed: 0.02, robe: '#1e40af', trim: '#f59e0b', bark: state.rank === 'sultan' ? 'Yaşasın Anadolu Sultanı! Yollar bereket dolu!' : `Çarşı bugün pek bereketli ${honor}.` },
-        { x: 0.79, dir: -1, speed: 0.017, robe: '#7f1d1d', trim: '#cbd5e1', bark: state.rank === 'adsiz_alp' ? 'Surlar güvende genç er, gözünü dört aç.' : `Surlar ve meydan emrinizde ${honor}!` },
+        { x: 0.19, dir: 1, speed: 0.023, robe: '#6b4423', trim: '#e5c185', bark: `Hoş geldin ${honor}! Kervan taze baharat getirdi.` },
+        { x: 0.41, dir: -1, speed: 0.021, robe: '#1e40af', trim: '#f59e0b', bark: 'Turnuva meydanında bugün yaman pehlivanlar var!' },
+        { x: 0.62, dir: 1, speed: 0.019, robe: '#0f766e', trim: '#fde68a', bark: state.rank === 'sultan' ? 'Yaşasın Anadolu Sultanı! Çarşı bayram ediyor!' : `Çarşı bugün pek bereketli ${honor}.` },
+        { x: 0.82, dir: -1, speed: 0.018, robe: '#7f1d1d', trim: '#cbd5e1', bark: state.rank === 'adsiz_alp' ? 'Surlar güvende genç er, gözünü dört aç.' : `Surlar ve meydan emrinizde ${honor}!` },
       ];
     } else {
       walkersRef.current = [
-        { x: 0.28, dir: 1, speed: 0.02, robe: '#7c2d12', trim: '#fbbf24', bark: state.rank === 'adsiz_alp' ? 'Kılıcını bile genç er, yol uzun.' : `Atlar hazır, emrini bekleriz ${honor}!` },
-        { x: 0.72, dir: -1, speed: 0.018, robe: '#365314', trim: '#e7cba0', bark: state.rank === 'sultan' ? 'Saltanatınız daim olsun Sultanım!' : `Sancağımız daim olsun ${honor}!` },
+        {
+          x: 0.24,
+          dir: 1,
+          speed: 0.021,
+          robe: '#7c2d12',
+          trim: '#fbbf24',
+          bark: activeBuild
+            ? `Ustalar ${activeBuild.title} inşaatında harıl harıl çalışıyor (${activeBuild.daysRemaining}g)!`
+            : state.rank === 'adsiz_alp'
+              ? 'Kılıcını bile genç er, yol uzun.'
+              : `Atlar hazır, emrini bekleriz ${honor}!`,
+        },
+        { x: 0.54, dir: -1, speed: 0.018, robe: '#92400e', trim: '#fde68a', bark: 'Ocak tütüyor, sıcak aş kazanları kaynıyor.' },
+        { x: 0.78, dir: -1, speed: 0.02, robe: '#365314', trim: '#e7cba0', bark: state.rank === 'sultan' ? 'Saltanatınız daim olsun Sultanım!' : `Sancağımız daim olsun ${honor}!` },
       ];
     }
-  }, [node.type, node.id, state.rank]);
+  }, [node.type, node.id, state.rank, state.activeConstructions]);
 
   useEffect(() => {
     const src =
@@ -276,13 +305,43 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
     const ro = new ResizeObserver(resize);
     if (canvas.parentElement) ro.observe(canvas.parentElement);
 
+    const drawSkyAndAmbientLife = (worldW: number, h: number, t: number) => {
+      // Gliding Anatolian birds across the sky (daytime / clear weather)
+      if (state.timeOfDay !== 'gece' && state.weather !== 'tipi') {
+        ctx.strokeStyle = 'rgba(30, 24, 18, 0.58)';
+        ctx.lineWidth = 1.4;
+        for (let b = 0; b < 4; b++) {
+          const bx = ((t * (22 + b * 6) + b * 290) % (worldW + 120)) - 60;
+          const by = h * (0.14 + (b % 3) * 0.065) + Math.sin(t * 2.4 + b * 1.7) * 7;
+          const flap = Math.sin(t * 7.5 + b * 2.1) * 4.2;
+          ctx.beginPath();
+          ctx.moveTo(bx - 7, by + flap);
+          ctx.quadraticCurveTo(bx - 3, by - 3, bx, by);
+          ctx.quadraticCurveTo(bx + 3, by - 3, bx + 7, by + flap);
+          ctx.stroke();
+        }
+      }
+
+      // Warm sunlit dust motes / evening fireflies floating gently across the promenade
+      const isWarmNight = state.timeOfDay === 'gece' || state.timeOfDay === 'aksam';
+      for (let m = 0; m < 18; m++) {
+        const mx = ((m * 137 + t * (9 + (m % 4) * 3)) % worldW);
+        const my = h * 0.38 + Math.sin(t * 1.4 + m * 1.3) * (h * 0.22);
+        const alpha = 0.25 + 0.35 * Math.abs(Math.sin(t * 2.5 + m));
+        ctx.fillStyle = isWarmNight ? `rgba(253, 224, 71, ${alpha})` : `rgba(255, 245, 214, ${alpha * 0.7})`;
+        ctx.beginPath();
+        ctx.arc(mx, my, isWarmNight ? 2.0 : 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+
     const drawCityLiveOverlays = (worldW: number, h: number, t: number) => {
       const groundY = h * 0.78;
-      // Subtle animated water shimmer on the Seljuk Şadırvan fountain (x ~ 0.34)
-      const fx = worldW * 0.34;
+      // Animated Seljuk Şadırvan fountain water arcs
+      const fx = worldW * 0.33;
       const splash = Math.sin(t * 8) * 2.5;
-      ctx.strokeStyle = 'rgba(224, 244, 255, 0.55)';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = 'rgba(224, 244, 255, 0.58)';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(fx - 4, groundY - 62);
       ctx.quadraticCurveTo(fx - 12, groundY - 64 + splash, fx - 16, groundY - 46);
@@ -290,23 +349,83 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       ctx.quadraticCurveTo(fx + 12, groundY - 64 - splash, fx + 16, groundY - 46);
       ctx.stroke();
 
-      // Subtle warm flickering lantern/forge glow over the painted smithy & bazaar
+      // Festive fluttering bazaar & tournament pennants overhead!
+      const pennantColors = ['#dc2626', '#f59e0b', '#0d9488', '#eab308'];
+      for (let p = 0; p < 10; p++) {
+        const px = worldW * (0.08 + p * 0.09);
+        const py = groundY - 128 + Math.sin(t * 2.6 + p) * 2.5;
+        ctx.fillStyle = pennantColors[p % pennantColors.length];
+        ctx.beginPath();
+        ctx.moveTo(px - 6, py);
+        ctx.lineTo(px + 6, py);
+        ctx.lineTo(px + Math.sin(t * 4.5 + p) * 3, py + 14);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Warm flickering lantern & smithy glow
       const glowPulse = 0.85 + Math.sin(t * 7) * 0.14;
       [
-        { rx: 0.14, yOff: 72, rad: 34 },
-        { rx: 0.70, yOff: 56, rad: 42 },
+        { rx: 0.11, yOff: 72, rad: 36 },
+        { rx: 0.44, yOff: 66, rad: 34 },
+        { rx: 0.76, yOff: 56, rad: 44 },
       ].forEach(({ rx, yOff, rad }) => {
         const gx = worldW * rx;
         const gy = groundY - yOff;
         const lg = ctx.createRadialGradient(gx, gy, 2, gx, gy, rad * glowPulse);
-        lg.addColorStop(0, 'rgba(255, 210, 110, 0.34)');
-        lg.addColorStop(0.6, 'rgba(245, 130, 25, 0.12)');
+        lg.addColorStop(0, 'rgba(255, 210, 110, 0.36)');
+        lg.addColorStop(0.6, 'rgba(245, 130, 25, 0.14)');
         lg.addColorStop(1, 'rgba(245, 130, 20, 0)');
         ctx.fillStyle = lg;
         ctx.beginPath();
         ctx.arc(gx, gy, rad * glowPulse, 0, Math.PI * 2);
         ctx.fill();
       });
+    };
+
+    const drawObaLiveOverlays = (worldW: number, h: number, t: number) => {
+      const groundY = h * 0.78;
+      // Rising cozy yurt campfire smoke & flickering embers
+      const fireX = worldW * 0.17;
+      for (let s = 0; s < 5; s++) {
+        const phase = (t * 0.5 + s * 0.2) % 1;
+        ctx.fillStyle = `rgba(220, 214, 205, ${(1 - phase) * 0.24})`;
+        ctx.beginPath();
+        ctx.arc(fireX + Math.sin(t * 2 + s) * 8, groundY - 22 - phase * 65, 5 + phase * 12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const emberPulse = 0.85 + Math.sin(t * 11) * 0.18;
+      const fg = ctx.createRadialGradient(fireX, groundY - 12, 2, fireX, groundY - 12, 34 * emberPulse);
+      fg.addColorStop(0, 'rgba(255, 195, 70, 0.55)');
+      fg.addColorStop(0.5, 'rgba(234, 88, 12, 0.2)');
+      fg.addColorStop(1, 'rgba(234, 88, 12, 0)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(fireX, groundY - 12, 34 * emberPulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Active construction scaffolding & hammer sparks if a building is being constructed in player_oba!
+      if (node.type === 'oba' && (state.activeConstructions?.length || 0) > 0) {
+        const cx = worldW * 0.48;
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(cx - 26, groundY - 6);
+        ctx.lineTo(cx - 26, groundY - 68);
+        ctx.moveTo(cx + 26, groundY - 6);
+        ctx.lineTo(cx + 26, groundY - 68);
+        ctx.moveTo(cx - 30, groundY - 40);
+        ctx.lineTo(cx + 30, groundY - 40);
+        ctx.moveTo(cx - 26, groundY - 62);
+        ctx.lineTo(cx + 26, groundY - 18);
+        ctx.stroke();
+        // Spark pulse
+        const sp = Math.abs(Math.sin(t * 6));
+        ctx.fillStyle = `rgba(253, 224, 71, ${sp * 0.85})`;
+        ctx.beginPath();
+        ctx.arc(cx, groundY - 44 - sp * 10, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     };
 
     let last = performance.now();
@@ -333,10 +452,10 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
 
       let isMoving = false;
       if (moveDirRef.current !== 0) {
-        playerXRef.current = Math.max(0.06, Math.min(0.94, playerXRef.current + moveDirRef.current * dt * 0.2));
+        playerXRef.current = Math.max(0.06, Math.min(0.94, playerXRef.current + moveDirRef.current * dt * 0.24));
         targetXRef.current = playerXRef.current;
         facingRef.current = moveDirRef.current;
-        walkPhaseRef.current += dt * 11;
+        walkPhaseRef.current += dt * 12;
         pendingActionRef.current = null;
         isMoving = true;
       } else {
@@ -344,8 +463,8 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         if (Math.abs(diff) > 0.005) {
           const dir = diff > 0 ? 1 : -1;
           facingRef.current = dir;
-          playerXRef.current += dir * Math.min(Math.abs(diff), dt * 0.22);
-          walkPhaseRef.current += dt * 11;
+          playerXRef.current += dir * Math.min(Math.abs(diff), dt * 0.26);
+          walkPhaseRef.current += dt * 12;
           isMoving = true;
         } else {
           walkPhaseRef.current = 0;
@@ -362,7 +481,13 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         if (stepCooldown <= 0) {
           sound.playFootstep(node.type === 'city' ? 'stone' : 'dirt', stepLeft);
           stepLeft = !stepLeft;
-          stepCooldown = node.type === 'city' ? 0.31 : 0.35;
+          stepCooldown = node.type === 'city' ? 0.28 : 0.31;
+          footDustRef.current.push({
+            x: playerXRef.current * worldW - facingRef.current * 6,
+            y: groundY + 15,
+            life: 0.45,
+            size: 2.5 + Math.random() * 2,
+          });
         }
       } else {
         stepCooldown = 0.05;
@@ -374,8 +499,11 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         if (wk.x < 0.09) wk.dir = 1;
       }
 
-      const desiredCam = playerXRef.current * worldW - w * 0.5;
-      const camX = Math.max(0, Math.min(worldW - w, desiredCam));
+      // Silky-smooth damped camera follow for pleasant walking feel!
+      const desiredCam = Math.max(0, Math.min(worldW - w, playerXRef.current * worldW - w * 0.5));
+      if (camXRef.current === null) camXRef.current = desiredCam;
+      else camXRef.current += (desiredCam - camXRef.current) * Math.min(1, dt * 7.5);
+      const camX = camXRef.current;
 
       ctx.save();
       ctx.translate(-camX, 0);
@@ -388,9 +516,12 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         ctx.fillRect(0, 0, worldW, h);
       }
 
+      drawSkyAndAmbientLife(worldW, h, t);
+
       if (node.type === 'city') {
         drawCityLiveOverlays(worldW, h, t);
       } else {
+        drawObaLiveOverlays(worldW, h, t);
         const obaLv = getTotalObaLevel(state);
         if (node.type === 'oba') {
           for (let b = 0; b < Math.min(4, obaLv); b++) {
@@ -473,6 +604,33 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         ctx.fillText(talkingWalker.bark, wx, by + 13.5);
       }
 
+      // Tap-to-walk destination ground ripple + soft boot dust
+      if (tapMarkerRef.current) {
+        tapMarkerRef.current.life -= dt * 1.4;
+        if (tapMarkerRef.current.life <= 0) {
+          tapMarkerRef.current = null;
+        } else {
+          const tx = tapMarkerRef.current.x * worldW;
+          const rad = 10 + (1 - tapMarkerRef.current.life) * 18;
+          ctx.strokeStyle = `rgba(253, 224, 71, ${tapMarkerRef.current.life * 0.85})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(tx, groundY + 14, rad, rad * 0.36, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      footDustRef.current = footDustRef.current.filter((d) => {
+        d.life -= dt * 1.3;
+        d.y -= dt * 6;
+        d.size += dt * 3;
+        if (d.life <= 0) return false;
+        ctx.fillStyle = `rgba(225, 206, 172, ${d.life * 0.55})`;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
+        ctx.fill();
+        return true;
+      });
+
       // Standing Interactive NPCs
       let closest: Hotspot | null = null;
       let closestDist = 0.075;
@@ -481,6 +639,14 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         if (d < closestDist) {
           closestDist = d;
           closest = hs;
+        }
+        if (d < 0.075) {
+          const glow = 0.45 + Math.sin(t * 5) * 0.18;
+          ctx.strokeStyle = `rgba(253, 224, 71, ${glow})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(hs.x * worldW, groundY + 1, 20, 6.5, 0, 0, Math.PI * 2);
+          ctx.stroke();
         }
         drawTownNPC(ctx, hs.x * worldW, groundY - 2, t, {
           ...hs.npc,
@@ -569,9 +735,12 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       sound.playClick();
       targetXRef.current = hit.x;
       pendingActionRef.current = hit.action;
+      tapMarkerRef.current = { x: hit.x, life: 1 };
     } else {
-      targetXRef.current = Math.max(0.06, Math.min(0.94, tapWorldX));
+      const clampedX = Math.max(0.06, Math.min(0.94, tapWorldX));
+      targetXRef.current = clampedX;
       pendingActionRef.current = null;
+      tapMarkerRef.current = { x: clampedX, life: 1 };
     }
   };
 

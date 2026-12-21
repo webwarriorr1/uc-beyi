@@ -29,6 +29,7 @@ import {
   BattleFormation,
   BattleResultSummary,
   BattleResultTier,
+  BuildingConstruction,
   BuildingId,
   CompanionId,
   ConsumableId,
@@ -894,6 +895,41 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       }
     });
     next.tribes = updatedTribes;
+
+    // Progress multi-day Oba constructions each new day!
+    if (next.activeConstructions && next.activeConstructions.length > 0) {
+      const remaining: BuildingConstruction[] = [];
+      let latestDone = next.lastCompletedBuild || null;
+      const nextBuildings = { ...next.buildings };
+
+      for (const c of next.activeConstructions) {
+        const left = c.daysRemaining - 1;
+        if (left <= 0) {
+          const bDef = BUILDINGS[c.buildingId];
+          nextBuildings[c.buildingId] = Math.max(nextBuildings[c.buildingId], c.targetLevel);
+          const namBonus = 12 * c.targetLevel;
+          next.nam += namBonus;
+          next.moral = Math.min(100, next.moral + 4);
+          next.logs = addLog(
+            next,
+            `🏗️ İNŞAAT TAMAMLANDI! ${bDef.name} → ${c.title} (Sv.${c.targetLevel}) yükseldi (+${namBonus} Nam)!`,
+            'good'
+          );
+          latestDone = {
+            id: c.buildingId,
+            name: bDef.name,
+            title: c.title,
+            level: c.targetLevel,
+            ts: Date.now() + Math.random(),
+          };
+        } else {
+          remaining.push({ ...c, daysRemaining: left });
+        }
+      }
+      next.buildings = nextBuildings;
+      next.activeConstructions = remaining;
+      next.lastCompletedBuild = latestDone;
+    }
   }
 
   return syncRankAndQuests(next);
@@ -1512,6 +1548,9 @@ export function upgradeBuilding(state: GameState, id: BuildingId): GameState {
   const def = BUILDINGS[id];
   const curLv = state.buildings[id];
   if (curLv >= def.maxLevel) return state;
+  const activeList = state.activeConstructions || [];
+  if (activeList.some((c) => c.buildingId === id)) return state;
+
   const spec = def.levels[curLv];
   const disc = state.companions?.includes('balaban') ? 0.85 : 1.0;
   const costAkce = Math.round(spec.costAkce * disc);
@@ -1521,18 +1560,46 @@ export function upgradeBuilding(state: GameState, id: BuildingId): GameState {
     return state;
   }
 
+  const totalDays = Math.max(1, spec.buildDays || curLv * 2 + 2);
+  const job: BuildingConstruction = {
+    buildingId: id,
+    targetLevel: curLv + 1,
+    title: spec.title,
+    daysRemaining: totalDays,
+    totalDays,
+  };
+
   const next: GameState = {
     ...state,
     akce: state.akce - costAkce,
     kereste: state.kereste - costKereste,
     demir: state.demir - costDemir,
-    buildings: { ...state.buildings, [id]: curLv + 1 },
-    nam: state.nam + 12,
-    moral: Math.min(100, state.moral + 4),
-    logs: addLog(state, `${def.name} yükseltildi: ${spec.title}! (+12 Nam)`, 'good'),
+    activeConstructions: [...activeList, job],
+    logs: addLog(
+      state,
+      `🔨 ${def.name} (${spec.title}) inşaatı başladı — ${totalDays} oyun günü sürecek.`,
+      'info'
+    ),
   };
 
   return syncRankAndQuests(next);
+}
+
+export function restInStronghold(state: GameState, nodeId: string): GameState {
+  const node = state.nodes.find((n) => n.id === nodeId);
+  if (!node || node.controlledBy !== 'player') return state;
+  let next: GameState = {
+    ...state,
+    moral: Math.min(100, state.moral + 10),
+    soldiers: state.soldiers.map((s) => ({
+      ...s,
+      hp: Math.min(s.maxHp, s.hp + 38 + (node.garrisonLevel || 0) * 10),
+      woundedDays: Math.max(0, s.woundedDays - 2),
+    })),
+  };
+  next = advanceDay(next, 1);
+  next.logs = addLog(next, `🏰 ${node.name} yerleşkende birlik dinlendi ve yaralar sarıldı (+10 Dirlik).`, 'good');
+  return next;
 }
 
 export function removeRoamingEntity(state: GameState, entityId: string): GameState {
@@ -1890,28 +1957,39 @@ export function resolveTournamentResult(
   state: GameState,
   won: boolean,
   wager: number,
-  cityName: string
+  cityName: string,
+  roundsCleared = 0
 ): GameState {
   if (won) {
-    const prize = wager === 0 ? 25 : wager === 40 ? 85 : 175;
-    const namGain = wager === 0 ? 8 : wager === 40 ? 14 : 22;
+    const prize = wager === 0 ? 40 : wager === 40 ? 115 : 230;
+    const namGain = wager === 0 ? 12 : wager === 40 ? 20 : 32;
     return syncRankAndQuests({
       ...state,
       akce: state.akce + prize - wager,
       nam: state.nam + namGain,
-      moral: Math.min(100, state.moral + 6),
+      moral: Math.min(100, state.moral + 8),
       tournamentsWon: (state.tournamentsWon || 0) + 1,
       lastTournamentDay: state.day,
-      logs: addLog(state, `🏆 ${cityName} Turnuvası Şampiyonu! (+${prize - wager} net Akçe, +${namGain} Nam)`, 'good'),
+      logs: addLog(
+        state,
+        `🏆 ${cityName} 3 Aşamalı Turnuva Şampiyonu! (+${prize - wager} net Akçe, +${namGain} Nam)`,
+        'good'
+      ),
     });
   }
-  return {
+  const consolationNam = roundsCleared >= 2 ? 6 : roundsCleared === 1 ? 3 : 0;
+  return syncRankAndQuests({
     ...state,
     akce: Math.max(0, state.akce - wager),
-    moral: Math.max(10, state.moral - 4),
+    nam: state.nam + consolationNam,
+    moral: Math.max(10, state.moral - (roundsCleared >= 2 ? 2 : 4)),
     lastTournamentDay: state.day,
-    logs: addLog(state, `${cityName} turnuvasında rakibe yenildin (${wager > 0 ? `-${wager} Akçe` : 'tecrübe kazandın'}).`, 'warn'),
-  };
+    logs: addLog(
+      state,
+      `${cityName} turnuvasında ${roundsCleared + 1}. turda elendin (${wager > 0 ? `-${wager} Akçe` : 'tecrübe kazandın'}${consolationNam > 0 ? `, +${consolationNam} Nam` : ''}).`,
+      'warn'
+    ),
+  });
 }
 
 export function resolveSkirmishOutcome(

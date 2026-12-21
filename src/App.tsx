@@ -32,6 +32,7 @@ import {
   resolveRaidDefenseVictory,
   resolveSkirmishOutcome,
   resolveTournamentResult,
+  restInStronghold,
   sellInventoryItem,
   sellTradeGood,
   spawnRegionWarbands,
@@ -100,6 +101,7 @@ import {
   QuestSheet,
   RankUpModal,
   SquadSheet,
+  StrongholdManageSheet,
 } from './components/GamePanels';
 import {
   Backpack,
@@ -120,7 +122,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 
-type ActiveSheet = null | 'oba' | 'squad' | 'inventory' | 'market' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu' | 'arena';
+type ActiveSheet = null | 'oba' | 'squad' | 'inventory' | 'market' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu' | 'arena' | 'stronghold';
 
 const TIME_LABELS: Record<GameState['timeOfDay'], string> = {
   sabah: 'Sabah',
@@ -139,6 +141,8 @@ export function App() {
   const [mapView, setMapView] = useState<'region' | 'anatolia'>('region');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<ActiveSheet>(null);
+  const [strongholdNodeId, setStrongholdNodeId] = useState<string | null>(null);
+  const [buildBanner, setBuildBanner] = useState<{ id: number; name: string; title: string; level: number } | null>(null);
   const [squadInitialTab, setSquadInitialTab] = useState<'troops' | 'companions' | 'ascension'>('troops');
   const [marketInitialTab, setMarketInitialTab] = useState<'trade' | 'recruit' | 'gear'>('trade');
   const [activeMarch, setActiveMarch] = useState<ActiveMarch | null>(null);
@@ -198,11 +202,11 @@ export function App() {
   inMenuRef.current = inMenu;
   slotRef.current = activeSlot;
 
-  const flashSaveToast = (msg: string) => {
+  const flashSaveToast = (msg: string, durationMs = 2300) => {
     setSaveToast(msg);
     setTimeout(() => {
       setSaveToast((cur) => (cur === msg ? null : cur));
-    }, 1800);
+    }, durationMs);
   };
 
   const persistSlot = (slotId: SaveSlotId, targetState: GameState, autoSaved: boolean, showToast = false) => {
@@ -525,7 +529,15 @@ export function App() {
       setMarketInitialTab('recruit');
       setSheet('market');
     } else if (action === 'open_camp') setSheet('camp');
-    else if (action === 'open_diplomacy') setSheet('diplomacy');
+    else if (action === 'open_arena') {
+      if (state.lastTournamentDay === state.day) {
+        sound.playClick();
+        flashSaveToast('⚔️ Bugünkü turnuva tamamlandı — yarın tekrar düzenlenecek!', 2800);
+      } else {
+        sound.playHorn();
+        setSheet('arena');
+      }
+    } else if (action === 'open_diplomacy') setSheet('diplomacy');
     else if (action === 'open_squad') setSheet('squad');
     else if (action === 'talk_lord') {
       setState((s) => ({ ...s, activeDialogue: buildSettlementNpcDialogue(s, insideNode, 'lord') }));
@@ -668,6 +680,21 @@ export function App() {
     }
   };
 
+  // Play confirmation SFX & banner whenever a multi-day Oba building finishes construction!
+  useEffect(() => {
+    if (inMenu || !state.started) return;
+    if (state.lastCompletedBuild && !activeBattleNode && !state.activeSkirmish) {
+      const b = state.lastCompletedBuild;
+      sound.playBuildComplete();
+      const id = b.ts || Date.now();
+      setBuildBanner({ id, name: b.name, title: b.title, level: b.level });
+      window.setTimeout(() => {
+        setBuildBanner((cur) => (cur?.id === id ? null : cur));
+      }, 4200);
+      setState((s) => ({ ...s, lastCompletedBuild: null }));
+    }
+  }, [state.lastCompletedBuild, inMenu, state.started, activeBattleNode, state.activeSkirmish]);
+
   // Play majestic ascension fanfare when a Rank-Up Ceremony triggers!
   useEffect(() => {
     if (state.pendingRankUp && !state.lastBattleResult && !activeBattleNode && !state.activeSkirmish) {
@@ -728,8 +755,24 @@ export function App() {
   const handleDialogueChoice = (choice: DialogueChoice) => {
     if (choice.action === 'claim_quest') {
       sound.playVictory();
+    } else if (
+      choice.action === 'pay_toll' ||
+      (choice.action === 'event_effect' && choice.effect && (choice.effect.akce || 0) !== 0)
+    ) {
+      sound.playCoin();
     } else if (choice.action !== 'accept_quest') {
       sound.playClick();
+    }
+    if (choice.action === 'event_effect' && choice.effect) {
+      const ef = choice.effect;
+      const parts: string[] = [];
+      if (ef.akce) parts.push(`${ef.akce > 0 ? '+' : ''}${ef.akce}🪙 Akçe`);
+      if (ef.nam) parts.push(`${ef.nam > 0 ? '+' : ''}${ef.nam}👑 Nam`);
+      if (ef.moral) parts.push(`${ef.moral > 0 ? '+' : ''}${ef.moral}🔥 Dirlik`);
+      if (ef.azik) parts.push(`${ef.azik > 0 ? '+' : ''}${ef.azik}🍞 Azık`);
+      if (parts.length > 0 && (choice.id === 'crier_tip' || ef.akce || ef.nam)) {
+        flashSaveToast(parts.join(' • '), 2900);
+      }
     }
     setState((s) => resolveDialogueChoice(s, choice));
   };
@@ -1012,8 +1055,6 @@ export function App() {
                 </div>
               </div>
 
-              {saveToast && <div className="save-toast">{saveToast}</div>}
-
               {/* SMART 1-TAP MAIN QUEST WAYFINDER BAR */}
               {!selectedNode && !activeMarch && (
                 <button
@@ -1089,11 +1130,12 @@ export function App() {
                 <div className="node-popover">
                   <div className="pop-head">
                     <div>
-                      <div className="eyebrow">
-                        {selectedNode.subtitle}
-                        {selectedNode.controlledBy === 'player' && selectedNode.type !== 'oba'
-                          ? ' • SENİN SANCAĞIN'
-                          : ''}
+                      <div
+                        className={`eyebrow ${selectedNode.controlledBy === 'player' && selectedNode.id !== 'player_oba' ? 'conquered-eyebrow' : ''}`}
+                      >
+                        {selectedNode.controlledBy === 'player' && selectedNode.id !== 'player_oba'
+                          ? `🚩 FETHEDİLDİ • SENİN YERLEŞKEN (${selectedNode.subtitle})`
+                          : selectedNode.subtitle}
                       </div>
                       <h3>{selectedNode.name}</h3>
                     </div>
@@ -1181,7 +1223,32 @@ export function App() {
                             <DoorOpen size={15} /> {selectedNode.name} İçine Gir & Gez
                           </button>
                         )}
-                        {!selectedNode.walkable && (
+                        {!selectedNode.walkable && selectedNode.controlledBy === 'player' && selectedNode.id !== 'player_oba' && (
+                          <>
+                            <button
+                              className="btn-primary full"
+                              onClick={() => {
+                                sound.playClick();
+                                setStrongholdNodeId(selectedNode.id);
+                                setSelectedNodeId(null);
+                                setSheet('stronghold');
+                              }}
+                            >
+                              🏰 Yerleşkeyi Yönet
+                            </button>
+                            <button
+                              className="btn-secondary"
+                              onClick={() => {
+                                sound.playClick();
+                                setSelectedNodeId(null);
+                                setSheet('camp');
+                              }}
+                            >
+                              <Flame size={15} /> Kamp
+                            </button>
+                          </>
+                        )}
+                        {!selectedNode.walkable && !(selectedNode.controlledBy === 'player' && selectedNode.id !== 'player_oba') && (
                           <button
                             className="btn-primary full"
                             onClick={() => {
@@ -1196,15 +1263,30 @@ export function App() {
                         )}
                       </>
                     ) : (
-                      <button
-                        className={`btn-primary full ${selectedNode.controlledBy === 'enemy' ? 'danger-btn' : ''}`}
-                        onClick={() => handleTravel(selectedNode.id)}
-                      >
-                        <Compass size={15} />{' '}
-                        {selectedNode.controlledBy === 'enemy'
-                          ? `Sefere Çık (${travelMeta.label} • Savaş!)`
-                          : `Buraya Git (${travelMeta.label})`}
-                      </button>
+                      <>
+                        {selectedNode.controlledBy === 'player' && selectedNode.id !== 'player_oba' && (
+                          <button
+                            className="btn-secondary"
+                            onClick={() => {
+                              sound.playClick();
+                              setStrongholdNodeId(selectedNode.id);
+                              setSelectedNodeId(null);
+                              setSheet('stronghold');
+                            }}
+                          >
+                            🏰 Yönet
+                          </button>
+                        )}
+                        <button
+                          className={`btn-primary full ${selectedNode.controlledBy === 'enemy' ? 'danger-btn' : ''}`}
+                          onClick={() => handleTravel(selectedNode.id)}
+                        >
+                          <Compass size={15} />{' '}
+                          {selectedNode.controlledBy === 'enemy'
+                            ? `Sefere Çık (${travelMeta.label} • Savaş!)`
+                            : `Buraya Git (${travelMeta.label})`}
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -1245,6 +1327,17 @@ export function App() {
                 >
                   <DoorOpen size={16} />
                   <span>{currentNode.name} İçine Gir & Gez</span>
+                </button>
+              ) : currentNode.controlledBy === 'player' && currentNode.id !== 'player_oba' ? (
+                <button
+                  className="btn-enter-place conquered-btn"
+                  onClick={() => {
+                    sound.playClick();
+                    setStrongholdNodeId(currentNode.id);
+                    setSheet('stronghold');
+                  }}
+                >
+                  <span>🚩 {currentNode.name} — Yerleşkeyi Yönet</span>
                 </button>
               ) : (
                 <button
@@ -1344,43 +1437,25 @@ export function App() {
               </p>
               <div className="camp-grid">
                 {(insideNode?.type === 'city' || currentNode.type === 'city') && (
-                  <>
-                    <button
-                      className="camp-card highlight-card"
-                      disabled={state.lastTournamentDay === state.day}
-                      onClick={() => {
-                        sound.playHorn();
-                        setSheet('arena');
-                      }}
-                    >
-                      <Swords size={20} />
-                      <strong>⚔️ Meydan Kılıç Turnuvasına Katıl</strong>
-                      <small>
-                        {state.lastTournamentDay === state.day
-                          ? 'Bugünkü turnuva bitti — yarın tekrar düzenlenecek!'
-                          : 'Günde 1 kez canlı 1v1 düello — Akçe & Nam kazan'}
-                      </small>
-                    </button>
-                    <button
-                      className="camp-card"
-                      disabled={state.akce < 20}
-                      onClick={() => {
-                        setSheet(null);
-                        setActiveVignette({
-                          kind: 'feast',
-                          title: 'Handa Aş & Şerbet İkramı',
-                          subtitle: `${(insideNode || currentNode).name.toLocaleUpperCase('tr-TR')} HANI`,
-                          resultHint: '🍲 +16 Dirlik & tüm askerlere +18 Can!',
-                          durationMs: 2200,
-                          onComplete: () => setState((s) => tavernFeast(s)),
-                        });
-                      }}
-                    >
-                      <Flame size={20} />
-                      <strong>🍲 Handa Aş & Şerbet İkram Et (20 Akçe)</strong>
-                      <small>Gün geçmeden +16 Dirlik ve tüm askerlere +18 Can!</small>
-                    </button>
-                  </>
+                  <button
+                    className="camp-card"
+                    disabled={state.akce < 20}
+                    onClick={() => {
+                      setSheet(null);
+                      setActiveVignette({
+                        kind: 'feast',
+                        title: 'Handa Aş & Şerbet İkramı',
+                        subtitle: `${(insideNode || currentNode).name.toLocaleUpperCase('tr-TR')} HANI`,
+                        resultHint: '🍲 +16 Dirlik & tüm askerlere +18 Can!',
+                        durationMs: 2200,
+                        onComplete: () => setState((s) => tavernFeast(s)),
+                      });
+                    }}
+                  >
+                    <Flame size={20} />
+                    <strong>🍲 Handa Aş & Şerbet İkram Et (20 Akçe)</strong>
+                    <small>Gün geçmeden +16 Dirlik ve tüm askerlere +18 Can!</small>
+                  </button>
                 )}
                 <button className="camp-card" onClick={() => handleCampAction('rest')}>
                   <Tent size={20} />
@@ -1490,16 +1565,12 @@ export function App() {
             onUpgrade={(bid: BuildingId) => {
               const bDef = BUILDINGS[bid];
               const nextLv = state.buildings[bid];
-              const lvTitle = bDef.levels[nextLv]?.title || bDef.name;
-              setSheet(null);
-              setActiveVignette({
-                kind: 'build',
-                title: `${bDef.name} İnşası`,
-                subtitle: lvTitle.toLocaleUpperCase('tr-TR'),
-                resultHint: `🔨 ${lvTitle} yükseliyor (+12 Nam)`,
-                durationMs: 2400,
-                onComplete: () => setState((s) => upgradeBuilding(s, bid)),
-              });
+              const nextSpec = bDef.levels[nextLv];
+              sound.playBuild();
+              setState((s) => upgradeBuilding(s, bid));
+              if (nextSpec) {
+                flashSaveToast(`🔨 ${bDef.name} (${nextSpec.title}) inşaatı başladı — ⏳ ${nextSpec.buildDays} gün`, 2800);
+              }
             }}
             onLaunchCaravan={() => {
               setSheet(null);
@@ -1515,6 +1586,37 @@ export function App() {
             onClose={() => setSheet(null)}
           />
         )}
+
+        {sheet === 'stronghold' && (() => {
+          const managedNode =
+            state.nodes.find((n) => n.id === strongholdNodeId) ||
+            (currentNode.controlledBy === 'player' && currentNode.id !== 'player_oba' ? currentNode : null);
+          if (!managedNode) return null;
+          return (
+            <StrongholdManageSheet
+              state={state}
+              node={managedNode}
+              onUpgradeGarrison={(nid) => {
+                sound.playBuild();
+                setState((s) => upgradeNodeGarrison(s, nid));
+              }}
+              onAssignGovernor={(nid, cid) => {
+                sound.playClick();
+                setState((s) => assignNodeGovernor(s, nid, cid));
+              }}
+              onRestHere={(nid) => {
+                sound.playCamp();
+                setState((s) => restInStronghold(s, nid));
+                flashSaveToast(`⛺ ${managedNode.name} garnizonunda dinlenildi (+Dirlik & Can)`, 2400);
+              }}
+              onRecruitHere={(role) => {
+                sound.playRecruit(false);
+                setState((s) => recruitSoldier(s, role, managedNode.id));
+              }}
+              onClose={() => setSheet(null)}
+            />
+          );
+        })()}
 
         {sheet === 'squad' && (
           <SquadSheet
@@ -1578,8 +1680,8 @@ export function App() {
           <ArenaDuelModal
             state={state}
             cityName={(insideNode || currentNode).name}
-            onFinish={(won, wager) => {
-              setState((s) => resolveTournamentResult(s, won, wager, (insideNode || currentNode).name));
+            onFinish={(won, wager, roundsCleared) => {
+              setState((s) => resolveTournamentResult(s, won, wager, (insideNode || currentNode).name, roundsCleared));
               setSheet(null);
             }}
             onClose={() => setSheet(null)}
@@ -1714,8 +1816,33 @@ export function App() {
           />
         )}
 
+        {/* GLOBAL SHORT NOTIFICATION TOAST (visible on map & inside settlements!) */}
+        {saveToast && <div className="save-toast feedback-pop">{saveToast}</div>}
+
+        {/* CONSTRUCTION COMPLETED BANNER */}
+        {buildBanner && !questBanner && !activeBattleNode && !state.activeSkirmish && (
+          <button
+            key={buildBanner.id}
+            className="quest-toast completed"
+            onClick={() => {
+              sound.playClick();
+              setBuildBanner(null);
+              setSheet('oba');
+            }}
+          >
+            <div className="qt-shine" />
+            <div className="qt-seal">🏗️</div>
+            <div className="qt-body">
+              <span className="qt-eyebrow">İNŞAAT TAMAMLANDI!</span>
+              <strong>{buildBanner.name} → {buildBanner.title} (Sv.{buildBanner.level})</strong>
+              <small>Ustalar inşaatı bitirdi • Otağ & İnşa panelini açmak için dokun</small>
+            </div>
+            <div className="qt-progress" />
+          </button>
+        )}
+
         {/* PROMOTION READY NOTIFICATION BANNER */}
-        {promoBanner && !questBanner && !activeBattleNode && !state.activeSkirmish && (
+        {promoBanner && !questBanner && !buildBanner && !activeBattleNode && !state.activeSkirmish && (
           <button
             key={promoBanner.id}
             className="quest-toast completed promo-toast"

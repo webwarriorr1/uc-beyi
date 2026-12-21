@@ -515,17 +515,23 @@ button:disabled {
 .save-toast {
   position: absolute;
   top: calc(56px + var(--safe-top));
-  right: 12px;
-  z-index: 25;
-  background: rgba(20, 83, 45, 0.92);
-  border: 1px solid #4ade80;
-  border-radius: 9px;
-  padding: 5px 10px;
-  font-size: 11px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 28px);
+  z-index: 62;
+  background: rgba(16, 62, 38, 0.96);
+  border: 1.5px solid #4ade80;
+  border-radius: 10px;
+  padding: 6px 12px;
+  font-size: 11.5px;
   font-weight: 700;
-  color: #dcfce7;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+  color: #ecfdf5;
+  text-align: center;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.58);
   pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* RAID ALERT BANNER & ARENA DUEL */
@@ -617,6 +623,20 @@ button:disabled {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 7px;
+}
+
+.arena-moves.arena-moves-5 {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.arena-moves.arena-moves-5 .order-btn {
+  flex: 1 1 30%;
+  min-width: 96px;
+  padding: 9px 6px;
+  font-size: 11px;
 }
 
 /* ================= WORLD STAGE ================= */
@@ -2873,4 +2893,55 @@ button:disabled {
   background: rgba(17, 94, 89, 0.34);
   border: 1px solid rgba(45, 212, 191, 0.52);
   color: #ccfbf1;
+}
+
+/* ================= BUILDING ARTWORK & MULTI-DAY CONSTRUCTION ================= */
+.bld-art-wrap {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  overflow: hidden;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.bld-art-wrap.constructing {
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.45);
+}
+
+.build-progress-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  border-radius: 9px;
+  padding: 7px 9px;
+}
+
+.build-prog-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: #fef3c7;
+}
+
+.days-chip {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  color: #fde68a;
+  font-size: 10.5px;
+}
+
+.eyebrow.conquered-eyebrow {
+  color: #86efac;
+}
+
+.btn-enter-place.conquered-btn {
+  background: linear-gradient(180deg, #15803d 0%, #166534 55%, #14532d 100%);
+  border-color: #86efac;
 }

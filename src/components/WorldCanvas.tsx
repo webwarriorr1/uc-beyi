@@ -743,7 +743,28 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
               (q.accepted && q.completed && (q.giverNodeId === n.id || q.targetNodeId === n.id)))
         );
 
-        if (n.controlledBy === 'enemy') {
+        const isConqueredPlayerNode = n.controlledBy === 'player' && n.id !== 'player_oba';
+
+        if (isConqueredPlayerNode) {
+          // Unmistakable conquered emerald-gold ownership aura & fluttering banner crest!
+          ctx.strokeStyle = 'rgba(74, 222, 128, 0.72)';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, 25, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = '#15803d';
+          ctx.beginPath();
+          ctx.arc(p.sx + 18, p.sy - 14, 10, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.fillStyle = '#fff';
+          ctx.font = 'bold 10px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('🚩', p.sx + 18, p.sy - 10.5);
+        } else if (n.controlledBy === 'enemy') {
           const efv = getEnemyFactionVisuals(n.name, n.type);
           ctx.fillStyle = efv.primary;
           ctx.beginPath();
@@ -788,22 +809,31 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         }
 
         ctx.font = '700 11px Inter, sans-serif';
-        const tw = ctx.measureText(n.name).width;
+        const displayNodeLabel = isConqueredPlayerNode ? `🚩 ${n.name}` : n.name;
+        const tw = ctx.measureText(displayNodeLabel).width;
         const pw = tw + 14;
         ctx.fillStyle = isCurrent
           ? 'rgba(146, 64, 14, 0.95)'
-          : n.controlledBy === 'enemy'
-            ? 'rgba(85, 16, 16, 0.9)'
-            : 'rgba(20, 16, 13, 0.88)';
+          : isConqueredPlayerNode
+            ? 'rgba(20, 83, 45, 0.92)'
+            : n.controlledBy === 'enemy'
+              ? 'rgba(85, 16, 16, 0.9)'
+              : 'rgba(20, 16, 13, 0.88)';
         ctx.beginPath();
         ctx.roundRect(p.sx - pw / 2, p.sy + 18, pw, 17, 6);
         ctx.fill();
-        ctx.strokeStyle = isObj ? '#fde047' : isCurrent ? '#fbbf24' : 'rgba(255,255,255,0.22)';
-        ctx.lineWidth = isObj ? 1.5 : 1;
+        ctx.strokeStyle = isObj
+          ? '#fde047'
+          : isConqueredPlayerNode
+            ? '#4ade80'
+            : isCurrent
+              ? '#fbbf24'
+              : 'rgba(255,255,255,0.22)';
+        ctx.lineWidth = isObj || isConqueredPlayerNode ? 1.5 : 1;
         ctx.stroke();
-        ctx.fillStyle = '#fff8ec';
+        ctx.fillStyle = isConqueredPlayerNode ? '#dcfce7' : '#fff8ec';
         ctx.textAlign = 'center';
-        ctx.fillText(n.name, p.sx, p.sy + 30);
+        ctx.fillText(displayNodeLabel, p.sx, p.sy + 30);
       }
 
       // Animated Warband Marching OR Standing Guard — Visually evolves from lone Footman -> Sultan Retinue!

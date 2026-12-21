@@ -205,7 +205,15 @@ export interface MapNode {
   description: string;
 }
 
-export type PortraitKey = 'hero' | 'bilge' | 'komutan' | 'elci';
+export type PortraitKey = 'hero' | 'bilge' | 'komutan' | 'elci' | 'hatun';
+
+export interface BuildingConstruction {
+  buildingId: BuildingId;
+  targetLevel: number;
+  title: string;
+  daysRemaining: number;
+  totalDays: number;
+}
 
 export interface Quest {
   id: string;
@@ -400,6 +408,8 @@ export interface GameState {
   nodes: MapNode[];
   soldiers: Soldier[];
   buildings: Record<BuildingId, number>;
+  activeConstructions?: BuildingConstruction[];
+  lastCompletedBuild?: { id: BuildingId; name: string; title: string; level: number; ts: number } | null;
   tribes: Record<TribeId, TribeState>;
   quests: Quest[];
   companions: CompanionId[];

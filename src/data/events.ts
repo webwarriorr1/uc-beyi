@@ -288,7 +288,12 @@ export function buildSettlementNpcDialogue(
 
   const speakerName = node.lordName || 'Şehir Beyi';
   const speakerRole = node.lordTitle || node.subtitle;
-  const portrait = node.type === 'tribe' && node.tribeId !== 'yaylaci' ? 'komutan' : 'elci';
+  const portrait =
+    node.tribeId === 'yaylaci' || speakerName.includes('Hatun')
+      ? 'hatun'
+      : node.type === 'tribe'
+        ? 'komutan'
+        : 'elci';
 
   const rankDef = getRankDef(state.rank);
   const rankIdx = getRankIndex(state.rank);

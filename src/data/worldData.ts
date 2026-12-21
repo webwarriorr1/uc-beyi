@@ -26,6 +26,7 @@ export const PORTRAIT_PATHS: Record<PortraitKey, string> = {
   bilge: './assets/bilge.jpg',
   komutan: './assets/komutan.jpg',
   elci: './assets/elci.jpg',
+  hatun: './assets/selcan_hatun.jpg',
 };
 
 export const SCENE_ASSETS = {
@@ -534,6 +535,7 @@ export interface BuildingDef {
     costAkce: number;
     costKereste: number;
     costDemir: number;
+    buildDays: number;
   }[];
 }
 
@@ -545,9 +547,9 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     icon: '⛺',
     effectShort: '+Birlik Kapasitesi & Günlük Nam',
     levels: [
-      { title: 'Keçe Çadır', desc: '+2 birlik kapasitesi, +1 günlük Nam', costAkce: 70, costKereste: 6, costDemir: 1 },
-      { title: 'Sancaklı Otağ', desc: '+4 birlik kapasitesi, +2 günlük Nam', costAkce: 180, costKereste: 14, costDemir: 5 },
-      { title: 'Uç Beyi Divanı', desc: '+7 birlik kapasitesi, +4 günlük Nam', costAkce: 360, costKereste: 24, costDemir: 12 },
+      { title: 'Keçe Çadır', desc: '+2 birlik kapasitesi, +1 günlük Nam', costAkce: 75, costKereste: 6, costDemir: 2, buildDays: 2 },
+      { title: 'Sancaklı Otağ', desc: '+4 birlik kapasitesi, +2 günlük Nam', costAkce: 220, costKereste: 16, costDemir: 7, buildDays: 4 },
+      { title: 'Uç Beyi Divanı', desc: '+7 birlik kapasitesi, +4 günlük Nam', costAkce: 480, costKereste: 30, costDemir: 16, buildDays: 7 },
     ],
   },
   demirci: {
@@ -557,9 +559,9 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     icon: '⚒️',
     effectShort: '+Tüm Askerlere Saldırı/Zırh',
     levels: [
-      { title: 'Körük & Örs', desc: 'Tüm birliğe +3 Saldırı, +2 Zırh (Bölükbaşı açar)', costAkce: 95, costKereste: 6, costDemir: 6 },
-      { title: 'Çelik Dökümhane', desc: 'Tüm birliğe +6 Saldırı, +4 Zırh', costAkce: 210, costKereste: 10, costDemir: 14 },
-      { title: 'Usta Silahhane', desc: 'Tüm birliğe +10 Saldırı, +7 Zırh', costAkce: 400, costKereste: 16, costDemir: 24 },
+      { title: 'Körük & Örs', desc: 'Tüm birliğe +3 Saldırı, +2 Zırh (Bölükbaşı açar)', costAkce: 95, costKereste: 6, costDemir: 6, buildDays: 2 },
+      { title: 'Çelik Dökümhane', desc: 'Tüm birliğe +6 Saldırı, +4 Zırh', costAkce: 250, costKereste: 12, costDemir: 18, buildDays: 4 },
+      { title: 'Usta Silahhane', desc: 'Tüm birliğe +10 Saldırı, +7 Zırh', costAkce: 520, costKereste: 20, costDemir: 32, buildDays: 6 },
     ],
   },
   ahir: {
@@ -569,9 +571,9 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     icon: '🐎',
     effectShort: 'Atlı Birimler & Azık Tasarrufu',
     levels: [
-      { title: 'Bozkır Tavlası', desc: 'Atlı Akıncı ve Sipahi terfisi açılır', costAkce: 110, costKereste: 10, costDemir: 3 },
-      { title: 'Rahvan Harası', desc: 'Sefer azık tüketimi %20 azalır', costAkce: 230, costKereste: 16, costDemir: 8 },
-      { title: 'Akıncı Sürüsü', desc: 'Sefer azık tüketimi %35 azalır', costAkce: 420, costKereste: 22, costDemir: 14 },
+      { title: 'Bozkır Tavlası', desc: 'Atlı Akıncı ve Sipahi terfisi açılır', costAkce: 110, costKereste: 10, costDemir: 3, buildDays: 2 },
+      { title: 'Rahvan Harası', desc: 'Sefer azık tüketimi %20 azalır', costAkce: 270, costKereste: 18, costDemir: 10, buildDays: 4 },
+      { title: 'Akıncı Sürüsü', desc: 'Sefer azık tüketimi %35 azalır', costAkce: 540, costKereste: 28, costDemir: 18, buildDays: 6 },
     ],
   },
   sifahane: {
@@ -581,9 +583,9 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     icon: '🌿',
     effectShort: 'Hızlı Tedavi & Düşük Ölüm Riski',
     levels: [
-      { title: 'Lokman Ocağı', desc: 'Yaralılar 2x hızlı iyileşir, ölüm riski -%8', costAkce: 80, costKereste: 7, costDemir: 2 },
-      { title: 'Darüşşifa', desc: 'Oba dinlenmesinde tam iyileşme, ölüm riski -%15', costAkce: 190, costKereste: 14, costDemir: 6 },
-      { title: 'Büyük Şifahane', desc: 'Savaşta ölüm riski -%22, her gün +2 Moral', costAkce: 350, costKereste: 20, costDemir: 10 },
+      { title: 'Lokman Ocağı', desc: 'Yaralılar 2x hızlı iyileşir, ölüm riski -%8', costAkce: 85, costKereste: 7, costDemir: 2, buildDays: 2 },
+      { title: 'Darüşşifa', desc: 'Oba dinlenmesinde tam iyileşme, ölüm riski -%15', costAkce: 230, costKereste: 16, costDemir: 8, buildDays: 4 },
+      { title: 'Büyük Şifahane', desc: 'Savaşta ölüm riski -%22, her gün +2 Moral', costAkce: 450, costKereste: 25, costDemir: 14, buildDays: 6 },
     ],
   },
   ambar: {
@@ -593,9 +595,9 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     icon: '🌾',
     effectShort: 'Günlük Azık & Kış Güvencesi',
     levels: [
-      { title: 'Tahıl Kuyusu', desc: 'Her gün +4 Azık üretir', costAkce: 75, costKereste: 8, costDemir: 1 },
-      { title: 'Bereket Tarlaları', desc: 'Her gün +9 Azık ve +1 Kereste üretir', costAkce: 175, costKereste: 15, costDemir: 4 },
-      { title: 'Büyük Zahire Ambarı', desc: 'Her gün +16 Azık, kış cezası yarıya iner', costAkce: 340, costKereste: 22, costDemir: 9 },
+      { title: 'Tahıl Kuyusu', desc: 'Her gün +4 Azık üretir', costAkce: 75, costKereste: 8, costDemir: 1, buildDays: 2 },
+      { title: 'Bereket Tarlaları', desc: 'Her gün +9 Azık ve +1 Kereste üretir', costAkce: 210, costKereste: 18, costDemir: 5, buildDays: 4 },
+      { title: 'Büyük Zahire Ambarı', desc: 'Her gün +16 Azık, kış cezası yarıya iner', costAkce: 440, costKereste: 28, costDemir: 12, buildDays: 6 },
     ],
   },
   sur: {
@@ -605,9 +607,9 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     icon: '🏰',
     effectShort: 'Obanı Hisara Dönüştür & Vergi',
     levels: [
-      { title: 'Ahşap Kazık Çit', desc: 'Oban güçlenir, +10 Akçe günlük vergi', costAkce: 120, costKereste: 14, costDemir: 4 },
-      { title: 'Gözetleme Kulesi', desc: 'Oban Kaleye döner, +22 Akçe/gün + harita keşfi', costAkce: 280, costKereste: 20, costDemir: 12 },
-      { title: 'Uç Beyliği Hisarı', desc: 'Görkemli Taş Hisar! +45 Akçe/gün, +5 Moral', costAkce: 520, costKereste: 30, costDemir: 24 },
+      { title: 'Ahşap Kazık Çit', desc: 'Oban güçlenir, +10 Akçe günlük vergi', costAkce: 130, costKereste: 16, costDemir: 5, buildDays: 3 },
+      { title: 'Gözetleme Kulesi', desc: 'Oban Kaleye döner, +22 Akçe/gün + harita keşfi', costAkce: 340, costKereste: 24, costDemir: 16, buildDays: 5 },
+      { title: 'Uç Beyliği Hisarı', desc: 'Görkemli Taş Hisar! +45 Akçe/gün, +5 Moral', costAkce: 680, costKereste: 38, costDemir: 30, buildDays: 7 },
     ],
   },
 };
@@ -1478,9 +1480,9 @@ export const INITIAL_QUESTS: Quest[] = [
     category: 'npc',
     title: 'Yaylacı ile Kardeşlik Anlaşması',
     giverName: 'Selcan Hatun',
-    giverRole: 'Yaylacı Oba Beyi',
+    giverRole: 'Yaylacı Oba Hatunu',
     giverNodeId: 'yaylaci_oba',
-    portrait: 'elci',
+    portrait: 'hatun',
     description: '"Genç bey, kış kapıda. Obamızla dost olup bir Ticaret Anlaşması imzalarsan hem zahiren eksilmez hem de sana seçkin bir binek hediye ederim."',
     shortObjective: 'Yaylacı Obası ile Ticaret Anlaşması kur',
     kind: 'trade_pact',
@@ -1501,9 +1503,9 @@ export const INITIAL_QUESTS: Quest[] = [
     category: 'npc',
     title: 'Kış Hazırlığı: Bereketli Kiler',
     giverName: 'Selcan Hatun',
-    giverRole: 'Yaylacı Oba Beyi',
+    giverRole: 'Yaylacı Oba Hatunu',
     giverNodeId: 'yaylaci_oba',
-    portrait: 'elci',
+    portrait: 'hatun',
     description: '"Bozkırın kışı yaman olur yiğidim. Avlanarak, ticaret yaparak ya da ambar kurarak yanında en az 35 Azık biriktir; tedbirli bey aç kalmaz!"',
     shortObjective: 'Envanterinde en az 35 Azık biriktir',
     kind: 'supply_azik',

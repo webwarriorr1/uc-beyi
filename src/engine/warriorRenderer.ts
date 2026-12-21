@@ -328,6 +328,7 @@ export function drawTownNPC(
     hasBeard?: boolean;
     hasTurban?: boolean;
     hasSword?: boolean;
+    isFemale?: boolean;
     questIcon?: '!' | '?' | null;
     label: string;
     isNear: boolean;
@@ -369,28 +370,86 @@ export function drawTownNPC(
   ctx.arc(0, -33 + breathe, 5.5, 0, Math.PI * 2);
   ctx.fill();
 
-  if (opts.hasBeard) {
-    ctx.fillStyle = '#e5e7eb';
+  if (opts.isFemale) {
+    // Graceful flowing ivory silk headscarf/veil draped behind shoulders (Türkmen Hatun)
+    ctx.fillStyle = '#faf5e8';
     ctx.beginPath();
-    ctx.arc(0, -30 + breathe, 4.5, 0, Math.PI);
+    ctx.moveTo(-5.5, -36 + breathe);
+    ctx.quadraticCurveTo(-11, -24 + breathe, -9, -11 + breathe);
+    ctx.lineTo(-4.5, -14 + breathe);
+    ctx.lineTo(-4.5, -31 + breathe);
+    ctx.closePath();
     ctx.fill();
-  }
-
-  if (opts.hasTurban) {
-    ctx.fillStyle = '#f5f0e1';
     ctx.beginPath();
-    ctx.ellipse(0, -37.5 + breathe, 7.2, 4.8, 0, 0, Math.PI * 2);
+    ctx.moveTo(5.5, -36 + breathe);
+    ctx.quadraticCurveTo(10.5, -24 + breathe, 8.5, -12 + breathe);
+    ctx.lineTo(4.5, -14 + breathe);
+    ctx.lineTo(4.5, -31 + breathe);
+    ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = opts.trimColor;
-    ctx.fillRect(-5, -36 + breathe, 10, 1.8);
-  } else {
-    // Fur-trimmed Bey cap
-    ctx.fillStyle = '#451a03';
-    ctx.fillRect(-6, -37.5 + breathe, 12, 3.5);
+    // Long dark braids
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = 2.1;
+    ctx.beginPath();
+    ctx.moveTo(-4.6, -30 + breathe);
+    ctx.lineTo(-5.6, -18 + breathe);
+    ctx.moveTo(4.6, -30 + breathe);
+    ctx.lineTo(5.6, -18 + breathe);
+    ctx.stroke();
+    // Ornate Turkmen Hatun cap (tepeliği) + gold alınlık forehead band
     ctx.fillStyle = opts.robeColor;
     ctx.beginPath();
-    ctx.arc(0, -38 + breathe, 5.2, Math.PI, 0);
+    ctx.moveTo(-5.6, -37 + breathe);
+    ctx.lineTo(-3.8, -44 + breathe);
+    ctx.lineTo(3.8, -44 + breathe);
+    ctx.lineTo(5.6, -37 + breathe);
+    ctx.closePath();
     ctx.fill();
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(-5.8, -37.5 + breathe, 11.6, 2);
+    ctx.beginPath();
+    ctx.arc(0, -36.5 + breathe, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    if (opts.hasBeard) {
+      ctx.fillStyle = '#e5e7eb';
+      ctx.beginPath();
+      ctx.arc(0, -30 + breathe, 4.5, 0, Math.PI);
+      ctx.fill();
+    }
+
+    if (opts.hasTurban) {
+      ctx.fillStyle = '#f5f0e1';
+      ctx.beginPath();
+      ctx.ellipse(0, -37.5 + breathe, 7.2, 4.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = opts.trimColor;
+      ctx.fillRect(-5, -36 + breathe, 10, 1.8);
+    } else {
+      // Fur-trimmed Bey cap
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(-6, -37.5 + breathe, 12, 3.5);
+      ctx.fillStyle = opts.robeColor;
+      ctx.beginPath();
+      ctx.arc(0, -38 + breathe, 5.2, Math.PI, 0);
+      ctx.fill();
+    }
+  }
+
+  // Optional sword at hip (for Arena / Tournament Master NPC!)
+  if (opts.hasSword) {
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(7.5, -16 + breathe);
+    ctx.lineTo(14, -29 + breathe);
+    ctx.stroke();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(5.5, -18 + breathe);
+    ctx.lineTo(10, -15 + breathe);
+    ctx.stroke();
   }
 
   // Quest Exclamation / Question marker floating overhead

@@ -5,6 +5,7 @@ import {
   COMPANIONS,
   CONSUMABLES,
   EQUIPMENT_CATALOG,
+  GARRISON_SPECS,
   getRankDef,
   getRankIndex,
   hasReachedRank,
@@ -379,6 +380,137 @@ export const RankUpModal: React.FC<{
   );
 };
 
+/* Custom medieval architectural SVG illustration per building (evolves with level 0..3!) */
+const BuildingArtwork: React.FC<{ id: BuildingId; level: number; underConstruction?: boolean }> = ({
+  id,
+  level,
+  underConstruction,
+}) => {
+  const accent = level >= 3 ? '#fde047' : level === 2 ? '#f59e0b' : level === 1 ? '#d97706' : '#78716c';
+  const bgMap: Record<BuildingId, [string, string]> = {
+    otag: ['#451a03', '#7f1d1d'],
+    demirci: ['#292524', '#7c2d12'],
+    ahir: ['#2e1f14', '#78350f'],
+    sifahane: ['#064e3b', '#115e59'],
+    ambar: ['#422006', '#713f12'],
+    sur: ['#1e293b', '#334155'],
+  };
+  const [bg1, bg2] = bgMap[id];
+
+  return (
+    <div className={`bld-art-wrap ${underConstruction ? 'constructing' : ''}`}>
+      <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+        <defs>
+          <linearGradient id={`bg_${id}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={bg1} />
+            <stop offset="100%" stopColor={bg2} />
+          </linearGradient>
+        </defs>
+        <rect x="2" y="2" width="60" height="60" rx="11" fill={`url(#bg_${id})`} stroke={accent} strokeWidth="2" />
+        {/* Ground strip */}
+        <rect x="4" y="48" width="56" height="12" rx="6" fill="rgba(18,12,8,0.45)" />
+
+        {id === 'otag' && (
+          <>
+            {/* Bey Otağı: Royal Turkmen Yurt evolving with banner & side wings */}
+            {level >= 2 && <path d="M8 49 L14 34 L22 34 L24 49 Z" fill="#e7dcc5" stroke="#78350f" strokeWidth="1" />}
+            {level >= 2 && <path d="M40 49 L42 34 L50 34 L56 49 Z" fill="#e7dcc5" stroke="#78350f" strokeWidth="1" />}
+            <path d="M14 50 L16 32 Q32 16 48 32 L50 50 Z" fill="#f5eedc" stroke="#5c3a21" strokeWidth="1.5" />
+            <rect x="15" y="32" width="34" height="4" fill={level >= 3 ? '#0f766e' : '#b91c1c'} />
+            <path d="M27 50 L27 39 Q32 35 37 39 L37 50 Z" fill="#451a03" />
+            <line x1="32" y1="22" x2="32" y2="8" stroke="#fde047" strokeWidth="2" />
+            <path d="M32 9 L45 13 L32 18 Z" fill={level >= 3 ? '#14b8a6' : '#dc2626'} />
+          </>
+        )}
+
+        {id === 'demirci' && (
+          <>
+            {/* Demirci Ocağı: Glowing stone furnace, chimney, anvil & crossed hammer */}
+            <rect x="11" y="24" width="22" height="26" rx="2" fill="#57534e" stroke="#292524" strokeWidth="1.5" />
+            <rect x="16" y="12" width="9" height="13" fill="#44403c" />
+            <path d="M16 50 L16 36 Q22 30 28 36 L28 50 Z" fill="#f97316" />
+            <path d="M19 50 L19 40 Q22 35 25 40 L25 50 Z" fill="#fde047" />
+            {/* Steel Anvil */}
+            <path d="M36 44 L54 44 L50 49 L40 49 Z" fill="#94a3b8" stroke="#1e293b" strokeWidth="1.2" />
+            <rect x="38" y="38" width="15" height="6" rx="1.5" fill="#cbd5e1" />
+            <path d="M51 38 L57 40 L51 43 Z" fill="#cbd5e1" />
+            {level >= 2 && <circle cx="45" cy="24" r="3" fill="#fde047" opacity="0.85" />}
+            {level >= 3 && <circle cx="51" cy="19" r="2.2" fill="#fb923c" opacity="0.9" />}
+          </>
+        )}
+
+        {id === 'ahir' && (
+          <>
+            {/* Ahır & Hara: Timber stable barn + paddock fence + horse silhouette */}
+            <path d="M10 30 L32 15 L54 30 Z" fill="#92400e" stroke="#451a03" strokeWidth="1.5" />
+            <rect x="14" y="30" width="36" height="20" fill="#78350f" stroke="#451a03" strokeWidth="1.3" />
+            <rect x="24" y="34" width="16" height="16" fill="#291a10" />
+            {/* Horse head silhouette peeking from stable */}
+            <path d="M29 48 L30 39 L35 35 L39 38 L36 42 L35 48 Z" fill="#d97706" />
+            {/* Paddock rails */}
+            <line x1="8" y1="45" x2="22" y2="45" stroke="#d6b48a" strokeWidth="2" />
+            <line x1="42" y1="45" x2="56" y2="45" stroke="#d6b48a" strokeWidth="2" />
+            {level >= 2 && <path d="M32 15 L32 8 L40 11 L32 14 Z" fill="#fbbf24" />}
+          </>
+        )}
+
+        {id === 'sifahane' && (
+          <>
+            {/* Şifahane: Seljuk Healing Dome / Herbal Pavilion with glowing green crescent */}
+            <path d="M16 32 Q32 12 48 32 Z" fill={level >= 2 ? '#0d9488' : '#d6c4a3'} stroke="#fef3c7" strokeWidth="1.3" />
+            <rect x="14" y="32" width="36" height="18" fill="#efe6d2" stroke="#115e59" strokeWidth="1.4" />
+            <path d="M27 50 L27 38 Q32 33 37 38 L37 50 Z" fill="#065f46" />
+            {/* Healing herb/crescent emblem */}
+            <circle cx="32" cy="23" r="4.5" fill="#4ade80" />
+            <circle cx="34" cy="22" r="3.6" fill={level >= 2 ? '#0d9488' : '#d6c4a3'} />
+            <path d="M10 49 Q13 40 17 49 M47 49 Q51 40 54 49" stroke="#4ade80" strokeWidth="2" fill="none" />
+          </>
+        )}
+
+        {id === 'ambar' && (
+          <>
+            {/* Ambar & Tarla: Granary storehouse + golden wheat sheaves */}
+            <rect x="16" y="25" width="32" height="25" rx="2" fill="#a16207" stroke="#422006" strokeWidth="1.4" />
+            <path d="M12 26 L32 13 L52 26 Z" fill="#ca8a04" stroke="#422006" strokeWidth="1.4" />
+            <rect x="26" y="36" width="12" height="14" fill="#422006" />
+            {/* Golden wheat stalks */}
+            <path d="M11 50 Q10 38 14 33 M53 50 Q54 38 50 33" stroke="#fde047" strokeWidth="2.2" fill="none" />
+            <circle cx="14" cy="33" r="2.2" fill="#fde047" />
+            <circle cx="50" cy="33" r="2.2" fill="#fde047" />
+            {level >= 2 && <rect x="28" y="20" width="8" height="6" rx="1" fill="#fde047" />}
+          </>
+        )}
+
+        {id === 'sur' && (
+          <>
+            {/* Taş Sur & Kule: Palisade -> Watchtower -> Stone Fortress */}
+            <rect x="10" y="24" width="12" height="26" fill={level >= 2 ? '#94a3b8' : '#92400e'} stroke="#1e293b" strokeWidth="1.3" />
+            <rect x="42" y="24" width="12" height="26" fill={level >= 2 ? '#94a3b8' : '#92400e'} stroke="#1e293b" strokeWidth="1.3" />
+            <rect x="20" y="30" width="24" height="20" fill={level >= 2 ? '#cbd5e1' : '#78350f'} stroke="#1e293b" strokeWidth="1.3" />
+            {/* Crenellations */}
+            <rect x="10" y="20" width="4" height="4" fill="#cbd5e1" />
+            <rect x="18" y="20" width="4" height="4" fill="#cbd5e1" />
+            <rect x="42" y="20" width="4" height="4" fill="#cbd5e1" />
+            <rect x="50" y="20" width="4" height="4" fill="#cbd5e1" />
+            {level >= 3 && <rect x="26" y="14" width="12" height="16" fill="#cbd5e1" stroke="#1e293b" strokeWidth="1.2" />}
+            <path d="M27 50 L27 38 Q32 33 37 38 L37 50 Z" fill="#1c1917" />
+            <line x1="32" y1={level >= 3 ? 14 : 30} x2="32" y2={level >= 3 ? 6 : 18} stroke="#fbbf24" strokeWidth="1.6" />
+            <path d={`M32 ${level >= 3 ? 6 : 18} L42 ${level >= 3 ? 9 : 21} L32 ${level >= 3 ? 12 : 24} Z`} fill="#dc2626" />
+          </>
+        )}
+
+        {underConstruction && (
+          <>
+            <line x1="8" y1="54" x2="56" y2="14" stroke="#fbbf24" strokeWidth="2.5" strokeDasharray="4 3" />
+            <circle cx="52" cy="14" r="7" fill="#f59e0b" />
+            <text x="52" y="17.5" textAnchor="middle" fontSize="9" fill="#1c1917" fontWeight="900">🔨</text>
+          </>
+        )}
+      </svg>
+    </div>
+  );
+};
+
 /* ---------- 3. OBA & HİSAR SHEET ---------- */
 export const ObaSheet: React.FC<{
   state: GameState;
@@ -389,6 +521,7 @@ export const ObaSheet: React.FC<{
   const income = getDailyPassiveIncome(state);
   const upkeep = getDailyUpkeep(state);
   const caravans = state.caravans || [];
+  const activeBuilds = state.activeConstructions || [];
   const yunusActive = state.companions?.includes('yunus');
   const canLaunchCaravan = hasReachedRank(state.rank, 'akinci_beyi');
   const curRankDef = getRankDef(state.rank);
@@ -399,7 +532,7 @@ export const ObaSheet: React.FC<{
         <div className="sheet-header">
           <div>
             <div className="eyebrow">
-              KALICI ÜS & EKONOMİ • {curRankDef.icon} {curRankDef.title.toLocaleUpperCase('tr-TR')}
+              KALICI ÜS & İNŞA • {curRankDef.icon} {curRankDef.title.toLocaleUpperCase('tr-TR')}
               {curRankDef.dailyTributeAkce > 0 ? ` (+${curRankDef.dailyTributeAkce}🪙/gün)` : ''}
             </div>
             <h2>{getObaStageName(state)}</h2>
@@ -419,6 +552,12 @@ export const ObaSheet: React.FC<{
         </div>
 
         <div className="scroll-list">
+          {activeBuilds.length > 0 && (
+            <div className="res-highlight info" style={{ fontSize: 11.5 }}>
+              🔨 <strong>Devam Eden İnşaat ({activeBuilds.length}):</strong> Günler ilerledikçe (sefer veya dinlenme ile) ustalar inşaatı tamamlar!
+            </div>
+          )}
+
           {/* Own Trade Caravans Box */}
           <div className="item-card hero-card">
             <div className="item-head">
@@ -455,6 +594,7 @@ export const ObaSheet: React.FC<{
             const def = BUILDINGS[bid];
             const lv = state.buildings[bid];
             const isMax = lv >= def.maxLevel;
+            const activeJob = activeBuilds.find((c) => c.buildingId === bid);
             const nextSpec = !isMax ? def.levels[lv] : null;
             const bDisc = state.companions?.includes('balaban') ? 0.85 : 1.0;
             const cAkce = nextSpec ? Math.round(nextSpec.costAkce * bDisc) : 0;
@@ -468,15 +608,16 @@ export const ObaSheet: React.FC<{
                 : 0;
             const canAfford =
               !!nextSpec &&
+              !activeJob &&
               state.akce >= cAkce &&
               state.kereste >= cKereste &&
               state.demir >= cDemir;
 
             return (
-              <div key={bid} className="item-card">
+              <div key={bid} className={`item-card ${activeJob ? 'promo-ready-card' : ''}`}>
                 <div className="item-head">
                   <div className="item-title">
-                    <span className="emoji">{def.icon}</span>
+                    <BuildingArtwork id={bid} level={lv} underConstruction={!!activeJob} />
                     <div>
                       <strong>{def.name}</strong>
                       <small>{lv > 0 ? def.levels[lv - 1].title : 'Henüz kurulmadı'}</small>
@@ -484,7 +625,22 @@ export const ObaSheet: React.FC<{
                   </div>
                   <span className="lv-pill">Sv. {lv}/{def.maxLevel}</span>
                 </div>
-                {nextSpec ? (
+                {activeJob ? (
+                  <div className="build-progress-box">
+                    <div className="build-prog-row">
+                      <span>🔨 İnşa Sürüyor: <strong>{activeJob.title}</strong></span>
+                      <strong className="pos">⏳ {activeJob.daysRemaining} gün kaldı</strong>
+                    </div>
+                    <div className="bar-track">
+                      <div
+                        className="bar-fill xp"
+                        style={{
+                          width: `${Math.max(10, Math.round(((activeJob.totalDays - activeJob.daysRemaining) / Math.max(1, activeJob.totalDays)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ) : nextSpec ? (
                   <>
                     <p className="item-desc">Sonraki: <strong>{nextSpec.title}</strong> — {nextSpec.desc}</p>
                     <div className="item-foot">
@@ -492,9 +648,10 @@ export const ObaSheet: React.FC<{
                         <span className={state.akce < cAkce ? 'lack' : ''}>🪙 {cAkce}</span>
                         <span className={state.kereste < cKereste ? 'lack' : ''}>🪵 {cKereste}</span>
                         <span className={state.demir < cDemir ? 'lack' : ''}>⛓️ {cDemir}</span>
+                        <span className="days-chip">⏳ {nextSpec.buildDays} gün</span>
                       </div>
                       <button className="btn-sm primary" disabled={!canAfford} onClick={() => onUpgrade(bid)}>
-                        {lv === 0 ? 'İnşa Et' : 'Yükselt'}
+                        {lv === 0 ? 'İnşa Başlat' : 'Yükselt'}
                       </button>
                     </div>
                   </>
@@ -504,6 +661,182 @@ export const ObaSheet: React.FC<{
               </div>
             );
           })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 3B. CONQUERED STRONGHOLD SETTLEMENT MANAGEMENT SHEET ---------- */
+export const StrongholdManageSheet: React.FC<{
+  state: GameState;
+  node: MapNode;
+  onUpgradeGarrison: (nodeId: string) => void;
+  onAssignGovernor: (nodeId: string, cid: CompanionId | null) => void;
+  onRestHere: (nodeId: string) => void;
+  onRecruitHere: (role: SoldierRole) => void;
+  onClose: () => void;
+}> = ({
+  state,
+  node,
+  onUpgradeGarrison,
+  onAssignGovernor,
+  onRestHere,
+  onRecruitHere,
+  onClose,
+}) => {
+  const [recruitMsg, setRecruitMsg] = useState<string | null>(null);
+  const gLv = node.garrisonLevel || 0;
+  const nextG = gLv < GARRISON_SPECS.length ? GARRISON_SPECS[gLv] : null;
+  const disc = state.companions?.includes('balaban') ? 0.85 : 1.0;
+  const gAkce = nextG ? Math.round(nextG.akce * disc) : 0;
+  const gKer = nextG ? Math.max(1, Math.round(nextG.kereste * disc)) : 0;
+  const gDem = nextG ? Math.max(1, Math.round(nextG.demir * disc)) : 0;
+  const canUp = !!nextG && state.akce >= gAkce && state.kereste >= gKer && state.demir >= gDem;
+  const curGov = node.governorId ? COMPANIONS[node.governorId] : null;
+  const myComps = state.companions || [];
+  const cap = getSquadCap(state);
+  const govTaxMult = node.governorId === 'yunus' ? 1.35 : 1.0;
+  const baseTax = (node.dailyIncome?.akce || 0) + (gLv > 0 ? GARRISON_SPECS[gLv - 1].dailyTax : 0);
+  const totalTax = Math.round(baseTax * govTaxMult);
+  const localRoles: SoldierRole[] = node.type === 'fortress' ? ['acemi', 'alp', 'kemankes'] : ['acemi', 'alp'];
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-header">
+          <div>
+            <div className="eyebrow" style={{ color: '#86efac' }}>🚩 FETHEDİLMİŞ YERLEŞKE • SENİN SANCAĞIN</div>
+            <h2>{node.name}</h2>
+          </div>
+          <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+        </div>
+
+        <div className="economy-strip">
+          <div>
+            <span>Günlük Yerleşke Geliri</span>
+            <strong className="pos">
+              +{totalTax}🪙
+              {node.dailyIncome?.azik ? ` • +${node.dailyIncome.azik}🍞` : ''}
+              {node.dailyIncome?.demir ? ` • +${node.dailyIncome.demir}⛓️` : ''}
+              {node.dailyIncome?.kereste ? ` • +${node.dailyIncome.kereste}🪵` : ''}
+            </strong>
+          </div>
+          <div>
+            <span>Garnizon Gücü</span>
+            <strong>🏰 Sv. {gLv}/3</strong>
+          </div>
+        </div>
+
+        <div className="scroll-list">
+          {/* 1. Garrison Fortification */}
+          <div className="item-card hero-card">
+            <div className="item-head">
+              <div className="item-title">
+                <BuildingArtwork id="sur" level={gLv} />
+                <div>
+                  <strong>Garnizon & Tahkimat (Sv. {gLv}/3)</strong>
+                  <small>
+                    {gLv > 0
+                      ? `${GARRISON_SPECS[gLv - 1].title} • +${GARRISON_SPECS[gLv - 1].dailyTax}🪙/gün`
+                      : 'Henüz garnizon tahkimatı kurulmadı'}
+                  </small>
+                </div>
+              </div>
+              {nextG ? (
+                <button className="btn-sm primary" disabled={!canUp} onClick={() => onUpgradeGarrison(node.id)}>
+                  Yükselt
+                </button>
+              ) : (
+                <span className="lv-pill done-text">Azami ✓</span>
+              )}
+            </div>
+            {nextG && (
+              <div className="item-foot">
+                <div className="cost-row">
+                  <span className={state.akce < gAkce ? 'lack' : ''}>🪙 {gAkce}</span>
+                  <span className={state.kereste < gKer ? 'lack' : ''}>🪵 {gKer}</span>
+                  <span className={state.demir < gDem ? 'lack' : ''}>⛓️ {gDem}</span>
+                </div>
+                <small style={{ color: '#fde68a' }}>+{nextG.dailyTax}🪙/gün • Baskın direnci</small>
+              </div>
+            )}
+          </div>
+
+          {/* 2. Governor Assignment */}
+          <div className="item-card">
+            <div className="item-head">
+              <div>
+                <strong>👑 Yerleşke Valisi</strong>
+                <small>
+                  {curGov
+                    ? `${curGov.name} — ${curGov.id === 'yunus' ? '+%35 Vergi Geliri' : curGov.id === 'balaban' ? 'Kale Baskın Savunması' : 'Düzen & Dirlik'}`
+                    : 'Henüz vali atanmadı'}
+                </small>
+              </div>
+            </div>
+            <div className="gov-pills" style={{ marginTop: 6 }}>
+              {myComps.map((cid) => {
+                const active = node.governorId === cid;
+                return (
+                  <button
+                    key={cid}
+                    className={`gov-chip ${active ? 'active' : ''}`}
+                    onClick={() => onAssignGovernor(node.id, active ? null : cid)}
+                  >
+                    {active ? '✓ ' : ''}
+                    {COMPANIONS[cid].name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3. Garrison Rest & Recovery */}
+          <div className="item-card">
+            <div className="item-head">
+              <div>
+                <strong>⛺ Yerleşkede Dinlen & İkmal</strong>
+                <small>Kendi toprağında güvenli dinlenme (+38+ Can, yaralı iyileşmesi, +10 Dirlik, 1 vakit)</small>
+              </div>
+              <button className="btn-sm primary" onClick={() => onRestHere(node.id)}>
+                Dinlen
+              </button>
+            </div>
+          </div>
+
+          {/* 4. Local Garrison Recruits */}
+          <div className="item-card">
+            <div className="item-head">
+              <div>
+                <strong>🛡️ Yerel Gönüllü Topla ({state.soldiers.length}/{cap})</strong>
+                <small>Fethettiğin topraklardan yerel asker toplayabilirsin (En sadık erler kendi obandadır)</small>
+              </div>
+            </div>
+            {recruitMsg && <div className="res-highlight good feedback-pop" style={{ marginTop: 6 }}>{recruitMsg}</div>}
+            <div className="promo-row" style={{ marginTop: 8 }}>
+              {localRoles.map((rid) => {
+                const def = SOLDIER_ROLES[rid];
+                const meta = getUnitTypeMeta(rid);
+                const full = state.soldiers.length >= cap;
+                const locked = !hasReachedRank(state.rank, def.minRank);
+                return (
+                  <button
+                    key={rid}
+                    className="btn-sm primary"
+                    disabled={full || locked || state.akce < def.recruitCost}
+                    onClick={() => {
+                      onRecruitHere(rid);
+                      setRecruitMsg(`✓ +1 ${def.name} yerleşkenden birliğe katıldı!`);
+                      window.setTimeout(() => setRecruitMsg(null), 2200);
+                    }}
+                  >
+                    {meta.icon} {def.name} ({def.recruitCost}🪙)
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </div>
     </div>
