@@ -674,11 +674,33 @@ function renderSceneVariant(scene: AmbienceScene, variant: 0 | 1 | 2, weather: W
 
 /* ================= SOUND ENGINE CLASS ================= */
 
+type BattleSfxCategory =
+  | 'sword'
+  | 'shield'
+  | 'bow'
+  | 'arrowHit'
+  | 'horseGallop'
+  | 'horseWalk'
+  | 'horseWhinny'
+  | 'warriorShout'
+  | 'battleStruggle';
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private loopCache = new Map<string, AudioBuffer>();
   private activeSource: AudioBufferSourceNode | null = null;
   private activeGain: GainNode | null = null;
+
+  // Dedicated compressed, warm stereo SFX bus + voice limiter for non-fatiguing battle audio
+  private sfxBusInput: GainNode | null = null;
+  private noiseBuf: AudioBuffer | null = null;
+  private activeSfxVoices = 0;
+  private readonly maxConcurrentSfx = 5;
+  private lastCategoryTime = new Map<string, number>();
+
+  // Optional real audio sample bank (loaded cleanly from public/sfx/manifest.json if provided)
+  private sampleBank = new Map<BattleSfxCategory, AudioBuffer[]>();
+  private sampleManifestRequested = false;
 
   private scene: AmbienceScene = 'menu';
   private weather: WeatherType = 'acik';
@@ -738,7 +760,196 @@ class SoundEngine {
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+    if (!this.sampleManifestRequested) {
+      this.sampleManifestRequested = true;
+      this.loadBattleSampleManifest(this.ctx);
+    }
     return this.ctx;
+  }
+
+  /** Optional real-sample loader: drops any mp3/ogg/wav files listed in public/sfx/manifest.json into memory */
+  private async loadBattleSampleManifest(ctx: AudioContext) {
+    try {
+      const res = await fetch('./sfx/manifest.json', { cache: 'no-cache' });
+      if (!res.ok) return;
+      const data = (await res.json()) as { samples?: Partial<Record<BattleSfxCategory, string[]>> };
+      if (!data?.samples) return;
+      const entries = Object.entries(data.samples) as Array<[BattleSfxCategory, string[]]>;
+      for (const [cat, urls] of entries) {
+        if (!Array.isArray(urls) || urls.length === 0) continue;
+        const decoded: AudioBuffer[] = [];
+        for (const url of urls) {
+          try {
+            const sRes = await fetch(url);
+            if (!sRes.ok) continue;
+            const arr = await sRes.arrayBuffer();
+            const buf = await ctx.decodeAudioData(arr);
+            decoded.push(buf);
+          } catch {
+            // Skip invalid/unavailable sample and fall back seamlessly
+          }
+        }
+        if (decoded.length > 0) {
+          this.sampleBank.set(cat, decoded);
+        }
+      }
+    } catch {
+      // No external manifest or offline: acoustic DSP fallback handles all SFX
+    }
+  }
+
+  private getSfxBus(ctx: AudioContext): AudioNode {
+    if (this.sfxBusInput) return this.sfxBusInput;
+    const input = ctx.createGain();
+    input.gain.value = 0.92;
+
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16;
+    comp.knee.value = 18;
+    comp.ratio.value = 4.5;
+    comp.attack.value = 0.004;
+    comp.release.value = 0.14;
+
+    const airLp = ctx.createBiquadFilter();
+    airLp.type = 'lowpass';
+    airLp.frequency.value = 11200;
+    airLp.Q.value = 0.6;
+
+    input.connect(comp);
+    comp.connect(airLp);
+    airLp.connect(ctx.destination);
+    this.sfxBusInput = input;
+    return input;
+  }
+
+  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.noiseBuf && this.noiseBuf.sampleRate === ctx.sampleRate) {
+      return this.noiseBuf;
+    }
+    const len = Math.floor(ctx.sampleRate * 1.6);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this.noiseBuf = buf;
+    return buf;
+  }
+
+  private createPannedOutput(ctx: AudioContext, pan: number, gainValue = 1.0): GainNode {
+    const g = ctx.createGain();
+    g.gain.value = gainValue;
+    const clampedPan = Math.max(-0.72, Math.min(0.72, pan));
+    if (typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = clampedPan;
+      g.connect(panner);
+      panner.connect(this.getSfxBus(ctx));
+    } else {
+      g.connect(this.getSfxBus(ctx));
+    }
+    return g;
+  }
+
+  /** Polyphony + per-category cooldown gate so combat audio stays spacious & never fatigues ears */
+  private claimSfxVoice(category: string, minGapMs: number, holdMs: number, priority = false): boolean {
+    if (this._muted) return false;
+    const now = performance.now();
+    const prev = this.lastCategoryTime.get(category) || 0;
+    if (now - prev < minGapMs) return false;
+    const cap = priority ? this.maxConcurrentSfx + 2 : this.maxConcurrentSfx;
+    if (this.activeSfxVoices >= cap) return false;
+    this.lastCategoryTime.set(category, now);
+    this.activeSfxVoices += 1;
+    window.setTimeout(() => {
+      this.activeSfxVoices = Math.max(0, this.activeSfxVoices - 1);
+    }, holdMs);
+    return true;
+  }
+
+  /** Plays a real decoded audio sample if available in public/sfx/manifest.json */
+  private tryPlaySample(
+    category: BattleSfxCategory,
+    volume: number,
+    pan = 0,
+    rateMin = 0.92,
+    rateMax = 1.08
+  ): boolean {
+    const list = this.sampleBank.get(category);
+    if (!list || list.length === 0) return false;
+    const ctx = this.ensureContext();
+    if (!ctx) return false;
+    const buf = list[Math.floor(Math.random() * list.length)];
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rateMin + Math.random() * (rateMax - rateMin);
+    const out = this.createPannedOutput(ctx, pan, volume);
+    src.connect(out);
+    src.start();
+    return true;
+  }
+
+  /** Full-sample-rate filtered noise foley burst with stereo panning through SFX compressor bus */
+  private battleNoiseBurst(
+    ctx: AudioContext,
+    out: AudioNode,
+    delaySec: number,
+    durSec: number,
+    filterType: BiquadFilterType,
+    freq: number,
+    q: number,
+    volume: number,
+    endFreq?: number,
+    attackSec = 0.003
+  ) {
+    const now = ctx.currentTime + delaySec;
+    const noise = this.getNoiseBuffer(ctx);
+    const src = ctx.createBufferSource();
+    src.buffer = noise;
+    const maxOffset = Math.max(0.01, noise.duration - durSec - 0.05);
+    const offset = Math.random() * maxOffset;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(Math.max(40, freq), now);
+    filter.Q.setValueAtTime(q, now);
+    if (endFreq !== undefined) {
+      filter.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + durSec);
+    }
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(volume, now + Math.min(attackSec, durSec * 0.25));
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+
+    src.start(now, offset, durSec + 0.02);
+  }
+
+  /** Full-sample-rate short damped metallic/wooden bar partials routed through stereo SFX bus */
+  private battleBarPartials(
+    ctx: AudioContext,
+    out: AudioNode,
+    delaySec: number,
+    partials: Array<[number, number, number]>, // [freqHz, amp, decaySec]
+    volume: number
+  ) {
+    const now = ctx.currentTime + delaySec;
+    for (const [freq, amp, decaySec] of partials) {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      const g = ctx.createGain();
+      const peak = Math.max(0.0002, amp * volume);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(peak, now + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + decaySec);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(now);
+      osc.stop(now + decaySec + 0.015);
+    }
   }
 
   private makeKey(scene: AmbienceScene, variant: 0 | 1 | 2, weather: WeatherType): string {
@@ -840,7 +1051,7 @@ class SoundEngine {
     src.loop = true;
 
     const gain = ctx.createGain();
-    const targetVol = scene === 'battle' ? 0.44 : scene === 'city' ? 0.25 : 0.28;
+    const targetVol = scene === 'battle' ? 0.34 : scene === 'city' ? 0.25 : 0.28;
     const now = ctx.currentTime;
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.linearRampToValueAtTime(targetVol, now + 0.8);
@@ -881,7 +1092,7 @@ class SoundEngine {
     if (!this.ctx || !this.activeGain) return;
     try {
       const now = this.ctx.currentTime;
-      const baseVol = this.scene === 'battle' ? 0.44 : this.scene === 'city' ? 0.25 : 0.28;
+      const baseVol = this.scene === 'battle' ? 0.34 : this.scene === 'city' ? 0.25 : 0.28;
       this.activeGain.gain.cancelScheduledValues(now);
       this.activeGain.gain.setValueAtTime(Math.max(0.01, this.activeGain.gain.value), now);
       this.activeGain.gain.linearRampToValueAtTime(baseVol * duckRatio, now + 0.14);
@@ -1062,235 +1273,543 @@ class SoundEngine {
     setTimeout(() => this.stopMarchLoop(), 650);
   }
 
-  /** Realistic physical steel-on-steel blade clash with 3 randomized melee timbres */
-  playSword() {
-    if (this._muted) return;
-    const style = Math.floor(Math.random() * 3);
-    const j = 0.86 + Math.random() * 0.28;
+  /** Realistic layered forged-steel sword clashes (4 distinct physical variations, stereo panned) */
+  playSword(pan = 0) {
+    if (!this.claimSfxVoice('sword', 155, 220)) return;
+    if (this.tryPlaySample('sword', 0.44, pan, 0.9, 1.12)) return;
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const out = this.createPannedOutput(ctx, pan, 0.85 + Math.random() * 0.2);
+    const style = Math.floor(Math.random() * 4);
+    const j = 0.88 + Math.random() * 0.24;
 
     if (style === 0) {
-      // Bright steel parry ring
-      this.foleyImpulse(0, 0.028, 'bandpass', 3450 * j, 1.8, 0.34, 1750 * j);
-      this.foleyImpulse(0.004, 0.048, 'highpass', 4900 * j, 1.2, 0.19);
-      this.foleyImpulse(0, 0.032, 'lowpass', 240 * j, 0.9, 0.22, 110);
-      this.playModal(
+      // 1. Sharp steel-on-steel parry & short blade slide
+      this.battleNoiseBurst(ctx, out, 0, 0.014, 'highpass', 3600 * j, 1.1, 0.36);
+      this.battleNoiseBurst(ctx, out, 0.004, 0.085, 'bandpass', 4600 * j, 4.2, 0.22, 2200 * j);
+      this.battleNoiseBurst(ctx, out, 0, 0.028, 'lowpass', 260 * j, 0.9, 0.18, 110);
+      // Euler-Bernoulli inharmonic steel bar modes (1 : 2.756 : 5.404) — realistic blade ring, not a bell!
+      const f0 = 1180 * j;
+      this.battleBarPartials(
+        ctx,
+        out,
+        0,
         [
-          [1260 * j, 0.42, 17],
-          [2510 * j, 0.48, 21],
-          [3920 * j, 0.35, 27],
-          [5480 * j, 0.22, 36],
+          [f0, 0.22, 0.13],
+          [f0 * 1.018, 0.14, 0.11], // second blade slight detune
+          [f0 * 2.756, 0.26, 0.14],
+          [f0 * 5.404, 0.14, 0.09],
         ],
-        0.24,
-        0.28
+        0.42
       );
     } else if (style === 1) {
-      // Heavy iron cleave / armor impact
-      this.foleyImpulse(0, 0.052, 'lowpass', 310 * j, 1.0, 0.34, 95);
-      this.foleyImpulse(0.003, 0.04, 'bandpass', 2100 * j, 1.5, 0.28, 950 * j);
-      this.playModal(
+      // 2. Heavy broadsword / armor plate impact
+      this.battleNoiseBurst(ctx, out, 0, 0.055, 'lowpass', 240 * j, 1.0, 0.34, 85);
+      this.battleNoiseBurst(ctx, out, 0.002, 0.048, 'bandpass', 1780 * j, 1.8, 0.28, 760 * j);
+      this.battleNoiseBurst(ctx, out, 0.006, 0.032, 'highpass', 4200 * j, 1.0, 0.14);
+      const f0 = 860 * j;
+      this.battleBarPartials(
+        ctx,
+        out,
+        0,
         [
-          [820 * j, 0.44, 22],
-          [1790 * j, 0.38, 26],
-          [3120 * j, 0.28, 34],
+          [f0, 0.24, 0.09],
+          [f0 * 2.756, 0.22, 0.085],
+          [f0 * 4.35, 0.12, 0.06],
         ],
-        0.19,
-        0.26
+        0.38
+      );
+    } else if (style === 2) {
+      // 3. Fast cross-blade lock & double clink
+      const f0 = 1320 * j;
+      this.battleNoiseBurst(ctx, out, 0, 0.018, 'bandpass', 4100 * j, 2.5, 0.28, 2500 * j);
+      this.battleBarPartials(
+        ctx,
+        out,
+        0,
+        [
+          [f0, 0.18, 0.07],
+          [f0 * 2.756, 0.2, 0.075],
+        ],
+        0.34
+      );
+      this.battleNoiseBurst(ctx, out, 0.062, 0.075, 'bandpass', 3600 * j, 3.6, 0.24, 1850 * j);
+      this.battleBarPartials(
+        ctx,
+        out,
+        0.062,
+        [
+          [f0 * 0.91, 0.2, 0.12],
+          [f0 * 2.48, 0.22, 0.11],
+        ],
+        0.38
       );
     } else {
-      // Fast double cross-blade clash
-      this.foleyImpulse(0, 0.022, 'bandpass', 3800 * j, 2.0, 0.28, 2000 * j);
-      this.foleyImpulse(0.055, 0.03, 'bandpass', 3200 * j, 1.8, 0.3, 1500 * j);
-      this.playModal(
+      // 4. Glancing slash across chainmail & leather
+      this.battleNoiseBurst(ctx, out, 0, 0.072, 'bandpass', 5400 * j, 2.6, 0.2, 2400 * j);
+      this.battleNoiseBurst(ctx, out, 0.008, 0.044, 'bandpass', 1250 * j, 1.5, 0.26, 520 * j);
+      this.battleNoiseBurst(ctx, out, 0.012, 0.055, 'lowpass', 220 * j, 0.9, 0.24, 80);
+      this.battleBarPartials(
+        ctx,
+        out,
+        0.008,
         [
-          [1480 * j, 0.36, 26],
-          [2940 * j, 0.4, 30],
-          [4520 * j, 0.26, 38],
+          [2680 * j, 0.12, 0.055],
+          [4120 * j, 0.1, 0.045],
         ],
-        0.14,
-        0.22
+        0.3
       );
-      setTimeout(() => {
-        if (this._muted) return;
-        this.playModal(
-          [
-            [1180 * j, 0.4, 20],
-            [2380 * j, 0.44, 24],
-            [3740 * j, 0.3, 32],
-          ],
-          0.18,
-          0.25
-        );
-      }, 55);
     }
   }
 
-  /** Realistic wooden/leather shield thud + iron boss clank */
-  playShieldBlock() {
-    if (this._muted) return;
+  /** Realistic wooden/rawhide shield impact + iron boss/rim clank (distinct for melee vs arrow) */
+  playShieldBlock(pan = 0, fromArrow = false) {
+    if (!this.claimSfxVoice('shield', 165, 200)) return;
+    if (this.tryPlaySample('shield', 0.46, pan, 0.9, 1.1)) return;
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const out = this.createPannedOutput(ctx, pan, 0.9);
     const j = 0.88 + Math.random() * 0.24;
-    this.foleyImpulse(0, 0.072, 'lowpass', 195 * j, 1.15, 0.46, 58);
-    this.foleyImpulse(0.003, 0.046, 'bandpass', 540 * j, 1.6, 0.3, 250);
-    this.foleyImpulse(0.008, 0.026, 'bandpass', 1850 * j, 2.2, 0.16, 980);
-    this.playModal(
-      [
-        [890 * j, 0.36, 30],
-        [2140 * j, 0.26, 44],
-      ],
-      0.13,
-      0.24
-    );
+
+    if (fromArrow) {
+      // Arrow embedding into wooden shield: crisp deep THOK + slight arrow shaft vibration
+      this.battleNoiseBurst(ctx, out, 0, 0.052, 'lowpass', 220 * j, 1.2, 0.44, 72);
+      this.battleNoiseBurst(ctx, out, 0, 0.026, 'bandpass', 880 * j, 1.8, 0.3, 380);
+      this.battleBarPartials(
+        ctx,
+        out,
+        0.004,
+        [
+          [245 * j, 0.24, 0.065],
+          [490 * j, 0.12, 0.045],
+        ],
+        0.36
+      );
+      return;
+    }
+
+    // Hollow oak shield thud + leather/wood slap + iron boss ring
+    this.battleNoiseBurst(ctx, out, 0, 0.082, 'lowpass', 175 * j, 1.15, 0.48, 56);
+    this.battleNoiseBurst(ctx, out, 0.002, 0.055, 'bandpass', 285 * j, 3.2, 0.3, 180);
+    this.battleNoiseBurst(ctx, out, 0.003, 0.036, 'bandpass', 840 * j, 1.5, 0.28, 360);
+    // Occasional iron-rim glancing clank
+    if (Math.random() < 0.65) {
+      this.battleNoiseBurst(ctx, out, 0.006, 0.03, 'bandpass', 2450 * j, 4.0, 0.18, 1550);
+      this.battleBarPartials(
+        ctx,
+        out,
+        0.005,
+        [
+          [1120 * j, 0.16, 0.075],
+          [2960 * j, 0.14, 0.06],
+        ],
+        0.34
+      );
+    }
   }
 
-  /** Synchronized heavy shield-wall lock slam (Kalkan Duvarı / Kalkan Keneti) */
+  /** Synchronized heavy oak-and-iron shield-wall lock slam (Kalkan Duvarı / Kalkan Keneti) */
   playShieldWall() {
-    if (this._muted) return;
-    const pcm = new Float32Array(Math.floor(0.55 * SR));
-    addFrameDrum(pcm, 0.0, 'kos', 0.5);
-    addFrameDrum(pcm, 0.09, 'dum', 0.38);
-    this.playSnippet(pcm, 0.48);
-    [0, 0.05, 0.11].forEach((d, idx) => {
-      const j = 0.92 + idx * 0.06;
-      this.foleyImpulse(d, 0.075, 'lowpass', 180 * j, 1.1, 0.44, 55);
-      this.foleyImpulse(d + 0.004, 0.048, 'bandpass', 620 * j, 1.6, 0.28, 240);
-      this.foleyImpulse(d + 0.006, 0.032, 'bandpass', 2400 * j, 2.0, 0.18, 1200);
+    if (!this.claimSfxVoice('shieldWall', 280, 420, true)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const hits: Array<[number, number]> = [
+      [0.0, -0.38],
+      [0.042, 0.08],
+      [0.088, 0.34],
+      [0.135, -0.14],
+    ];
+    hits.forEach(([d, p], idx) => {
+      const out = this.createPannedOutput(ctx, p, 0.82);
+      const j = 0.9 + idx * 0.05;
+      this.battleNoiseBurst(ctx, out, d, 0.085, 'lowpass', 165 * j, 1.1, 0.42, 52);
+      this.battleNoiseBurst(ctx, out, d + 0.003, 0.048, 'bandpass', 320 * j, 2.8, 0.26, 170);
+      this.battleNoiseBurst(ctx, out, d + 0.005, 0.032, 'bandpass', 1850 * j, 3.2, 0.16, 980);
     });
+    const pcm = new Float32Array(Math.floor(0.36 * SR));
+    addFrameDrum(pcm, 0.0, 'kos', 0.42);
+    this.playSnippet(pcm, 0.36);
   }
 
-  /** Realistic bowstring release snap + arrow air-whoosh */
-  playBow() {
-    if (this._muted) return;
+  /** Realistic composite bowstring snap + leather bracer tap + feathered arrow air-zip */
+  playBow(pan = 0) {
+    if (!this.claimSfxVoice('bow', 185, 190)) return;
+    if (this.tryPlaySample('bow', 0.42, pan, 0.92, 1.1)) return;
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const out = this.createPannedOutput(ctx, pan, 0.85);
+    const now = ctx.currentTime;
     const j = 0.9 + Math.random() * 0.2;
-    const pcm = new Float32Array(Math.floor(0.18 * SR));
-    addPluck(pcm, 0, 148 * j, 0.16, 0.46, 0.62, 0.99);
-    this.playSnippet(pcm, 0.34);
-    this.foleyImpulse(0.015, 0.095, 'bandpass', 2600 * j, 2.2, 0.2, 920 * j);
+
+    // 1. Dry sinew string twang (pitch drops quickly as tension releases)
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(188 * j, now);
+    osc.frequency.exponentialRampToValueAtTime(98 * j, now + 0.065);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(780, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.28, now + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.072);
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.085);
+
+    // 2. Leather armguard slap
+    this.battleNoiseBurst(ctx, out, 0.002, 0.016, 'bandpass', 960 * j, 1.5, 0.22, 420);
+    // 3. Crisp feathered arrow cutting the air
+    this.battleNoiseBurst(ctx, out, 0.012, 0.095, 'bandpass', 3850 * j, 3.0, 0.19, 1280 * j, 0.014);
   }
 
-  /** Multi-arrow whistling sky volley (Ok Yağmuru / Yaylım / Sur Okçuları) */
-  playArrowVolley() {
-    if (this._muted) return;
-    const pcm = new Float32Array(Math.floor(0.55 * SR));
-    [0, 0.055, 0.11, 0.165, 0.22].forEach((t, idx) => {
-      const f = 135 + idx * 14 + Math.random() * 18;
-      addPluck(pcm, t, f, 0.15, 0.34, 0.65, 0.99);
-    });
-    this.playSnippet(pcm, 0.38);
+  /** Multi-arrow whistling sky volley panned across stereo field */
+  playArrowVolley(pan = -0.25) {
+    if (!this.claimSfxVoice('arrowVolley', 360, 520, true)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
     for (let i = 0; i < 6; i++) {
-      const d = 0.02 + i * 0.055;
-      const j = 0.85 + Math.random() * 0.3;
-      this.foleyImpulse(d, 0.15, 'bandpass', 3100 * j, 2.6, 0.22, 860 * j);
+      const d = i * 0.052 + Math.random() * 0.018;
+      const p = Math.max(-0.65, Math.min(0.65, pan + (Math.random() - 0.5) * 0.55));
+      const out = this.createPannedOutput(ctx, p, 0.72);
+      const j = 0.86 + Math.random() * 0.28;
+      // Bowstring snap + feathered arrow sky-whoosh
+      this.battleNoiseBurst(ctx, out, d, 0.018, 'bandpass', 880 * j, 1.5, 0.18, 380);
+      this.battleNoiseBurst(ctx, out, d + 0.016, 0.15, 'bandpass', 3600 * j, 3.2, 0.2, 980 * j, 0.02);
     }
   }
 
-  /** Arrow thwack impacting wood/armor */
-  playArrowHit() {
-    if (this._muted) return;
+  /** Material-aware arrow impact (wood/shield, iron armor glance, or dry flesh/leather thwack) */
+  playArrowHit(pan = 0, material: 'wood' | 'armor' | 'flesh' = 'flesh') {
+    if (!this.claimSfxVoice('arrowHit', 175, 160)) return;
+    if (this.tryPlaySample('arrowHit', 0.4, pan, 0.9, 1.12)) return;
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const out = this.createPannedOutput(ctx, pan, 0.82);
     const j = 0.9 + Math.random() * 0.2;
-    this.foleyImpulse(0, 0.036, 'bandpass', 740 * j, 1.5, 0.28, 320);
-    this.foleyImpulse(0, 0.042, 'lowpass', 210 * j, 1.0, 0.26, 85);
-  }
 
-  /** Synthesized Anatolian war-horse neigh / whinny + snort */
-  playHorseWhinny() {
-    if (this._muted) return;
-    const dur = 0.72;
-    const len = Math.floor(dur * SR);
-    const pcm = new Float32Array(len);
-    const pitchJitter = 0.92 + Math.random() * 0.16;
-    let phase = 0;
-    let lp = 0;
-    for (let n = 0; n < len; n++) {
-      const t = n / SR;
-      const u = t / dur;
-      // Classic horse neigh pitch contour: quick rise then cascading warble down
-      const baseHz =
-        u < 0.16
-          ? (540 + (u / 0.16) * 420) * pitchJitter
-          : (960 - Math.pow((u - 0.16) / 0.84, 0.78) * 610) * pitchJitter;
-      // Rapid vocal-cord whinny flutter (22-28 Hz)
-      const flutter = 1 + Math.sin(2 * Math.PI * (26 - u * 7) * t) * (0.095 * (1 - u * 0.35));
-      const freq = Math.max(180, baseHz * flutter);
-      phase += (2 * Math.PI * freq) / SR;
-
-      const atk = Math.min(1, t / 0.05);
-      const rel = Math.min(1, (dur - t) / 0.16);
-      const ampMod = 0.74 + 0.26 * Math.sin(2 * Math.PI * 22 * t);
-      const env = atk * rel * ampMod;
-
-      // Nasal equine harmonic series + light breathy air
-      const breath = (Math.random() * 2 - 1) * 0.16;
-      const raw =
-        Math.sin(phase) * 0.42 +
-        Math.sin(phase * 2) * 0.34 +
-        Math.sin(phase * 3) * 0.22 +
-        Math.sin(phase * 4) * 0.12 +
-        breath;
-      lp += 0.34 * (raw - lp);
-      pcm[n] = lp * env * 0.65;
+    if (material === 'wood') {
+      this.battleNoiseBurst(ctx, out, 0, 0.048, 'lowpass', 210 * j, 1.1, 0.38, 75);
+      this.battleNoiseBurst(ctx, out, 0, 0.026, 'bandpass', 780 * j, 1.9, 0.26, 320);
+      this.battleBarPartials(ctx, out, 0.003, [[260 * j, 0.18, 0.055]], 0.34);
+    } else if (material === 'armor') {
+      this.battleNoiseBurst(ctx, out, 0, 0.02, 'highpass', 3000 * j, 1.3, 0.22);
+      this.battleNoiseBurst(ctx, out, 0.004, 0.04, 'lowpass', 240 * j, 1.0, 0.24, 90);
+      this.battleBarPartials(
+        ctx,
+        out,
+        0,
+        [
+          [2640 * j, 0.14, 0.055],
+          [4420 * j, 0.1, 0.042],
+        ],
+        0.32
+      );
+    } else {
+      // Dry leather/body impact thwack
+      this.battleNoiseBurst(ctx, out, 0, 0.042, 'lowpass', 225 * j, 1.0, 0.34, 78);
+      this.battleNoiseBurst(ctx, out, 0.002, 0.028, 'bandpass', 920 * j, 1.4, 0.22, 340);
     }
-    this.playSnippet(pcm, 0.3);
-    // Subtle equine snort at tail
-    this.foleyImpulse(0.52, 0.14, 'bandpass', 620, 1.4, 0.14, 240);
   }
 
-  /** Thundering cavalry multi-hoof gallop cluster on dirt */
-  playCavalryGallop() {
-    if (this._muted) return;
-    const offsets = [0, 0.075, 0.15, 0.29, 0.365, 0.44];
-    offsets.forEach((d, idx) => {
-      const j = 0.85 + Math.random() * 0.3;
-      const w = idx % 3 === 0 ? 1.0 : idx % 3 === 1 ? 0.78 : 0.88;
-      this.foleyImpulse(d, 0.048, 'lowpass', 155 * j, 1.1, 0.22 * w, 68);
-      this.foleyImpulse(d + 0.005, 0.036, 'bandpass', 580 * j, 1.3, 0.11 * w, 240);
+  /** Soft earthen 2-step horse walk / trot cadence when cavalry repositions or kites */
+  playHorseWalk(pan = 0) {
+    if (!this.claimSfxVoice('hoof', 720, 480)) return;
+    if (this.tryPlaySample('horseWalk', 0.34, pan, 0.92, 1.08)) return;
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const out = this.createPannedOutput(ctx, pan, 0.65);
+
+    [0, 0.25].forEach((d, idx) => {
+      const j = 0.88 + Math.random() * 0.24;
+      const w = idx === 0 ? 1.0 : 0.84;
+      // Ground thump + hollow hoof tap + dry gravel dust
+      this.battleNoiseBurst(ctx, out, d, 0.044, 'lowpass', 135 * j, 1.0, 0.26 * w, 62);
+      this.battleNoiseBurst(ctx, out, d + 0.004, 0.028, 'bandpass', 520 * j, 1.7, 0.14 * w, 240);
+      this.battleNoiseBurst(ctx, out, d + 0.012, 0.036, 'bandpass', 2100 * j, 1.1, 0.055 * w, 980);
     });
   }
 
-  /** Organic warrior battle shout / choral war-cry burst (distinct from horn) */
-  playWarriorShout(intense = false) {
-    if (this._muted) return;
-    const dur = intense ? 0.72 : 0.54;
-    const len = Math.floor(dur * SR);
-    const pcm = new Float32Array(len);
-    const voices = intense ? 4 : 3;
+  /** Grounded 3-beat cavalry gallop on earth + subtle leather saddle & bridle bit clink */
+  playCavalryGallop(pan = 0, intensity = 1) {
+    if (!this.claimSfxVoice('hoof', 680, 620)) return;
+    if (this.tryPlaySample('horseGallop', 0.42 * Math.min(1.15, intensity), pan, 0.92, 1.08)) return;
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const vol = Math.min(0.95, 0.68 + intensity * 0.2);
+    const out = this.createPannedOutput(ctx, pan, vol);
+
+    // Authentic 3-beat gallop stride + suspension pause + 2nd stride
+    const beats = [0, 0.082, 0.17, 0.355, 0.438, 0.525];
+    beats.forEach((d, idx) => {
+      const j = 0.85 + Math.random() * 0.3;
+      const w = idx % 3 === 0 ? 1.0 : idx % 3 === 1 ? 0.78 : 0.9;
+      this.battleNoiseBurst(ctx, out, d, 0.052, 'lowpass', 148 * j, 1.1, 0.3 * w, 58);
+      this.battleNoiseBurst(ctx, out, d + 0.004, 0.032, 'bandpass', 560 * j, 1.6, 0.15 * w, 230);
+      this.battleNoiseBurst(ctx, out, d + 0.01, 0.038, 'bandpass', 2250 * j, 1.2, 0.065 * w, 1050);
+    });
+    // Subtle iron bridle ring jingle + leather creak on stride peak
+    if (Math.random() < 0.55) {
+      this.battleBarPartials(ctx, out, 0.17, [[3450, 0.045, 0.04], [4890, 0.03, 0.035]], 0.45);
+    }
+  }
+
+  /** Natural warhorse snort ("prrrff") or warm, muted distant equine whinny (no synth siren!) */
+  playHorseWhinny(pan = 0, subtle = true) {
+    if (!this.claimSfxVoice('whinny', 5200, 750)) return;
+    if (this.tryPlaySample('horseWhinny', subtle ? 0.34 : 0.44, pan, 0.92, 1.08)) return;
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const out = this.createPannedOutput(ctx, pan, subtle ? 0.62 : 0.82);
+    const now = ctx.currentTime;
+
+    // 60%: Realistic warhorse nasal snort / nostril flutter (sounds extraordinarily organic!)
+    if (Math.random() < 0.6) {
+      const dur = 0.44;
+      const src = ctx.createBufferSource();
+      src.buffer = this.getNoiseBuffer(ctx);
+
+      const bp1 = ctx.createBiquadFilter();
+      bp1.type = 'bandpass';
+      bp1.frequency.setValueAtTime(390, now);
+      bp1.frequency.exponentialRampToValueAtTime(220, now + dur);
+      bp1.Q.value = 2.2;
+
+      const bp2 = ctx.createBiquadFilter();
+      bp2.type = 'bandpass';
+      bp2.frequency.setValueAtTime(1080, now);
+      bp2.frequency.exponentialRampToValueAtTime(620, now + dur);
+      bp2.Q.value = 2.8;
+
+      // Nostril lip-flutter amplitude modulation (~20 Hz)
+      const flutter = ctx.createOscillator();
+      flutter.frequency.setValueAtTime(21 + Math.random() * 4, now);
+      const flutterDepth = ctx.createGain();
+      flutterDepth.gain.value = 0.14;
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(0.28, now + 0.045);
+      env.gain.setValueAtTime(0.22, now + dur * 0.55);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      flutter.connect(flutterDepth);
+      flutterDepth.connect(env.gain);
+
+      src.connect(bp1);
+      src.connect(bp2);
+      bp1.connect(env);
+      bp2.connect(env);
+      env.connect(out);
+
+      src.start(now, Math.random() * 0.4, dur + 0.04);
+      flutter.start(now);
+      flutter.stop(now + dur + 0.04);
+      return;
+    }
+
+    // 40%: Soft, distant formant-filtered equine whinny + exhale
+    const dur = 0.64;
+    const j = 0.92 + Math.random() * 0.16;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(520 * j, now);
+    osc.frequency.exponentialRampToValueAtTime(640 * j, now + 0.09);
+    osc.frequency.exponentialRampToValueAtTime(270 * j, now + dur);
+
+    // Subtle organic whinny warble on oscillator pitch
+    const lfo = ctx.createOscillator();
+    lfo.frequency.setValueAtTime(21, now);
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.setValueAtTime(28, now);
+    lfoGain.gain.exponentialRampToValueAtTime(8, now + dur);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    // Nasal equine formant filters + distance air rolloff
+    const f1 = ctx.createBiquadFilter();
+    f1.type = 'bandpass';
+    f1.frequency.setValueAtTime(620, now);
+    f1.Q.value = 3.5;
+
+    const f2 = ctx.createBiquadFilter();
+    f2.type = 'bandpass';
+    f2.frequency.setValueAtTime(1480, now);
+    f2.Q.value = 4.2;
+
+    const airLp = ctx.createBiquadFilter();
+    airLp.type = 'lowpass';
+    airLp.frequency.setValueAtTime(2100, now);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(0.18, now + 0.06);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    osc.connect(f1);
+    osc.connect(f2);
+    f1.connect(airLp);
+    f2.connect(airLp);
+    airLp.connect(env);
+    env.connect(out);
+
+    osc.start(now);
+    osc.stop(now + dur + 0.03);
+    lfo.start(now);
+    lfo.stop(now + dur + 0.03);
+
+    // Natural breathy snort tail
+    this.battleNoiseBurst(ctx, out, 0.42, 0.16, 'bandpass', 580, 1.8, 0.14, 240, 0.02);
+  }
+
+  /** Internal helper: runs a real broadband glottal + breath excitation through 3 parallel vocal-tract formants */
+  private triggerFormantVoice(
+    ctx: AudioContext,
+    out: AudioNode,
+    delaySec: number,
+    durSec: number,
+    startPitchHz: number,
+    endPitchHz: number,
+    formants: [number, number, number],
+    volume: number,
+    breathRatio = 0.42
+  ) {
+    const now = ctx.currentTime + delaySec;
+
+    // 1. Rich glottal pulse source (sawtooth filtered warm)
+    const glottal = ctx.createOscillator();
+    glottal.type = 'sawtooth';
+    glottal.frequency.setValueAtTime(startPitchHz, now);
+    glottal.frequency.exponentialRampToValueAtTime(Math.max(65, endPitchHz), now + durSec);
+
+    // Subtle vocal cord vibrato/roughness
+    const rough = ctx.createOscillator();
+    rough.frequency.setValueAtTime(17 + Math.random() * 8, now);
+    const roughAmt = ctx.createGain();
+    roughAmt.gain.value = startPitchHz * 0.028;
+    rough.connect(roughAmt);
+    roughAmt.connect(glottal.frequency);
+
+    const glottalGain = ctx.createGain();
+    glottalGain.gain.value = 1 - breathRatio * 0.5;
+    glottal.connect(glottalGain);
+
+    // 2. Turbulent breath/aspiration noise
+    const breath = ctx.createBufferSource();
+    breath.buffer = this.getNoiseBuffer(ctx);
+    const breathGain = ctx.createGain();
+    breathGain.gain.value = breathRatio;
+    breath.connect(breathGain);
+
+    // Mix excitation into 3 parallel vocal-tract bandpass formants (F1, F2, F3)
+    const excite = ctx.createGain();
+    glottalGain.connect(excite);
+    breathGain.connect(excite);
+
+    const formantSum = ctx.createGain();
+    const qs = [4.5, 6.2, 8.0];
+    const gains = [0.62, 0.36, 0.18];
+    formants.forEach((fHz, idx) => {
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(fHz, now);
+      bp.frequency.exponentialRampToValueAtTime(fHz * 0.86, now + durSec);
+      bp.Q.value = qs[idx];
+      const fg = ctx.createGain();
+      fg.gain.value = gains[idx];
+      excite.connect(bp);
+      bp.connect(fg);
+      fg.connect(formantSum);
+    });
+
+    // Warm outdoor air distance rolloff
+    const airLp = ctx.createBiquadFilter();
+    airLp.type = 'lowpass';
+    airLp.frequency.setValueAtTime(2450, now);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(volume, now + Math.min(0.055, durSec * 0.22));
+    env.gain.setValueAtTime(volume * 0.82, now + durSec * 0.58);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
+
+    formantSum.connect(airLp);
+    airLp.connect(env);
+    env.connect(out);
+
+    glottal.start(now);
+    glottal.stop(now + durSec + 0.03);
+    rough.start(now);
+    rough.stop(now + durSec + 0.03);
+    breath.start(now, Math.random() * 0.5, durSec + 0.03);
+  }
+
+  /** Short, understated close-quarters struggle effort / grunt + leather/armor rustle */
+  playBattleStruggle(pan = 0) {
+    if (!this.claimSfxVoice('vocal', 2400, 380)) return;
+    if (this.tryPlaySample('battleStruggle', 0.34, pan, 0.9, 1.12)) return;
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const out = this.createPannedOutput(ctx, pan, 0.72);
+    const dur = 0.2 + Math.random() * 0.14;
+    const pitch = 108 + Math.random() * 38;
+    // Closed/effort vowel formants ("uh / hıh")
+    const vowelSets: Array<[number, number, number]> = [
+      [560, 1140, 2380],
+      [640, 1220, 2450],
+      [480, 1020, 2280],
+    ];
+    const vf = vowelSets[Math.floor(Math.random() * vowelSets.length)];
+    this.triggerFormantVoice(ctx, out, 0, dur, pitch * 1.12, pitch * 0.82, vf, 0.24, 0.55);
+    // Subtle cloth/leather struggle rustle underneath
+    this.battleNoiseBurst(ctx, out, 0.01, 0.14, 'bandpass', 780, 1.2, 0.09, 340, 0.02);
+  }
+
+  /** Restrained, realistic battlefield war-cry / distant group shout (non-exaggerated, warm outdoor acoustics) */
+  playWarriorShout(intense = false, pan = 0) {
+    if (!this.claimSfxVoice('vocal', intense ? 1800 : 3200, 720, intense)) return;
+    if (this.tryPlaySample('warriorShout', intense ? 0.42 : 0.32, pan, 0.92, 1.08)) return;
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const voices = intense ? 3 : 2;
+    const vowelSets: Array<[number, number, number]> = [
+      [680, 1180, 2460], // open "AA"
+      [580, 960, 2360],  // deep "OO"
+      [640, 1320, 2520], // crisp "HA"
+    ];
 
     for (let v = 0; v < voices; v++) {
-      const offsetSec = v * 0.032 + Math.random() * 0.018;
-      const startIdx = Math.floor(offsetSec * SR);
-      const voiceDur = dur - offsetSec;
-      const vLen = Math.floor(voiceDur * SR);
-      const basePitch = (128 + v * 19 + Math.random() * 18) * (intense ? 1.08 : 1.0);
-      let pFund = 0;
-      let pF1 = 0;
-      let pF2 = 0;
-      for (let n = 0; n < vLen && startIdx + n < len; n++) {
-        const t = n / SR;
-        const u = t / voiceDur;
-        // Rising shout attack then strained fall ("HAY-DAAA!")
-        const pitchCurve = u < 0.28 ? 0.88 + (u / 0.28) * 0.34 : 1.22 - ((u - 0.28) / 0.72) * 0.42;
-        const f0 = basePitch * pitchCurve * (1 + Math.sin(2 * Math.PI * 14 * t) * 0.02);
-        pFund += (2 * Math.PI * f0) / SR;
-        // Vocal formants for open "A / O" shout
-        const f1 = (640 + v * 45) * (1 - u * 0.12);
-        const f2 = (1280 + v * 85) * (1 - u * 0.16);
-        pF1 += (2 * Math.PI * f1) / SR;
-        pF2 += (2 * Math.PI * f2) / SR;
-
-        const atk = Math.min(1, t / 0.055);
-        const rel = Math.min(1, (voiceDur - t) / 0.16);
-        const env = atk * rel;
-
-        // Glottal pulse train modulated into vocal formants + rough throat rasp
-        const glottal = Math.max(0, Math.sin(pFund)) * 0.7 + Math.max(0, Math.sin(pFund * 2)) * 0.3;
-        const rasp = (Math.random() * 2 - 1) * 0.28;
-        const voiceSample =
-          (Math.sin(pF1) * 0.56 + Math.sin(pF2) * 0.32 + Math.sin(pFund) * 0.3) * (0.45 + glottal * 0.8) +
-          rasp * glottal;
-        pcm[startIdx + n] += (voiceSample * env * 0.28) / Math.sqrt(voices);
-      }
+      const voicePan = Math.max(-0.68, Math.min(0.68, pan + (v - (voices - 1) * 0.5) * 0.28));
+      const out = this.createPannedOutput(ctx, voicePan, intense ? 0.72 : 0.56);
+      const delay = v * 0.048 + Math.random() * 0.026;
+      const dur = (intense ? 0.52 : 0.38) + Math.random() * 0.14;
+      const baseP = 116 + v * 17 + Math.random() * 14;
+      const vf = vowelSets[(v + Math.floor(Math.random() * vowelSets.length)) % vowelSets.length];
+      this.triggerFormantVoice(
+        ctx,
+        out,
+        delay,
+        dur,
+        baseP * 1.18,
+        baseP * 0.84,
+        vf,
+        (intense ? 0.24 : 0.19) / Math.sqrt(voices),
+        0.48
+      );
     }
-    this.playSnippet(pcm, intense ? 0.36 : 0.28);
-    // Subtle chesty crowd air push
-    this.foleyImpulse(0.02, dur * 0.65, 'bandpass', 920, 1.3, intense ? 0.12 : 0.08, 480);
   }
 
   /** Heavy battering-ram / siege wall breach / boss smash crash */

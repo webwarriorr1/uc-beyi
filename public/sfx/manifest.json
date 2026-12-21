@@ -1,0 +1,14 @@
+{
+  "description": "Optional real battle SFX audio samples (mp3/ogg/wav). Leave empty arrays to use the built-in layered acoustic Web Audio foley engine.",
+  "samples": {
+    "sword": [],
+    "shield": [],
+    "bow": [],
+    "arrowHit": [],
+    "horseGallop": [],
+    "horseWalk": [],
+    "horseWhinny": [],
+    "warriorShout": [],
+    "battleStruggle": []
+  }
+}

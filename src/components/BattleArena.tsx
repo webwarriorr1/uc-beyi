@@ -316,13 +316,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
   const shakeRef = useRef(0);
   const elapsedRef = useRef(0);
 
-  // Audio channel rate-limiters
+  // Audio channel rate-limiters & intensity-driven ambient director
   const lastMeleeSfxRef = useRef(0);
   const lastBowSfxRef = useRef(0);
   const lastHitSfxRef = useRef(0);
   const lastBlockKpRef = useRef(0);
   const lastGallopSfxRef = useRef(0);
+  const lastWalkSfxRef = useRef(0);
   const lastWhinnySfxRef = useRef(0);
+  const lastStruggleSfxRef = useRef(0);
   const lastShoutSfxRef = useRef(0);
   const lastRegenTickRef = useRef(0);
 
@@ -1327,8 +1329,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         const ironGuardUp = ironGuardRef.current > 0;
         const cdPace = battlePaceCdRef.current;
 
-        let anyMountedMoving = false;
-        let anyMeleeClose = false;
+        const xToPan = (x: number) => Math.max(-0.68, Math.min(0.68, (x - 0.5) * 1.4));
+        let mountedGallopCount = 0;
+        let mountedGallopPanSum = 0;
+        let mountedWalkCount = 0;
+        let mountedWalkPanSum = 0;
+        let activeMeleeCount = 0;
+        let meleePanSum = 0;
 
         for (const f of fighters) {
           if (f.hp <= 0) continue;
@@ -1488,8 +1495,20 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           f.x = Math.max(0.05, Math.min(0.95, f.x));
           f.y = Math.max(0.08, Math.min(0.92, f.y));
           const movedDist = Math.hypot(f.x - prevX, f.y - prevY);
-          if (f.mounted && movedDist > 0.0008) anyMountedMoving = true;
-          if (!f.ranged && dist <= baseRange + 0.04) anyMeleeClose = true;
+          const speedNorm = movedDist / Math.max(0.008, dt);
+          if (f.mounted && movedDist > 0.0005) {
+            if (speedNorm >= 0.115) {
+              mountedGallopCount += 1;
+              mountedGallopPanSum += xToPan(f.x);
+            } else {
+              mountedWalkCount += 1;
+              mountedWalkPanSum += xToPan(f.x);
+            }
+          }
+          if (!f.ranged && dist <= baseRange + 0.045) {
+            activeMeleeCount += 1;
+            meleePanSum += xToPan(f.x);
+          }
           f.walkPhase += dt * (f.mounted ? 10 : 7);
 
           // Combat exchange
@@ -1557,6 +1576,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
               }
             }
 
+            const combatPan = xToPan((f.x + target.x) * 0.5);
+            const totalAliveNow = Math.max(2, aliveP.length + aliveE.length);
+            const clashIntensity = Math.min(1, activeMeleeCount / Math.max(3, totalAliveNow * 0.55));
+
             if (f.ranged) {
               if (f.side !== 'enemy') arrowsFiredRef.current += 1;
               projectilesRef.current.push({
@@ -1567,9 +1590,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
                 progress: 0,
                 side: f.side === 'enemy' ? 'enemy' : 'player',
               });
-              if (now - lastBowSfxRef.current > 220) {
+              const bowGap = 310 - clashIntensity * 85;
+              if (now - lastBowSfxRef.current > bowGap) {
                 lastBowSfxRef.current = now;
-                sound.playBow();
+                sound.playBow(xToPan(f.x));
               }
             } else {
               spawnSparks(
@@ -1581,12 +1605,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
               const isShielded =
                 wasBlocked ||
                 (target.side === 'enemy' && target.unitClass === 'infantry' && ePhase === 'kalkan');
-              if (now - lastMeleeSfxRef.current > 145) {
+              // Scale melee audio cadence naturally with battle intensity (never muddy or fatiguing!)
+              const meleeGap = Math.round(370 - clashIntensity * 165);
+              if (now - lastMeleeSfxRef.current > meleeGap) {
                 lastMeleeSfxRef.current = now;
-                if (isShielded && Math.random() < 0.72) {
-                  sound.playShieldBlock();
+                if (isShielded && Math.random() < 0.7) {
+                  sound.playShieldBlock(combatPan, false);
                 } else {
-                  sound.playSword();
+                  sound.playSword(combatPan);
                 }
               }
             }
@@ -1627,18 +1653,40 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           }
         }
 
-        // Ambient Live Battle Soundscape (Galloping horses, warhorse whinnies, warrior battle shouts!)
-        if (anyMountedMoving && now - lastGallopSfxRef.current > 2100) {
+        // Intensity-Driven Ambient Battle Sound Director (natural intervals, stereo panned, ear-friendly!)
+        const totalAlive = Math.max(2, aliveP.length + aliveE.length);
+        const meleeIntensity = Math.min(1, activeMeleeCount / Math.max(3, totalAlive * 0.5));
+        const meleePan = activeMeleeCount > 0 ? meleePanSum / activeMeleeCount : 0;
+
+        if (mountedGallopCount > 0 && now - lastGallopSfxRef.current > 2400 - Math.min(650, mountedGallopCount * 140)) {
           lastGallopSfxRef.current = now;
-          sound.playCavalryGallop();
+          sound.playCavalryGallop(mountedGallopPanSum / mountedGallopCount, Math.min(1.15, 0.72 + mountedGallopCount * 0.14));
+        } else if (mountedWalkCount > 0 && now - lastWalkSfxRef.current > 2600 && now - lastGallopSfxRef.current > 1200) {
+          lastWalkSfxRef.current = now;
+          sound.playHorseWalk(mountedWalkPanSum / mountedWalkCount);
         }
-        if (anyMountedMoving && now - lastWhinnySfxRef.current > 7500 + Math.random() * 3500) {
+
+        if ((mountedGallopCount > 0 || mountedWalkCount > 0) && now - lastWhinnySfxRef.current > 10500 + Math.random() * 6500) {
           lastWhinnySfxRef.current = now;
-          sound.playHorseWhinny();
+          const horsePan =
+            mountedGallopCount > 0
+              ? mountedGallopPanSum / mountedGallopCount
+              : mountedWalkPanSum / Math.max(1, mountedWalkCount);
+          sound.playHorseWhinny(horsePan, true);
         }
-        if (anyMeleeClose && now - lastShoutSfxRef.current > 5400 + Math.random() * 2800) {
+
+        // Occasional grounded combat struggle grunts (natural, never spammed)
+        const struggleGap = 7800 - meleeIntensity * 2400 + Math.random() * 3200;
+        if (activeMeleeCount >= 2 && now - lastStruggleSfxRef.current > struggleGap) {
+          lastStruggleSfxRef.current = now;
+          sound.playBattleStruggle(meleePan);
+        }
+
+        // Restrained, spaced-out battle cries when combat heats up
+        const shoutGap = 13500 - meleeIntensity * 3200 + Math.random() * 5000;
+        if (activeMeleeCount >= 3 && now - lastShoutSfxRef.current > shoutGap) {
           lastShoutSfxRef.current = now;
-          sound.playWarriorShout(rageRef.current > 0 || ePhase === 'hucum');
+          sound.playWarriorShout(rageRef.current > 0 || ePhase === 'hucum', meleePan);
         }
 
         // Update projectiles, sparks, floats
@@ -1647,12 +1695,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           const np = p.progress + dt * 2.5;
           if (np < 1) {
             nextProjectiles.push({ ...p, progress: np });
-          } else if (now - lastHitSfxRef.current > 240) {
+          } else if (now - lastHitSfxRef.current > 260) {
             lastHitSfxRef.current = now;
-            if (p.side === 'enemy' && (playerHasShieldWall || ironGuardUp) && Math.random() < 0.65) {
-              sound.playShieldBlock();
+            const hitPan = xToPan(p.tx);
+            if (p.side === 'enemy' && (playerHasShieldWall || ironGuardUp) && Math.random() < 0.7) {
+              sound.playShieldBlock(hitPan, true);
             } else {
-              sound.playArrowHit();
+              const mat = isFortress && Math.random() < 0.4 ? 'wood' : Math.random() < 0.32 ? 'armor' : 'flesh';
+              sound.playArrowHit(hitPan, mat);
             }
           }
         }

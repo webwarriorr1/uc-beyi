@@ -508,6 +508,25 @@ export const ObaSheet: React.FC<{
   );
 };
 
+function getUnitTypeMeta(
+  role: SoldierRole,
+  isHero?: boolean,
+  heroIsMounted?: boolean
+): { icon: string; label: string } {
+  if (isHero || role === 'bey') {
+    return heroIsMounted
+      ? { icon: '🐎', label: 'Süvari' }
+      : { icon: '⚔', label: 'Piyade' };
+  }
+  if (role === 'kemankes') {
+    return { icon: '🏹', label: 'Okçu' };
+  }
+  if (role === 'akinci' || role === 'sipahi') {
+    return { icon: '🐎', label: 'Süvari' };
+  }
+  return { icon: '⚔', label: 'Piyade' };
+}
+
 /* ---------- 4. SQUAD, 1-TAP RECRUIT & COMPANIONS SHEET ---------- */
 export const SquadSheet: React.FC<{
   state: GameState;
@@ -637,6 +656,7 @@ export const SquadSheet: React.FC<{
             )}
             {recruitRoles.map((rid) => {
               const def = SOLDIER_ROLES[rid];
+              const unitMeta = getUnitTypeMeta(rid);
               const rankLocked = !hasReachedRank(state.rank, def.minRank);
               const reqRankDef = def.minRank ? getRankDef(def.minRank) : null;
               const bldLocked =
@@ -647,7 +667,7 @@ export const SquadSheet: React.FC<{
                   <div className="item-head">
                     <div>
                       <strong>{def.name}</strong>
-                      <small>⚔ {def.atk} • 🛡 {def.def} • ❤️ {def.maxHp} • {def.upkeepAkce}🪙/gün</small>
+                      <small>{unitMeta.icon} {def.atk} • 🛡 {def.def} • ❤️ {def.maxHp} • {def.upkeepAkce}🪙/gün</small>
                     </div>
                     <button
                       className="btn-sm primary"
@@ -724,6 +744,8 @@ export const SquadSheet: React.FC<{
           <div className="scroll-list">
             {state.soldiers.map((s) => {
               const roleDef = SOLDIER_ROLES[s.role];
+              const heroMounted = getRankDef(state.rank).mapMounted || !!state.equipped.mount;
+              const unitMeta = getUnitTypeMeta(s.role, s.isHero, heroMounted);
               const canPromo = s.xp >= s.maxXp && roleDef.promotesTo.length > 0;
               return (
                 <div key={s.id} className={`item-card ${s.isHero ? 'hero-card' : ''}`}>
@@ -733,7 +755,7 @@ export const SquadSheet: React.FC<{
                       <small>{roleDef.name} • Ulufe: {s.upkeepAkce} Akçe/gün</small>
                     </div>
                     <div className="stat-chips">
-                      <span>⚔ {s.atk}</span>
+                      <span title={unitMeta.label}>{unitMeta.icon} {s.atk}</span>
                       <span>🛡 {s.def}</span>
                       {s.woundedDays > 0 && <span className="wounded-tag">🩹 {s.woundedDays}g</span>}
                     </div>
@@ -955,6 +977,7 @@ export const MarketSheet: React.FC<{
             <div className="info-note">Bölük Kapasitesi: <strong>{state.soldiers.length} / {cap}</strong></div>
             {recruitableRoles.map((rid) => {
               const def = SOLDIER_ROLES[rid];
+              const unitMeta = getUnitTypeMeta(rid);
               const rankLocked = !hasReachedRank(state.rank, def.minRank);
               const reqRankDef = def.minRank ? getRankDef(def.minRank) : null;
               const bldLocked =
@@ -965,7 +988,7 @@ export const MarketSheet: React.FC<{
                   <div className="item-head">
                     <div>
                       <strong>{def.name}</strong>
-                      <small>⚔ {def.atk} • 🛡 {def.def} • ❤️ {def.maxHp} • {def.upkeepAkce}🪙/gün</small>
+                      <small>{unitMeta.icon} {def.atk} • 🛡 {def.def} • ❤️ {def.maxHp} • {def.upkeepAkce}🪙/gün</small>
                     </div>
                     <button
                       className="btn-sm primary"
