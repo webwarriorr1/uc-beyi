@@ -35,9 +35,14 @@ interface WorldCanvasProps {
 interface RoamerSim {
   x: number;
   y: number;
+  vx: number;
+  vy: number;
   dir: 1 | -1;
   goingToB: boolean;
   behavior: 'patrol' | 'chase' | 'flee';
+  behaviorLockUntil: number;
+  fleeTargetX?: number;
+  fleeTargetY?: number;
 }
 
 interface WeatherParticle {
@@ -84,6 +89,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   });
   const encounterGraceUntilRef = useRef<number>(0);
   const lastFrameTimeRef = useRef<number>(0);
+  const resolvedMarchStartRef = useRef<number>(0);
 
   const stateRef = useRef(state);
   const viewRef = useRef(mapView);
@@ -568,25 +574,28 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           const dist = Math.hypot(dx, dy);
           marchFacing = dx >= 0 ? 1 : -1;
 
-          if (!worldPaused) {
+          if (!worldPaused && resolvedMarchStartRef.current !== march.startTime) {
             const heroStep = 0.195 * playerSpeedMult * dt;
             if (dist <= Math.max(0.042, heroStep)) {
               playerPosRef.current.x = targetSim.x;
               playerPosRef.current.y = targetSim.y;
               encounterGraceUntilRef.current = now + 4500;
+              resolvedMarchStartRef.current = march.startTime;
               onReachRef.current?.(targetEntity);
             } else {
               playerPosRef.current.x += (dx / dist) * heroStep;
               playerPosRef.current.y += (dy / dist) * heroStep;
               if (now - march.startTime > 7600) {
                 encounterGraceUntilRef.current = now + 2200;
+                resolvedMarchStartRef.current = march.startTime;
                 onPursuitLostRef.current?.(targetEntity.name);
               }
             }
           }
           playerNormX = playerPosRef.current.x;
           playerNormY = playerPosRef.current.y;
-        } else if (!worldPaused) {
+        } else if (!worldPaused && resolvedMarchStartRef.current !== march.startTime) {
+          resolvedMarchStartRef.current = march.startTime;
           onPursuitLostRef.current?.(march.targetName);
         }
       } else if (march) {
@@ -995,20 +1004,47 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         }
       }
 
+      // Prune stale simulation entries for removed/defeated roaming entities
+      const activeIdSet = new Set((st.roamingEntities || []).map((re) => re.id));
+      for (const key of Object.keys(roamerSimRef.current)) {
+        if (!activeIdSet.has(key)) {
+          delete roamerSimRef.current[key];
+        }
+      }
+
+      // Helper to pick a safe open map node farthest from the player so fleeing units never bounce back!
+      const pickSafeRetreatNode = (fromX: number, fromY: number) => {
+        let best = regionNodes[0];
+        let bestScore = -Infinity;
+        for (const rn of regionNodes) {
+          const distFromPlayer = Math.hypot(rn.x - playerNormX, rn.y - playerNormY);
+          const distFromSelf = Math.hypot(rn.x - fromX, rn.y - fromY);
+          const score = distFromPlayer * 1.4 + Math.min(0.35, distFromSelf * 0.4);
+          if (score > bestScore) {
+            bestScore = score;
+            best = rn;
+          }
+        }
+        return best;
+      };
+
       for (const r of activeRoamers) {
         const nFrom = regionNodes.find((n) => n.id === r.fromNodeId);
         const nTo = regionNodes.find((n) => n.id === r.toNodeId);
         if (!nFrom || !nTo) continue;
 
         let sim = roamerSimRef.current[r.id];
-        if (!sim) {
+        if (!sim || !Number.isFinite(sim.x) || !Number.isFinite(sim.y)) {
           const uInit = Math.max(0.05, Math.min(0.95, r.progress));
           sim = {
             x: nFrom.x + (nTo.x - nFrom.x) * uInit,
             y: nFrom.y + (nTo.y - nFrom.y) * uInit,
+            vx: 0,
+            vy: 0,
             dir: nTo.x >= nFrom.x ? 1 : -1,
             goingToB: true,
             behavior: 'patrol',
+            behaviorLockUntil: 0,
           };
           roamerSimRef.current[r.id] = sim;
         }
@@ -1019,54 +1055,121 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
         if (worldTimeScale > 0) {
           const baseSpeed = (r.kind === 'caravan' ? 0.017 : 0.023 + Math.min(0.012, r.speed * 0.7)) * worldTimeScale;
-          let moveX = 0;
-          let moveY = 0;
+          const isWeaker = r.kind === 'patrol' && playerPower >= r.power * 1.22;
+          const isStronger = r.kind === 'patrol' && r.power >= playerPower * 1.15;
 
-          if (r.kind === 'patrol' && playerPower >= r.power * 1.22 && distToPlayer < 0.29) {
-            // Weaker enemy warband flees away from the stronger player!
-            sim.behavior = 'flee';
-            const fleeSpeed = baseSpeed * 1.28;
-            let fx = -dxP / distToPlayer;
-            let fy = -dyP / distToPlayer;
-            // Gentle push away from map borders so fleeing warbands curve naturally
-            if (sim.x < 0.14) fx += 0.7;
-            if (sim.x > 0.86) fx -= 0.7;
-            if (sim.y < 0.16) fy += 0.7;
-            if (sim.y > 0.86) fy -= 0.7;
-            const fLen = Math.hypot(fx, fy) || 1;
-            moveX = (fx / fLen) * fleeSpeed * dt;
-            moveY = (fy / fLen) * fleeSpeed * dt;
-          } else if (
-            r.kind === 'patrol' &&
-            r.power >= playerPower * 1.15 &&
-            distToPlayer < 0.25 &&
-            !isPlayerSafeInSettlement &&
-            now > encounterGraceUntilRef.current
-          ) {
-            // Stronger enemy warband actively hunts & chases the player!
-            sim.behavior = 'chase';
-            const chaseSpeed = baseSpeed * 1.52;
-            moveX = (dxP / distToPlayer) * chaseSpeed * dt;
-            moveY = (dyP / distToPlayer) * chaseSpeed * dt;
+          // State transitions WITH wide hysteresis & lock duration so units NEVER vibrate on a boundary!
+          if (sim.behavior === 'flee') {
+            if (!isWeaker || (distToPlayer > 0.42 && now >= sim.behaviorLockUntil)) {
+              sim.behavior = 'patrol';
+              sim.fleeTargetX = undefined;
+              sim.fleeTargetY = undefined;
+              // Orient patrol toward the endpoint farther from the player so it doesn't walk straight back!
+              const dA = Math.hypot(nFrom.x - playerNormX, nFrom.y - playerNormY);
+              const dB = Math.hypot(nTo.x - playerNormX, nTo.y - playerNormY);
+              sim.goingToB = dB >= dA;
+            }
+          } else if (sim.behavior === 'chase') {
+            if (
+              !isStronger ||
+              isPlayerSafeInSettlement ||
+              now <= encounterGraceUntilRef.current ||
+              (distToPlayer > 0.36 && now >= sim.behaviorLockUntil)
+            ) {
+              sim.behavior = 'patrol';
+            }
           } else {
-            // Calm route patrol between nodes
-            sim.behavior = 'patrol';
-            const dest = sim.goingToB ? nTo : nFrom;
-            const dtx = dest.x - sim.x;
-            const dty = dest.y - sim.y;
-            const dDest = Math.hypot(dtx, dty);
-            if (dDest < 0.035) {
-              sim.goingToB = !sim.goingToB;
-            } else {
-              moveX = (dtx / dDest) * baseSpeed * dt;
-              moveY = (dty / dDest) * baseSpeed * dt;
+            // Currently patrolling — check entry thresholds (strictly smaller than exit thresholds!)
+            if (isWeaker && distToPlayer < 0.25) {
+              sim.behavior = 'flee';
+              sim.behaviorLockUntil = now + 2200;
+              const safeNode = pickSafeRetreatNode(sim.x, sim.y);
+              if (safeNode) {
+                sim.fleeTargetX = safeNode.x;
+                sim.fleeTargetY = safeNode.y;
+              }
+            } else if (
+              isStronger &&
+              distToPlayer < 0.23 &&
+              !isPlayerSafeInSettlement &&
+              now > encounterGraceUntilRef.current
+            ) {
+              sim.behavior = 'chase';
+              sim.behaviorLockUntil = now + 1600;
             }
           }
 
-          sim.x = Math.max(0.07, Math.min(0.93, sim.x + moveX));
-          sim.y = Math.max(0.11, Math.min(0.9, sim.y + moveY));
-          if (Math.abs(moveX) > 0.0001) {
-            sim.dir = moveX >= 0 ? 1 : -1;
+          let desiredVx = 0;
+          let desiredVy = 0;
+
+          if (sim.behavior === 'flee') {
+            const fleeSpeed = baseSpeed * 1.3;
+            // Combine direct away-from-player vector with smooth steering toward a safe open retreat node
+            let fx = -dxP / distToPlayer;
+            let fy = -dyP / distToPlayer;
+            if (sim.fleeTargetX !== undefined && sim.fleeTargetY !== undefined) {
+              const sdx = sim.fleeTargetX - sim.x;
+              const sdy = sim.fleeTargetY - sim.y;
+              const sDist = Math.hypot(sdx, sdy);
+              if (sDist > 0.04) {
+                fx = fx * 0.58 + (sdx / sDist) * 0.42;
+                fy = fy * 0.58 + (sdy / sDist) * 0.42;
+              } else {
+                // Reached safe node — pick another open point away from player if still close
+                const alt = pickSafeRetreatNode(sim.x, sim.y);
+                if (alt) {
+                  sim.fleeTargetX = alt.x;
+                  sim.fleeTargetY = alt.y;
+                }
+              }
+            }
+            // Smooth continuous border push (no step discontinuity!)
+            if (sim.x < 0.18) fx += ((0.18 - sim.x) / 0.11) * 1.1;
+            if (sim.x > 0.82) fx -= ((sim.x - 0.82) / 0.11) * 1.1;
+            if (sim.y < 0.2) fy += ((0.2 - sim.y) / 0.11) * 1.1;
+            if (sim.y > 0.82) fy -= ((sim.y - 0.82) / 0.11) * 1.1;
+            const fLen = Math.hypot(fx, fy) || 1;
+            desiredVx = (fx / fLen) * fleeSpeed;
+            desiredVy = (fy / fLen) * fleeSpeed;
+          } else if (sim.behavior === 'chase') {
+            const chaseSpeed = baseSpeed * 1.5;
+            desiredVx = (dxP / distToPlayer) * chaseSpeed;
+            desiredVy = (dyP / distToPlayer) * chaseSpeed;
+          } else {
+            // Calm route patrol between nodes — if a weaker patrol's current destination sits right on the player,
+            // smoothly turn back before entering the flee ring instead of bouncing!
+            let dest = sim.goingToB ? nTo : nFrom;
+            if (isWeaker) {
+              const destDistToPlayer = Math.hypot(dest.x - playerNormX, dest.y - playerNormY);
+              const other = sim.goingToB ? nFrom : nTo;
+              const otherDistToPlayer = Math.hypot(other.x - playerNormX, other.y - playerNormY);
+              if (destDistToPlayer < 0.22 && otherDistToPlayer > destDistToPlayer + 0.08 && distToPlayer < 0.34) {
+                sim.goingToB = !sim.goingToB;
+                dest = other;
+              }
+            }
+            const dtx = dest.x - sim.x;
+            const dty = dest.y - sim.y;
+            const dDest = Math.hypot(dtx, dty);
+            if (dDest < 0.04) {
+              sim.goingToB = !sim.goingToB;
+            } else {
+              desiredVx = (dtx / dDest) * baseSpeed;
+              desiredVy = (dty / dDest) * baseSpeed;
+            }
+          }
+
+          // Smooth velocity damping eliminates abrupt snaps & 60Hz jitter!
+          const smooth = Math.min(1, dt * 6.5);
+          sim.vx += (desiredVx - sim.vx) * smooth;
+          sim.vy += (desiredVy - sim.vy) * smooth;
+
+          sim.x = Math.max(0.08, Math.min(0.92, sim.x + sim.vx * dt));
+          sim.y = Math.max(0.12, Math.min(0.89, sim.y + sim.vy * dt));
+
+          // Update sprite facing only on clear horizontal velocity (prevents rapid left/right flipping!)
+          if (Math.abs(sim.vx) > 0.008) {
+            sim.dir = sim.vx >= 0 ? 1 : -1;
           }
 
           // Check if a chasing stronger enemy caught the player on the road!
