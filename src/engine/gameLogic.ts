@@ -14,6 +14,7 @@ import {
   INITIAL_NODES,
   INITIAL_QUESTS,
   INITIAL_TRIBES,
+  INITIAL_WORLD_FACTIONS,
   MAX_CARAVANS,
   RankDef,
   RANKS,
@@ -30,6 +31,8 @@ import {
   computeQuickSquadPower,
   getDirlikEffects,
   rollDivanPetition,
+  rollTurningPointEvent,
+  simulateWorldDiplomacy,
 } from '../data/events';
 import {
   BattleCombatStats,
@@ -364,6 +367,19 @@ export function createInitialState(): GameState {
     ],
     buildings: { otag: 0, demirci: 0, ahir: 0, sifahane: 0, ambar: 0, sur: 0 },
     tribes: JSON.parse(JSON.stringify(INITIAL_TRIBES)),
+    worldFactions: JSON.parse(JSON.stringify(INITIAL_WORLD_FACTIONS)),
+    worldNews: [
+      {
+        id: 'wn_init_1',
+        day: 1,
+        icon: '🦅',
+        headline: 'Anadolu Selçuklu zayıflarken sınır boyunda yeni beylikler yükseliyor!',
+        detail: 'Germiyan ve Karaman büyürken Bizans Tekfurları kuzey surlarını tahkim ediyor.',
+        tone: 'omen',
+      },
+    ],
+    lastWorldSimDay: 1,
+    triggeredMilestones: [],
     quests: INITIAL_QUESTS.map((q) => ({ ...q })),
     companions: ['turgut'],
     caravans: [],
@@ -567,6 +583,36 @@ export function getDailyPassiveIncome(state: GameState): {
 
 export function getConqueredStrongholdsCount(state: GameState): number {
   return state.nodes.filter((n) => n.controlledBy === 'player' && n.id !== 'player_oba').length;
+}
+
+/**
+ * Alliance Balance (Optional, never quest-locked, but going solo in late game brings real geopolitical weight!)
+ */
+export function getAlliancePressureInfo(
+  state: GameState,
+  targetNode?: { id: string; type: string; isBoss?: boolean; regionId: RegionId } | null
+): {
+  allyCount: number;
+  soloLatePenalty: boolean;
+  enemyPowerMult: number;
+  warningText: string | null;
+} {
+  const allyCount = Object.values(state.tribes).filter((t) => t.relation >= 60).length;
+  const isMajorLateTarget =
+    !!targetNode &&
+    (targetNode.type === 'fortress' ||
+      targetNode.type === 'mongol' ||
+      targetNode.isBoss ||
+      targetNode.regionId === 'kuzey_sinir');
+  const soloLatePenalty = allyCount === 0 && isMajorLateTarget;
+  return {
+    allyCount,
+    soloLatePenalty,
+    enemyPowerMult: soloLatePenalty ? 1.18 : 1.0,
+    warningText: soloLatePenalty
+      ? '⚠️ YALNIZ SEFER: Müttefik oban olmadığı için düşman çevre kalelerden takviye çekti (+%18 Düşman Gücü)! İttifak zorunlu değildir ama komşu obalarla birlik olmak büyük kuşatmaları ciddi ölçüde kolaylaştırır.'
+      : null,
+  };
 }
 
 export function meetsRankRequirements(state: GameState, rankDef: RankDef): boolean {
@@ -880,6 +926,41 @@ export function advanceDay(state: GameState, phases = 1): GameState {
     currentRoamers = spawnRegionWarbands(next.nodes, next.activeRegionId, currentRoamers, next.rank, curPow);
     next.roamingEntities = currentRoamers;
 
+    // Autonomous Living World Diplomacy Simulation (every 2-3 days independent beyliks/empires act!)
+    if (!next.worldFactions) {
+      next.worldFactions = JSON.parse(JSON.stringify(INITIAL_WORLD_FACTIONS));
+    }
+    if (next.day - (next.lastWorldSimDay || 0) >= 2 && Math.random() < 0.72) {
+      const sim = simulateWorldDiplomacy(next);
+      next.worldFactions = sim.worldFactions;
+      next.worldNews = [sim.newsEntry, ...(next.worldNews || [])].slice(0, 18);
+      next.lastWorldSimDay = next.day;
+      if (sim.tribePatch) {
+        const tr = next.tribes[sim.tribePatch.id];
+        next.tribes = {
+          ...next.tribes,
+          [sim.tribePatch.id]: {
+            ...tr,
+            relation: Math.max(-100, Math.min(100, tr.relation + sim.tribePatch.relDelta)),
+          },
+        };
+      }
+      if (sim.playerMoralDelta) {
+        next.moral = Math.min(100, next.moral + sim.playerMoralDelta);
+      }
+      next.logs = addLog(next, `🌍 ANADOLU HABERİ: ${sim.newsEntry.headline}`, 'info');
+    }
+
+    // Surprise Turning Points & Mystery Milestones (spark curiosity without interrupting battles!)
+    if (!next.pendingDivan && !next.activeDialogue && !next.activeBattleNodeId && !next.activeSkirmish) {
+      const tp = rollTurningPointEvent(next);
+      if (tp) {
+        next.pendingDivan = tp.event;
+        next.triggeredMilestones = [...(next.triggeredMilestones || []), tp.milestoneId];
+        next.logs = addLog(next, `✨ DÖNÜM NOKTASI: ${tp.event.title} — Divanda / Otağda seni bekliyor!`, 'good');
+      }
+    }
+
     // Royal Beylik / Saltanat Divanı Council Petition (Oba Beyi+ every ~3 days!)
     if (
       hasReachedRank(next.rank, 'akinci_beyi') &&
@@ -897,6 +978,11 @@ export function advanceDay(state: GameState, phases = 1): GameState {
     }
 
     // Fortress Raid countdown or new Rank-Scaled Raid event on captured player strongholds!
+    // Going solo without allies in late game (2+ strongholds) attracts stronger, more frequent enemy coalition raids!
+    const activeAlliesForRaid = Object.values(next.tribes).filter((t) => t.relation >= 60).length;
+    const playerHoldingsCount = next.nodes.filter((n) => n.controlledBy === 'player' && n.id !== 'player_oba').length;
+    const soloCoalitionRaid = activeAlliesForRaid === 0 && playerHoldingsCount >= 2;
+    const raidRollChance = soloCoalitionRaid ? 0.22 : 0.14;
     if (next.activeRaid) {
       const left = next.activeRaid.daysLeft - 1;
       if (left <= 0) {
@@ -912,7 +998,7 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       } else {
         next.activeRaid = { ...next.activeRaid, daysLeft: left };
       }
-    } else if (next.day > 5 && Math.random() < 0.14) {
+    } else if (next.day > 5 && Math.random() < raidRollChance) {
       const playerStrongholds = next.nodes.filter(
         (n) => n.controlledBy === 'player' && n.id !== 'player_oba'
       );
@@ -922,7 +1008,8 @@ export function advanceDay(state: GameState, phases = 1): GameState {
         const gMult = gLv > 0 ? GARRISON_SPECS[gLv - 1].raidMult : 1.0;
         const balabanGovMult = target.governorId === 'balaban' ? 0.72 : 1.0;
         const rankScale = getRankIndex(next.rank) * 24;
-        const raidPower = Math.round(((target.enemyPower || 55) * 0.8 + rankScale) * gMult * balabanGovMult);
+        const soloMult = soloCoalitionRaid ? 1.2 : 1.0;
+        const raidPower = Math.round(((target.enemyPower || 55) * 0.8 + rankScale) * gMult * balabanGovMult * soloMult);
 
         // Lv 3 Garrison (or Lv 2 + Balaban Governor) automatically repels weak raids!
         if (gLv >= 3 || (gLv >= 2 && target.governorId === 'balaban')) {
@@ -939,15 +1026,18 @@ export function advanceDay(state: GameState, phases = 1): GameState {
             nodeName: target.name,
             regionId: target.regionId,
             enemyPower: Math.max(38, raidPower),
-            enemyName:
-              getRankIndex(next.rank) >= 4
+            enemyName: soloCoalitionRaid
+              ? `${target.name} Düşman Koalisyon Baskını`
+              : getRankIndex(next.rank) >= 4
                 ? `${target.name} Tekfur Akıncıları`
                 : `${target.name} Baskıncıları`,
             daysLeft: gLv >= 1 ? 4 : 3,
           };
           next.logs = addLog(
             next,
-            `🚨 BASKIN HABERİ! Düşman ${target.name} üzerine yürüyor (${next.activeRaid.daysLeft} gün içinde savun veya garnizon öde)!`,
+            soloCoalitionRaid
+              ? `🚨 KOALİSYON BASKINI! Müttefikin olmadığı için düşman ${target.name} üzerine ağır baskına yürüdü (${next.activeRaid.daysLeft} gün)!`
+              : `🚨 BASKIN HABERİ! Düşman ${target.name} üzerine yürüyor (${next.activeRaid.daysLeft} gün içinde savun veya garnizon öde)!`,
             'warn'
           );
         }
@@ -1159,6 +1249,10 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
     return recruitCompanion(next, choice.companionId);
   }
 
+  if (choice.action === 'tribe_diplo' && choice.tribeDiplo) {
+    return tribeDiplomacyAction(next, choice.tribeDiplo.tribeId, choice.tribeDiplo.action);
+  }
+
   if (choice.action === 'claim_quest' && choice.questId) {
     return claimQuestReward(next, choice.questId);
   }
@@ -1257,6 +1351,33 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
           relation: Math.max(-100, Math.min(100, t.relation + e.relationDelta)),
         },
       };
+    }
+
+    if (e.allTribesRelationDelta) {
+      const upd = { ...next.tribes };
+      (Object.keys(upd) as TribeId[]).forEach((tid) => {
+        upd[tid] = {
+          ...upd[tid],
+          relation: Math.max(-100, Math.min(100, upd[tid].relation + e.allTribesRelationDelta!)),
+        };
+      });
+      next.tribes = upd;
+    }
+
+    if (e.factionId && e.factionRelationDelta) {
+      const curFactions = next.worldFactions
+        ? { ...next.worldFactions }
+        : JSON.parse(JSON.stringify(INITIAL_WORLD_FACTIONS));
+      const f = curFactions[e.factionId];
+      if (f) {
+        const newRel = Math.max(-100, Math.min(100, f.relationWithPlayer + e.factionRelationDelta));
+        curFactions[e.factionId] = {
+          ...f,
+          relationWithPlayer: newRel,
+          stance: newRel >= 40 ? 'muttefik' : newRel >= 5 ? 'baris' : newRel >= -30 ? 'gergin' : 'savas',
+        };
+        next.worldFactions = curFactions;
+      }
     }
 
     if (e.healAll) {

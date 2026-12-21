@@ -1,5 +1,16 @@
-import { CompanionId, DialogueChoice, DialogueEvent, GameState, MapNode, Quest, RoamingEntity } from '../types/game';
-import { COMPANIONS, getRankDef, getRankIndex } from './worldData';
+import {
+  CompanionId,
+  DialogueChoice,
+  DialogueEvent,
+  GameState,
+  MapNode,
+  Quest,
+  RoamingEntity,
+  WorldFaction,
+  WorldFactionId,
+  WorldNewsEntry,
+} from '../types/game';
+import { COMPANIONS, getRankDef, getRankIndex, INITIAL_WORLD_FACTIONS } from './worldData';
 
 export interface DirlikEffects {
   tier: 'coskulu' | 'dengeli' | 'huzursuz' | 'bozgun';
@@ -524,6 +535,46 @@ export function buildSettlementNpcDialogue(
     } else {
       text = `"Verdiğim görevi unutmadın değil mi? ${npcQuest.shortObjective}. Başardığında bana dön, ödülün hazır!"`;
     }
+  } else if (state.worldNews && state.worldNews.length > 0 && Math.random() < 0.75) {
+    text = `${text}\n\n"Duydun mu? ${state.worldNews[0].headline} Anadolu’da dengeler her gün yeniden kuruluyor."`;
+  }
+
+  // Face-to-Face Diplomacy directly with this settlement's Tribal Leader!
+  if (node.type === 'tribe' && node.tribeId) {
+    const tr = state.tribes[node.tribeId];
+    if (tr) {
+      choices.push(
+        {
+          id: `face_gift_${tr.id}`,
+          label: `🎁 ${speakerName}’a Hediye Sun (-45 Akçe)`,
+          hint: `Yüz yüze diplomasi: +18 İlişki (Mevcut: ${tr.relation})`,
+          tone: 'diplomatic',
+          disabled: state.akce < 45,
+          action: 'tribe_diplo',
+          tribeDiplo: { tribeId: tr.id, action: 'gift' },
+        },
+        {
+          id: `face_feast_${tr.id}`,
+          label: `🍖 ${tr.name} ile Ortak Toy Kur (-12 Azık)`,
+          hint: `+22 İlişki & +6 Dirlik (Müttefik eşiği: 60)`,
+          tone: 'diplomatic',
+          disabled: state.azik < 12,
+          action: 'tribe_diplo',
+          tribeDiplo: { tribeId: tr.id, action: 'feast' },
+        }
+      );
+      if (!tr.tradePact) {
+        choices.push({
+          id: `face_pact_${tr.id}`,
+          label: `📜 Ticaret Anlaşması İmzala (-60 Akçe)`,
+          hint: tr.relation >= 25 ? 'Kalıcı günlük gelir & çarşı indirimi (+15 İlişki)' : 'En az 25 İlişki (Dost) gerekir',
+          tone: 'bold',
+          disabled: tr.relation < 25 || state.akce < 60,
+          action: 'tribe_diplo',
+          tribeDiplo: { tribeId: tr.id, action: 'pact' },
+        });
+      }
+    }
   }
 
   choices.push({
@@ -653,13 +704,16 @@ export function buildRoamingWarbandParley(state: GameState, entity: RoamingEntit
     speakerName: entity.isElite ? 'Düşman Alay Komutanı' : 'Çete Başı',
     speakerRole: entity.isElite ? 'Üst Kademe Sınır Ordusu' : 'Gezen Düşman Birliği',
     portrait: 'komutan',
+    eventVisual: entity.isElite ? 'envoy' : 'ambush',
     text: roamText,
     choices,
   };
 }
 
 export function rollRoadEvent(state: GameState, guaranteed = false): DialogueEvent | null {
-  if (!guaranteed && Math.random() > 0.42) return null;
+  const allyCount = Object.values(state.tribes).filter((t) => t.relation >= 60).length;
+  const soloAmbushBump = getRankIndex(state.rank) >= 3 && allyCount === 0 ? 0.1 : 0;
+  if (!guaranteed && Math.random() > 0.42 + soloAmbushBump) return null;
 
   const playerPower = computeQuickSquadPower(state);
   const ambushPower = Math.max(32, Math.round(playerPower * (0.78 + Math.random() * 0.24)));
@@ -678,6 +732,7 @@ export function rollRoadEvent(state: GameState, guaranteed = false): DialogueEve
       speakerName: 'Tekfur Öncüsü',
       speakerRole: 'Yol Kesen Müfreze',
       portrait: 'komutan',
+      eventVisual: 'ambush',
       text: '"Geçit tutuldu! Atlılarımız tepeyi sardı; ya tüm keseni bırakırsın ya da bu dar geçitte kılıçlar konuşur!"',
       choices: [
         {
@@ -732,6 +787,7 @@ export function rollRoadEvent(state: GameState, guaranteed = false): DialogueEve
       speakerName: 'Kervanbaşı Hacı Yunus',
       speakerRole: 'Anadolu Tüccarı',
       portrait: 'elci',
+      eventVisual: 'caravan',
       text: '"Beyim! Kağnı dingili kırıldı, uzaktan çapulcu sesleri geliyor. Bize yardım edersen hem kesemi açarım hem şifa merhemi veririm!"',
       choices: [
         {
@@ -788,6 +844,7 @@ export function rollRoadEvent(state: GameState, guaranteed = false): DialogueEve
       speakerName: 'Yaralı Alp Sungur',
       speakerRole: 'Dağılmış Sınır Müfrezesi',
       portrait: 'hero',
+      eventVisual: 'wounded',
       text: '"Beyim... Eşkıyalar birliğimizi bastı. Yarama bir lokma azık ve sargı verirsen kılıcımla ömür boyu sancağının altında dururum!"',
       choices: [
         {
@@ -828,6 +885,7 @@ export function rollRoadEvent(state: GameState, guaranteed = false): DialogueEve
       speakerName: 'Turgut',
       speakerRole: 'Sadık Yoldaşın',
       portrait: 'hero',
+      eventVisual: 'wreck',
       text: '"Beyim, burada birkaç gün önce bir kervan çarpışması olmuş. Kırık kalkanlar, demir külçeleri ve kilitli bir sandık duruyor!"',
       choices: [
         {
@@ -865,6 +923,7 @@ export function rollRoadEvent(state: GameState, guaranteed = false): DialogueEve
       speakerName: 'Derviş Yunus',
       speakerRole: 'Horasan Ereni',
       portrait: 'bilge',
+      eventVisual: 'dervish',
       text: '"Selam olsun Uç Beyine! Uzun yolda yorulmuşsunuz. Soframıza buyurun; hem kopuz çalıp gönlünüzü açalım hem yaralarınızı saralım."',
       choices: [
         {
@@ -903,6 +962,7 @@ export function rollRoadEvent(state: GameState, guaranteed = false): DialogueEve
       speakerName: 'Turgut',
       speakerRole: 'Sadık Yoldaşın',
       portrait: 'hero',
+      eventVisual: 'storm',
       text: '"Beyim, göz gözü görmüyor, geçit çamura döndü! Odun yakıp fırtınanın dinmesini mi bekleyelim, yoksa atları sürüp geçelim mi?"',
       choices: [
         {
@@ -933,13 +993,92 @@ export function rollRoadEvent(state: GameState, guaranteed = false): DialogueEve
         },
       ],
     }),
+    // 7. Mysterious Ancient Seljuk Vault (Wonder & Discovery!)
+    () => ({
+      id: `evt_vault_${Date.now()}`,
+      title: '✨ Kadim Selçuklu Mahzeni — Gizemli Keşif',
+      speakerName: 'Mahzen Bekçisi İhtiyar',
+      speakerRole: 'Eski Selçuklu Hazinedarı',
+      portrait: 'bilge',
+      eventVisual: 'mystery',
+      text: '"Dur yolcu... Bu taş kemerin ardında Alâeddin Keykubad devrinden kalma mühürlü bir savaş risalesi ve çelik sandık yatar. Yalnızca atalarının sözünü unutmayan hakiki bir beye açılır!"',
+      choices: [
+        {
+          id: 'vault_honor',
+          label: 'Ataların Adıyla Yemin Et & Risaleyi İste (-3 Azık)',
+          hint: '+1 📜 Cengname (Gizli Savaş Taktiği!) +14 Nam',
+          tone: 'quest',
+          disabled: state.azik < 3,
+          action: 'event_effect',
+          effect: {
+            azik: -3,
+            nam: 14,
+            moral: 8,
+            giveConsumableId: 'cengname',
+            logText: 'Kadim Selçuklu mahzeninden gizli bir Cengname Risalesi çıkardın (+14 Nam)!',
+          },
+        },
+        {
+          id: 'vault_steel',
+          label: 'Bekçiye Azık Bırak & Sandığı Aç (-2 Azık)',
+          hint: '+1 Ganimet Sandığı, +4 Demir, +6 Dirlik',
+          tone: 'diplomatic',
+          disabled: state.azik < 2,
+          action: 'event_effect',
+          effect: {
+            azik: -2,
+            demir: 4,
+            moral: 6,
+            giveConsumableId: 'sandik',
+            logText: 'Kadim mahzen bekçisi sana +4 Demir ve mühürlü 1 Ganimet Sandığı emanet etti!',
+          },
+        },
+      ],
+    }),
+    // 8. Night Frontier Spy / Rival Beylik Secret
+    () => ({
+      id: `evt_spy_${Date.now()}`,
+      title: '🦅 Gece Sınır Casusu — Gizli İstihbarat',
+      speakerName: 'Peçeli Ulak',
+      speakerRole: 'Bilinmeyen Anadolu Muhbiri',
+      portrait: 'elci',
+      eventVisual: 'envoy',
+      text: '"Sessiz ol Beyim... Bizans Tekfurları ile Germiyan öncülerinin gizli buluşmasını gördüm. Bu haberi savaş meydanında lehine çevirebilir ya da Karahisar tüccarlarına satabilirsin."',
+      choices: [
+        {
+          id: 'spy_tactic',
+          label: 'İstihbaratı Ordun İçin Kullan (-20 Akçe)',
+          hint: '+1 📯 Altın Savaş Borusu (+4 KP), +16 Nam!',
+          tone: 'bold',
+          disabled: state.akce < 20,
+          action: 'event_effect',
+          effect: {
+            akce: -20,
+            nam: 16,
+            giveConsumableId: 'boru',
+            logText: 'Sınır casusunun gizli istihbaratıyla +1 Altın Savaş Borusu ve +16 Nam kazandın!',
+          },
+        },
+        {
+          id: 'spy_sell',
+          label: 'Haberi Kervancılara Sat',
+          hint: '+75 Akçe',
+          tone: 'neutral',
+          action: 'event_effect',
+          effect: {
+            akce: 75,
+            logText: 'Gizli sınır haberini tüccarlara satarak +75 Akçe kazandın.',
+          },
+        },
+      ],
+    }),
   ];
 
   return pool[Math.floor(Math.random() * pool.length)]();
 }
 
 /**
- * Royal Beylik / Saltanat Divanı Council Petitions (unlocks at Oba Beyi & scales up to Anadolu Sultanı!)
+ * Royal Beylik / Saltanat Divanı Council Petitions — rendered with Live Visual Divan Gathering!
  */
 export function rollDivanPetition(state: GameState): DialogueEvent {
   const rDef = getRankDef(state.rank);
@@ -951,6 +1090,7 @@ export function rollDivanPetition(state: GameState): DialogueEvent {
       speakerName: 'Köy İhtiyarı',
       speakerRole: 'Sınır Ahalisi Temsilcisi',
       portrait: 'bilge',
+      sceneKind: 'divan',
       text: `"${honor}, bu yıl ekinler kurak geçti. Eğer bu mevsim vergiyi affedip ambardan azık dağıtırsan bütün köyler dualarını ve yiğitlerini sancağına gönderir."`,
       choices: [
         {
@@ -1001,6 +1141,7 @@ export function rollDivanPetition(state: GameState): DialogueEvent {
       speakerName: 'Müneccim & Alim İdris',
       speakerRole: 'Horasan Seyyahı',
       portrait: 'bilge',
+      sceneKind: 'divan',
       text: `"${honor}, Şam ve Konya medreselerinden kadim bir Cengname — büyük komutanların gizli meydan taktiklerini içeren bir kitap getirdim. Divanına armağan etmek isterim!"`,
       choices: [
         {
@@ -1037,6 +1178,7 @@ export function rollDivanPetition(state: GameState): DialogueEvent {
       speakerName: 'Ahi Evran Temsilcisi',
       speakerRole: 'Anadolu Esnaf Loncası',
       portrait: 'elci',
+      sceneKind: 'divan',
       text: `"${honor}, çarşı yolları sayende güven buldu. Ahiler olarak demirci ocaklarına destek verelim mi, yoksa hazinene ticaret bağışı mı sunalım?"`,
       choices: [
         {
@@ -1072,6 +1214,7 @@ export function rollDivanPetition(state: GameState): DialogueEvent {
       speakerName: 'Bizans Elçisi',
       speakerRole: 'Sınır Tekfurluğu',
       portrait: 'komutan',
+      sceneKind: 'divan',
       text: `"${honor}, efendim Tekfur senin yükselişinden endişeli. Sınırda barış için sana altın sandığı gönderdi — karşılığında obalara yardımı kesmeni ister."`,
       choices: [
         {
@@ -1110,6 +1253,7 @@ export function rollDivanPetition(state: GameState): DialogueEvent {
       speakerName: 'Oymak Aksakalı',
       speakerRole: 'Doğudan Gelen Türkmenler',
       portrait: 'elci',
+      sceneKind: 'divan',
       text: `"${honor}, Moğol akınından kaçan yirmi çadırlık oymağımız sancağına sığındı. Bize yurt ve azık verirsen gençlerimiz kılıç kuşanıp emrine girer!"`,
       choices: [
         {
@@ -1142,7 +1286,386 @@ export function rollDivanPetition(state: GameState): DialogueEvent {
         },
       ],
     }),
+    () => ({
+      id: `divan_germiyan_${state.day}`,
+      title: `📜 ${rDef.title} Divanı — Germiyanoğulları Elçisi`,
+      speakerName: 'Germiyan Elçisi Alişir',
+      speakerRole: 'Kütahya Beyliği Temsilcisi',
+      portrait: 'komutan',
+      sceneKind: 'divan',
+      text: `"${honor}, Kütahya Ulu Beyi Yakup Bey selam eder. Sınırda adın büyür oldu; gel Germiyan sancağıyla ortak ticaret kurup yükünü paylaş, yoksa rekabet çetin olur!"`,
+      choices: [
+        {
+          id: 'div_germiyan_trade',
+          label: 'Eşit Beyler Olarak Ticaret Anlaşması Yap (-40 Akçe)',
+          hint: '+95 Akçe kervan payı (+55 net), Germiyan +20 İlişki, +14 Nam',
+          tone: 'diplomatic',
+          disabled: state.akce < 40,
+          action: 'event_effect',
+          effect: {
+            akce: 55,
+            nam: 14,
+            factionId: 'germiyan',
+            factionRelationDelta: 20,
+            logText: 'Germiyanoğulları elçisiyle eşit şartlarda ticaret anlaştın (+55 Akçe, Germiyan +20 İlişki)!',
+          },
+        },
+        {
+          id: 'div_germiyan_proud',
+          label: 'Bağımsız Uç Sancağımızı Bildir',
+          hint: '+22 Nam, +8 Dirlik, Germiyan -10 İlişki',
+          tone: 'bold',
+          action: 'event_effect',
+          effect: {
+            nam: 22,
+            moral: 8,
+            factionId: 'germiyan',
+            factionRelationDelta: -10,
+            logText: 'Germiyan elçisine bağımsız sancağını bildirdin (+22 Nam, +8 Dirlik)!',
+          },
+        },
+      ],
+    }),
   ];
 
   return petitions[Math.floor(Math.random() * petitions.length)]();
+}
+
+/**
+ * Surprise Story Turning Points — Spark wonder, intrigue & curiosity about what lies ahead!
+ */
+export function rollTurningPointEvent(state: GameState): { milestoneId: string; event: DialogueEvent } | null {
+  const seen = state.triggeredMilestones || [];
+  const rankIdx = getRankIndex(state.rank);
+  const conqueredCount = state.nodes.filter((n) => n.controlledBy === 'player' && n.id !== 'player_oba').length;
+
+  // 1. Şeyh Edebali's Prophetic Plane Tree Dream (Early Wonder — Day 4+ or 2+ battles)
+  if (!seen.includes('tp_edebali_dream') && (state.day >= 4 || state.battlesWon >= 2)) {
+    return {
+      milestoneId: 'tp_edebali_dream',
+      event: {
+        id: 'tp_edebali_dream',
+        title: '🌿 DÖNÜM NOKTASI — Şeyh Edebali’nin Çınar Rüyası',
+        speakerName: 'Şeyh Edebali',
+        speakerRole: 'Söğüt & Ahilik Manevi Önderi',
+        portrait: 'bilge',
+        sceneKind: 'divan',
+        divanGuestTag: '🌿 ŞEYH EDEBALİ HUZURUNDA • BÜYÜK İŞARET',
+        text:
+          `"Dinle evlat ${state.playerName}... Bu gece bir rüya gördüm: senin obanın küllenmiş ocağından bir ulu Çınar filizlendi; dalları üç denize, gölgesi bütün Anadolu’ya uzandı!\n\n` +
+          `Önünde uzun, çetin ama kutlu bir yol var. Bizans surları da, Moğol fırtınası da, rakip beylikler de seni sınayacak. Gönlünü hangisine bağlarsın: halkın duasına mı, yoksa zanaat ve kılıcın gücüne mi?"`,
+        choices: [
+          {
+            id: 'tp_edebali_spirit',
+            label: '«İnsanı Yaşat ki Devlet Yaşasın!» (Manevi Yol)',
+            hint: '+22 Nam, +15 Dirlik, Ahiler +20 İlişki, +1 Şifa Merhemi',
+            tone: 'quest',
+            action: 'event_effect',
+            effect: {
+              nam: 22,
+              moral: 15,
+              factionId: 'ahiler',
+              factionRelationDelta: 20,
+              giveConsumableId: 'merhem',
+              logText: 'Şeyh Edebali’nin Çınar duasını aldın (+22 Nam, +15 Dirlik, Ahiler +20 İlişki)!',
+            },
+          },
+          {
+            id: 'tp_edebali_craft',
+            label: 'Ahilerle Ocağımızı Çelikle Büyütelim',
+            hint: '+65 Akçe, +5 Demir, +5 Kereste, +14 Nam',
+            tone: 'diplomatic',
+            action: 'event_effect',
+            effect: {
+              akce: 65,
+              demir: 5,
+              kereste: 5,
+              nam: 14,
+              factionId: 'ahiler',
+              factionRelationDelta: 12,
+              logText: 'Şeyh Edebali ve Ahiler obana destek yolladı (+65 Akçe, +5 Demir, +5 Kereste)!',
+            },
+          },
+        ],
+      },
+    };
+  }
+
+  // 2. Intercepted Byzantine Secret Letter (Mid-Early Intrigue — Bölük Komutanı+ or İç Bozkır)
+  if (!seen.includes('tp_secret_seal') && (rankIdx >= 1 || state.activeRegionId === 'ic_bozkir')) {
+    return {
+      milestoneId: 'tp_secret_seal',
+      event: {
+        id: 'tp_secret_seal',
+        title: '🕯️ SÜRPRİZ KEŞİF — Konstantiniyye’den Mühürlü Sır',
+        speakerName: 'Gece Gözcüsü',
+        speakerRole: 'Sınır İstihbaratı',
+        portrait: 'elci',
+        sceneKind: 'turning_point',
+        eventVisual: 'mystery',
+        text:
+          `"Beyim! Sınırda yakaladığımız Bizans ulağının heybesinden imparatorluk mühürlü bir ferman çıktı. İznik Tekfuru Aleksios ile Demirkapı Tekfuru Leon gizlice birbirine düşmüş — kuzey kalelerinin zayıf geçitleri ve eski bir savaş risalesinin yeri yazıyor!\n\n` +
+          `Bu sır Anadolu’nun kaderini değiştirebilir. Ne emredersin?"`,
+        choices: [
+          {
+            id: 'tp_seal_cengname',
+            label: 'Sırrı İncele & Gizli Taktiği Çöz',
+            hint: '+1 📜 Cengname (Yeni Savaş Taktiği!) +18 Nam, Bizans -10',
+            tone: 'quest',
+            action: 'event_effect',
+            effect: {
+              nam: 18,
+              giveConsumableId: 'cengname',
+              factionId: 'bizans',
+              factionRelationDelta: -10,
+              logText: 'Bizans fermanındaki gizli savaş taktiğini çözdün (+1 Cengname, +18 Nam)!',
+            },
+          },
+          {
+            id: 'tp_seal_share',
+            label: 'Fermanı Türkmen Obalarına Gönder (Birlik Çağrısı)',
+            hint: 'Tüm Türkmen Obalarıyla +16 İlişki, +20 Nam!',
+            tone: 'diplomatic',
+            action: 'event_effect',
+            effect: {
+              nam: 20,
+              moral: 8,
+              allTribesRelationDelta: 16,
+              logText: 'Bizans’ın gizli fermanını obalarla paylaştın; tüm Türkmen obaları (+16 İlişki) sana yaklaştı!',
+            },
+          },
+        ],
+      },
+    };
+  }
+
+  // 3. Grand Beyliks Summit: Germiyan & Karaman Envoys (Mid-Game Political Turning Point)
+  if (!seen.includes('tp_beylik_kurultay') && (rankIdx >= 2 || state.battlesWon >= 6)) {
+    return {
+      milestoneId: 'tp_beylik_kurultay',
+      event: {
+        id: 'tp_beylik_kurultay',
+        title: '🦅 BÜYÜK KURULTAY — Germiyan & Karaman Elçileri',
+        speakerName: 'Karaman & Germiyan Heyeti',
+        speakerRole: 'Anadolu Beylikleri Zirvesi',
+        portrait: 'komutan',
+        sceneKind: 'divan',
+        divanGuestTag: '🦅 ANADOLU BEYLİKLERİ KURULTAYI',
+        text:
+          `"${getRankDef(state.rank).honorific}, adın Kütahya’dan Konya’ya kadar yayıldı! Germiyanoğulları seni kendi himayesinde güçlü bir sancak olarak görmek ister; Karamanoğulları ise Moğol’a karşı bağımsız bir Türkmen cephesi kurmaya çağırır.\n\n` +
+          `Anadolu’nun büyük satrancında hangi tarafta duracaksın?"`,
+        choices: [
+          {
+            id: 'tp_kurultay_karaman',
+            label: 'Karamanoğulları ile Bağımsız Cepheyi Destekle',
+            hint: 'Karaman +25, Tüm Obalar +10 İlişki, +28 Nam, +1 Altın Savaş Borusu',
+            tone: 'bold',
+            action: 'event_effect',
+            effect: {
+              nam: 28,
+              moral: 10,
+              factionId: 'karaman',
+              factionRelationDelta: 25,
+              allTribesRelationDelta: 10,
+              giveConsumableId: 'boru',
+              logText: 'Kurultayda bağımsız Türkmen cephesini seçtin! Karaman (+25) ve tüm obalar (+10) seni selamladı!',
+            },
+          },
+          {
+            id: 'tp_kurultay_germiyan',
+            label: 'Germiyan ile Ticaret & Silah Anlaşması Yap',
+            hint: '+140 Akçe, +8 Demir, Germiyan +25 İlişki',
+            tone: 'diplomatic',
+            action: 'event_effect',
+            effect: {
+              akce: 140,
+              demir: 8,
+              factionId: 'germiyan',
+              factionRelationDelta: 25,
+              logText: 'Germiyanoğulları ile büyük silah & ticaret paktı kurdun (+140 Akçe, +8 Demir)!',
+            },
+          },
+        ],
+      },
+    };
+  }
+
+  // 4. Ilkhanate Golden Paiza Ultimatum (Late-Game Tension before Final Showdown)
+  if (!seen.includes('tp_ilhanli_paiza') && (state.activeRegionId === 'kuzey_sinir' || conqueredCount >= 3)) {
+    return {
+      milestoneId: 'tp_ilhanli_paiza',
+      event: {
+        id: 'tp_ilhanli_paiza',
+        title: '🐺 DOĞU’NUN FIRTINASI — İlhanlı Altın Paizası',
+        speakerName: 'Noyan Elçisi Timurtaş',
+        speakerRole: 'İlhanlı Moğol Valiliği',
+        portrait: 'komutan',
+        sceneKind: 'turning_point',
+        eventVisual: 'envoy',
+        text:
+          `"Altın Paiza adına dinle! Kuzey sınırında kaleler düşürdüğünü, bayrak açtığını duyduk. Ya Baycu Noyan Vekiline itaat edip vergi verirsin, ya da Kızıl Bozkır Ordugâhı bütün Anadolu’yu yakarak üzerine yürür!"`,
+        choices: [
+          {
+            id: 'tp_paiza_defy',
+            label: '«Bozkırın Fırtınasına Boyun Eğmeyiz!» (Meydan Oku)',
+            hint: '+36 Nam, +15 Dirlik, Tüm Obalar +15 İlişki, +1 Kılıç Bileme Taşı!',
+            tone: 'bold',
+            action: 'event_effect',
+            effect: {
+              nam: 36,
+              moral: 15,
+              allTribesRelationDelta: 15,
+              factionId: 'ilhanli',
+              factionRelationDelta: -25,
+              giveConsumableId: 'bileme',
+              logText: 'İlhanlı elçisine meydan okudun! Tüm Anadolu obaları cesaretini konuştu (+36 Nam, +15 Dirlik)!',
+            },
+          },
+          {
+            id: 'tp_paiza_stall',
+            label: 'Ustaca Vakit Kazan & Hediyelerle Oyalama (-60 Akçe)',
+            hint: '+1 Altın Savaş Borusu, +1 Şifa Merhemi, +14 Nam',
+            tone: 'diplomatic',
+            disabled: state.akce < 60,
+            action: 'event_effect',
+            effect: {
+              akce: -60,
+              nam: 14,
+              giveConsumableId: 'boru',
+              logText: 'İlhanlı elçisini diplomasiyle oyalayıp orduna hazırlık zamanı kazandırdın!',
+            },
+          },
+        ],
+      },
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Autonomous Living World Simulation — Independent Beyliks, Empires & Tribes act on their own every few days!
+ */
+export function simulateWorldDiplomacy(state: GameState): {
+  worldFactions: Record<WorldFactionId, WorldFaction>;
+  newsEntry: WorldNewsEntry;
+  tribePatch?: { id: 'bozok' | 'kizilkaya' | 'yaylaci'; relDelta: number };
+  playerMoralDelta?: number;
+} {
+  const baseFactions: Record<WorldFactionId, WorldFaction> = state.worldFactions
+    ? JSON.parse(JSON.stringify(state.worldFactions))
+    : JSON.parse(JSON.stringify(INITIAL_WORLD_FACTIONS));
+
+  const scenarios: (() => {
+    news: Omit<WorldNewsEntry, 'id' | 'day'>;
+    mutate: () => { tribePatch?: { id: 'bozok' | 'kizilkaya' | 'yaylaci'; relDelta: number }; playerMoralDelta?: number };
+  })[] = [
+    () => ({
+      news: {
+        icon: '⚔️',
+        headline: 'Bizans İznik Tekfurluğu ile Bozok Obası sınırda çarpıştı!',
+        detail: 'Tekfur Mikhail’in öncüleri kuzey yaylalarına akın düzenledi; Kara Timur Bey karşılık verdi.',
+        tone: 'war',
+      },
+      mutate: () => {
+        baseFactions.bizans.strength = Math.max(55, baseFactions.bizans.strength - 2);
+        baseFactions.bizans.activeStatus = 'Bozok Obası ile sınır çatışmasında';
+        return { tribePatch: { id: 'bozok', relDelta: 3 } };
+      },
+    }),
+    () => ({
+      news: {
+        icon: '🤝',
+        headline: 'Germiyanoğulları ile Kızılkaya Obası demir ticareti imzaladı!',
+        detail: 'Yakup Bey kervanlarını İç Bozkır’a yönlendirdi; Germiyan nüfuzu artıyor.',
+        tone: 'pact',
+      },
+      mutate: () => {
+        baseFactions.germiyan.strength = Math.min(98, baseFactions.germiyan.strength + 3);
+        baseFactions.germiyan.activeStatus = 'Kızılkaya ile ticaret anlaşması yürüyor';
+        return {};
+      },
+    }),
+    () => ({
+      news: {
+        icon: '🔥',
+        headline: 'Karamanoğulları, Konya yolunda İlhanlı devriyesini püskürttü!',
+        detail: 'Şemseddin Mehmet Bey’in atlıları Moğol tahsildarlarını dağıttı; Türkmen obalarında umut yükseldi.',
+        tone: 'war',
+      },
+      mutate: () => {
+        baseFactions.karaman.strength = Math.min(96, baseFactions.karaman.strength + 3);
+        baseFactions.ilhanli.strength = Math.max(68, baseFactions.ilhanli.strength - 3);
+        baseFactions.karaman.activeStatus = 'İlhanlı kollarına karşı zafer kazandı';
+        return { playerMoralDelta: 3 };
+      },
+    }),
+    () => ({
+      news: {
+        icon: '🕊️',
+        headline: 'Şeyh Edebali ve Ahiler, Söğüt–Karahisar kervan yolunu güvenceye aldı!',
+        detail: 'Esnaf loncaları dayanışma ilan etti; çarşılarda huzur ve bereket arttı.',
+        tone: 'economy',
+      },
+      mutate: () => {
+        baseFactions.ahiler.strength = Math.min(95, baseFactions.ahiler.strength + 2);
+        baseFactions.ahiler.activeStatus = 'Kervan yollarında barış ve adalet gözetiyor';
+        return { playerMoralDelta: 3 };
+      },
+    }),
+    () => ({
+      news: {
+        icon: '🐺',
+        headline: 'İlhanlı Valiliği, Anadolu Selçuklu Divanı’ndan ağır vergi talep etti!',
+        detail: 'Vezir Emir Pervane güç durumda; uç beylerinin bağımsızlığı daha da belirginleşiyor.',
+        tone: 'omen',
+      },
+      mutate: () => {
+        baseFactions.selcuklu.strength = Math.max(35, baseFactions.selcuklu.strength - 3);
+        baseFactions.ilhanli.strength = Math.min(98, baseFactions.ilhanli.strength + 2);
+        baseFactions.selcuklu.activeStatus = 'İlhanlı baskısı altında zor günler geçiriyor';
+        return {};
+      },
+    }),
+    () => ({
+      news: {
+        icon: '🛡️',
+        headline: 'Konstantiniyye’den İznik ve Demirkapı surlarına takviye birlikler ulaştı!',
+        detail: 'Bizans Tekfurları kuzey kalelerini güçlendirdi; yalnız saldıran beyleri çetin bir savunma bekliyor.',
+        tone: 'war',
+      },
+      mutate: () => {
+        baseFactions.bizans.strength = Math.min(96, baseFactions.bizans.strength + 3);
+        baseFactions.bizans.activeStatus = 'Konstantiniyye takviyeleriyle surları pekiştirdi';
+        return {};
+      },
+    }),
+    () => ({
+      news: {
+        icon: '⚖️',
+        headline: 'Germiyanoğulları ile Karamanoğulları arasında sınır gerginliği tırmandı!',
+        detail: 'İki büyük Türkmen beyliği nüfuz yarışına girdi; tarafsız obalar yeni bir birleştirici lider arıyor.',
+        tone: 'omen',
+      },
+      mutate: () => {
+        baseFactions.germiyan.stance = 'gergin';
+        baseFactions.karaman.stance = 'gergin';
+        baseFactions.germiyan.activeStatus = 'Karamanoğulları ile nüfuz mücadelesinde';
+        return {};
+      },
+    }),
+  ];
+
+  const picked = scenarios[Math.floor(Math.random() * scenarios.length)]();
+  const extra = picked.mutate();
+  const newsEntry: WorldNewsEntry = {
+    id: `wn_${state.day}_${Math.random().toString(36).slice(2, 6)}`,
+    day: state.day,
+    ...picked.news,
+  };
+  return {
+    worldFactions: baseFactions,
+    newsEntry,
+    ...extra,
+  };
 }

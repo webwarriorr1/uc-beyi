@@ -80,6 +80,40 @@ export interface SkirmishTarget {
 export type BuildingId = 'otag' | 'demirci' | 'ahir' | 'sifahane' | 'ambar' | 'sur';
 export type TribeId = 'bozok' | 'kizilkaya' | 'yaylaci';
 export type CompanionId = 'turgut' | 'lokman' | 'kaya' | 'yunus' | 'balaban' | 'gokce';
+export type WorldFactionId = 'germiyan' | 'karaman' | 'bizans' | 'ilhanli' | 'selcuklu' | 'ahiler';
+
+export interface WorldFaction {
+  id: WorldFactionId;
+  name: string;
+  leaderName: string;
+  leaderTitle: string;
+  icon: string;
+  color: string;
+  strength: number; // 40..100 geopolitical strength
+  relationWithPlayer: number; // -100..100
+  stance: 'baris' | 'gergin' | 'savas' | 'muttefik';
+  activeStatus: string;
+  description: string;
+}
+
+export interface WorldNewsEntry {
+  id: string;
+  day: number;
+  icon: string;
+  headline: string;
+  detail: string;
+  tone: 'war' | 'pact' | 'economy' | 'omen';
+}
+
+export type EventVisualKind =
+  | 'ambush'
+  | 'caravan'
+  | 'wounded'
+  | 'wreck'
+  | 'dervish'
+  | 'storm'
+  | 'mystery'
+  | 'envoy';
 
 export interface CompanionDef {
   id: CompanionId;
@@ -273,9 +307,11 @@ export interface DialogueChoice {
     | 'accept_quest'
     | 'claim_quest'
     | 'recruit_companion'
+    | 'tribe_diplo'
     | 'event_effect';
   questId?: string;
   companionId?: CompanionId;
+  tribeDiplo?: { tribeId: TribeId; action: 'gift' | 'feast' | 'pact' };
   dynamicQuestPatch?: Partial<Pick<Quest, 'title' | 'description' | 'shortObjective' | 'kind' | 'targetCount' | 'startValue' | 'rewardAkce' | 'rewardNam'>>;
   skirmish?: SkirmishTarget;
   effect?: {
@@ -287,6 +323,9 @@ export interface DialogueChoice {
     nam?: number;
     relationTribeId?: TribeId;
     relationDelta?: number;
+    allTribesRelationDelta?: number;
+    factionId?: WorldFactionId;
+    factionRelationDelta?: number;
     healAll?: boolean;
     revealRegion?: RegionId;
     addRecruit?: boolean;
@@ -308,6 +347,9 @@ export interface DialogueEvent {
   text: string;
   choices: DialogueChoice[];
   battleNodeId?: string;
+  sceneKind?: 'dialogue' | 'divan' | 'turning_point';
+  eventVisual?: EventVisualKind;
+  divanGuestTag?: string;
 }
 
 export type BattleFormation =
@@ -415,6 +457,10 @@ export interface GameState {
   activeConstructions?: BuildingConstruction[];
   lastCompletedBuild?: { id: BuildingId; name: string; title: string; level: number; ts: number } | null;
   tribes: Record<TribeId, TribeState>;
+  worldFactions?: Record<WorldFactionId, WorldFaction>;
+  worldNews?: WorldNewsEntry[];
+  lastWorldSimDay?: number;
+  triggeredMilestones?: string[];
   quests: Quest[];
   companions: CompanionId[];
   caravans: PlayerCaravan[];

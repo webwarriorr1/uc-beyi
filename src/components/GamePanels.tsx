@@ -10,6 +10,7 @@ import {
   getRankDef,
   getRankIndex,
   hasReachedRank,
+  INITIAL_WORLD_FACTIONS,
   MAX_CARAVANS,
   PORTRAIT_PATHS,
   RANKS,
@@ -47,10 +48,13 @@ import {
   SoldierRole,
   TradeGoodId,
   TribeId,
+  WorldFactionId,
 } from '../types/game';
 import { X, Check, Swords, Coins, Sparkles, Handshake, ArrowUpCircle } from 'lucide-react';
+import { DivanSceneCanvas } from './DivanSceneCanvas';
+import { EventSceneCanvas } from './EventSceneCanvas';
 
-/* ---------- 1. CHARACTER DIALOGUE MODAL ---------- */
+/* ---------- 1. CHARACTER DIALOGUE, VISUAL DIVAN & ANIMATED EVENT MODAL ---------- */
 export const DialogueModal: React.FC<{
   state: GameState;
   onChoice: (choice: DialogueChoice) => void;
@@ -58,9 +62,22 @@ export const DialogueModal: React.FC<{
   const dlg = state.activeDialogue;
   if (!dlg) return null;
 
+  const isDivanScene = dlg.sceneKind === 'divan' || dlg.id.startsWith('divan_');
+
   return (
     <div className="modal-backdrop">
       <div className="sheet-card dialogue-card">
+        {isDivanScene ? (
+          <DivanSceneCanvas
+            state={state}
+            speakerName={dlg.speakerName}
+            speakerRole={dlg.speakerRole}
+            guestTag={dlg.divanGuestTag}
+          />
+        ) : dlg.eventVisual ? (
+          <EventSceneCanvas kind={dlg.eventVisual} caption={dlg.title} />
+        ) : null}
+
         <div className="dlg-top">
           <img src={PORTRAIT_PATHS[dlg.portrait]} alt={dlg.speakerName} className="dlg-portrait" />
           <div className="dlg-meta">
@@ -791,15 +808,25 @@ export const CharacterSheet: React.FC<{
               );
             })}
             <button
-              className="btn-sm secondary"
+              className="btn-sm primary"
               style={{ alignSelf: 'flex-start' }}
               onClick={() => {
                 onClose();
                 onOpenDiplomacy();
               }}
             >
-              📜 Diplomasi Panelini Aç
+              🌍 Beylikler, Diplomasi & Dünya Haberleri
             </button>
+
+            {state.worldNews && state.worldNews.length > 0 && (
+              <div className="item-card world-news-card tone-omen" style={{ marginTop: 2 }}>
+                <div className="item-head">
+                  <strong>{state.worldNews[0].icon} Son Anadolu Haberi</strong>
+                  <span className="lv-pill">Gün {state.worldNews[0].day}</span>
+                </div>
+                <p className="item-desc">{state.worldNews[0].headline}</p>
+              </div>
+            )}
 
             <div className="section-label" style={{ marginTop: 6 }}>
               ⚔️ Aktif Düşman Kaleleri & Tehditler ({enemyNodes.length} Nokta • {roamingEnemyCount} Gezen Birlik)
@@ -1979,77 +2006,170 @@ export const MarketSheet: React.FC<{
   );
 };
 
-/* ---------- 6. DIPLOMACY SHEET ---------- */
+/* ---------- 6. LIVING WORLD & FACE-TO-FACE DIPLOMACY SHEET ---------- */
 export const DiplomacySheet: React.FC<{
   state: GameState;
   onAction: (tribeId: TribeId, action: 'gift' | 'pact' | 'feast') => void;
   onClose: () => void;
 }> = ({ state, onAction, onClose }) => {
+  const [tab, setTab] = useState<'tribes' | 'factions' | 'news'>('tribes');
+  const activeNode = state.nodes.find((n) => n.id === (state.insideNodeId || state.currentNodeId));
+  const hereTribeId = activeNode?.tribeId || null;
+  const worldFactions = state.worldFactions || INITIAL_WORLD_FACTIONS;
+  const news = state.worldNews || [];
+
+  const stanceMeta: Record<'baris' | 'gergin' | 'savas' | 'muttefik', { label: string; color: string }> = {
+    muttefik: { label: 'Müttefik', color: '#4ade80' },
+    baris: { label: 'Barış', color: '#60a5fa' },
+    gergin: { label: 'Gergin', color: '#fbbf24' },
+    savas: { label: 'Savaşta', color: '#f87171' },
+  };
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-header">
           <div>
-            <div className="eyebrow">KOMŞU OBALAR & İTTİFAKLAR</div>
-            <h2>Sınır Boyu Diplomasisi</h2>
+            <div className="eyebrow">YAŞAYAN ANADOLU & YÜZ YÜZE DİPLOMASİ</div>
+            <h2>Beylikler & Diplomasi</h2>
           </div>
           <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
         </div>
 
-        <div className="info-note">
-          🤝 <strong>Dost (25+)</strong> olunca Ticaret Anlaşması imzala, <strong>Müttefik (60+)</strong> olunca kuşatmalarda askerlerini yanına çağır!
+        <div className="tab-strip">
+          <button className={tab === 'tribes' ? 'active' : ''} onClick={() => setTab('tribes')}>
+            🤝 Obalar
+          </button>
+          <button className={tab === 'factions' ? 'active' : ''} onClick={() => setTab('factions')}>
+            🦅 Güçler ({Object.keys(worldFactions).length})
+          </button>
+          <button className={tab === 'news' ? 'active' : ''} onClick={() => setTab('news')}>
+            🌍 Haberler ({news.length})
+          </button>
         </div>
 
-        <div className="scroll-list">
-          {(Object.keys(state.tribes) as TribeId[]).map((tid) => {
-            const t = state.tribes[tid];
-            const rel = getRelationLabel(t.relation);
-            return (
-              <div key={tid} className="item-card">
-                <div className="item-head">
-                  <div className="item-title">
-                    <span className="banner-dot" style={{ background: t.bannerColor }} />
-                    <div>
-                      <strong>{t.name}</strong>
-                      <small>{t.beyName} • {t.specialty}</small>
+        {tab === 'tribes' && (
+          <div className="scroll-list">
+            <div className="info-note">
+              🤝 Diplomasi <strong>o obanın başındaki liderle yüz yüze</strong> yapılır. İttifak zorunlu değildir; ancak kuzey kalelerinde yalnız kalan bey ağır düşman takviyeleriyle yüzleşir!
+            </div>
+
+            {(Object.keys(state.tribes) as TribeId[]).map((tid) => {
+              const t = state.tribes[tid];
+              const rel = getRelationLabel(t.relation);
+              const isHere = hereTribeId === tid;
+              const tNode = state.nodes.find((n) => n.id === t.nodeId);
+              return (
+                <div key={tid} className={`item-card ${isHere ? 'hero-card' : ''}`}>
+                  <div className="item-head">
+                    <div className="item-title">
+                      <span className="banner-dot" style={{ background: t.bannerColor }} />
+                      <div>
+                        <strong>{t.name}</strong>
+                        <small>👑 {t.beyName} • {t.specialty}</small>
+                      </div>
+                    </div>
+                    <span className="pill-badge" style={{ borderColor: rel.color, color: rel.color }}>
+                      {rel.label} ({t.relation})
+                    </span>
+                  </div>
+                  <p className="item-desc">{t.description}</p>
+
+                  <div className="tribe-badges">
+                    {t.tradePact && <span className="mini-tag good"><Handshake size={12} /> Ticaret Anlaşması Aktif</span>}
+                    {t.relation >= 60 && (
+                      <span className="mini-tag ally">
+                        ⚔ Savaş Desteği: {t.allyCooldownDays > 0 ? `${t.allyCooldownDays}g sonra` : `Hazır (+${t.allyBonusPower} Güç)`}
+                      </span>
+                    )}
+                  </div>
+
+                  {isHere ? (
+                    <div className="promo-row">
+                      <button className="btn-sm secondary" disabled={state.akce < 45} onClick={() => onAction(tid, 'gift')}>
+                        🎁 {t.beyName.split(' ')[0]}’a Hediye (45🪙)
+                      </button>
+                      <button className="btn-sm secondary" disabled={state.azik < 12} onClick={() => onAction(tid, 'feast')}>
+                        🔥 Toy Kur (12🍞)
+                      </button>
+                      {!t.tradePact && (
+                        <button
+                          className="btn-sm primary"
+                          disabled={t.relation < 25 || state.akce < 60}
+                          onClick={() => onAction(tid, 'pact')}
+                        >
+                          📜 Anlaşma (60🪙)
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="face-to-face-note">
+                      📍 Yüz yüze görüşmek için <strong>{tNode?.name || t.name}</strong> yerleşkesine gidip <strong>{t.beyName}</strong> ile konuş.
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {tab === 'factions' && (
+          <div className="scroll-list">
+            <div className="info-note">
+              Anadolu’daki büyük beylikler ve imparatorluklar senden bağımsız olarak ticaret yapar, savaşır ve güç dengesini değiştirir.
+            </div>
+            {(Object.keys(worldFactions) as WorldFactionId[]).map((fid) => {
+              const f = worldFactions[fid];
+              const sm = stanceMeta[f.stance];
+              return (
+                <div key={fid} className="item-card faction-card">
+                  <div className="item-head">
+                    <div className="item-title">
+                      <span className="emoji">{f.icon}</span>
+                      <div>
+                        <strong>{f.name}</strong>
+                        <small>👑 {f.leaderName} ({f.leaderTitle})</small>
+                      </div>
+                    </div>
+                    <span className="pill-badge" style={{ borderColor: sm.color, color: sm.color }}>
+                      {sm.label} ({f.relationWithPlayer >= 0 ? '+' : ''}{f.relationWithPlayer})
+                    </span>
+                  </div>
+                  <p className="item-desc">{f.description}</p>
+                  <div className="bars-row">
+                    <div className="mini-bar" style={{ gridColumn: '1 / -1' }}>
+                      <span>Nüfuz & Askerî Güç: {f.strength}/100 • <em>{f.activeStatus}</em></span>
+                      <div className="bar-track">
+                        <div className="bar-fill xp" style={{ width: `${f.strength}%`, background: f.color }} />
+                      </div>
                     </div>
                   </div>
-                  <span className="pill-badge" style={{ borderColor: rel.color, color: rel.color }}>
-                    {rel.label} ({t.relation})
-                  </span>
                 </div>
-                <p className="item-desc">{t.description}</p>
+              );
+            })}
+          </div>
+        )}
 
-                <div className="tribe-badges">
-                  {t.tradePact && <span className="mini-tag good"><Handshake size={12} /> Ticaret Anlaşması Aktif</span>}
-                  {t.relation >= 60 && (
-                    <span className="mini-tag ally">
-                      ⚔ Savaş Desteği: {t.allyCooldownDays > 0 ? `${t.allyCooldownDays}g sonra` : `Hazır (+${t.allyBonusPower} Güç)`}
-                    </span>
-                  )}
+        {tab === 'news' && (
+          <div className="scroll-list">
+            <div className="info-note">
+              Anadolu’nun dört bir yanından ulakların getirdiği güncel savaş, anlaşma ve siyaset haberleri:
+            </div>
+            {news.length === 0 ? (
+              <p className="empty-msg">Henüz yeni ulak haberi ulaşmadı. Günler ilerledikçe Anadolu’daki gelişmeler buraya düşer!</p>
+            ) : (
+              news.map((n) => (
+                <div key={n.id} className={`item-card world-news-card tone-${n.tone}`}>
+                  <div className="item-head">
+                    <strong>{n.icon} {n.headline}</strong>
+                    <span className="lv-pill">Gün {n.day}</span>
+                  </div>
+                  <p className="item-desc">{n.detail}</p>
                 </div>
-
-                <div className="promo-row">
-                  <button className="btn-sm secondary" disabled={state.akce < 45} onClick={() => onAction(tid, 'gift')}>
-                    🎁 Hediye (45🪙)
-                  </button>
-                  <button className="btn-sm secondary" disabled={state.azik < 12} onClick={() => onAction(tid, 'feast')}>
-                    🔥 Toy Kur (12🍞)
-                  </button>
-                  {!t.tradePact && (
-                    <button
-                      className="btn-sm primary"
-                      disabled={t.relation < 25 || state.akce < 60}
-                      onClick={() => onAction(tid, 'pact')}
-                    >
-                      📜 Anlaşma (60🪙)
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              ))
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BattleCombatStats, BattleFormation, GameState, MapNode, SkirmishTarget, TribeId } from '../types/game';
-import { computeQuickSquadPower, getDirlikEffects } from '../engine/gameLogic';
+import { computeQuickSquadPower, getAlliancePressureInfo, getDirlikEffects } from '../engine/gameLogic';
 import {
   BATTLEFIELD_ASSETS,
   getEnemyFactionVisuals,
@@ -390,8 +390,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
   const buffAtkMult = state.battleBuffs?.atkBoost ? 1.25 : 1.0;
   const totalPlayerPower = Math.round((playerBasePower + allyBonus) * buffAtkMult);
 
-  // Effective fortress power reflects stone walls, 3 escalating stages & battlement archers
-  const effectiveEnemyPower = isFortress ? Math.round(enemyPower * 1.38) : enemyPower;
+  // Effective fortress power reflects stone walls, 3 escalating stages & late-game solo coalition pressure
+  const alliancePressure = getAlliancePressureInfo(state, node);
+  const effectiveEnemyPower = Math.round(
+    (isFortress ? Math.round(enemyPower * 1.38) : enemyPower) * alliancePressure.enemyPowerMult
+  );
 
   const weatherDef = WEATHER_INFO[state.weather || 'acik'];
   const timeDef = TIME_INFO[state.timeOfDay || 'ogle'];
@@ -1990,6 +1993,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           {isFortress && (
             <div className="res-highlight warn" style={{ fontSize: 11 }}>
               🏰 <strong>Kale Sur Avantajı:</strong> Ağır garnizon (+%28 zırh), burç ok yağmuru ve dar avluda süvari dezavantajı! Piyade kalkanı ve müttefik desteği hayati önem taşır.
+            </div>
+          )}
+
+          {alliancePressure.warningText && (
+            <div className="res-highlight neg" style={{ fontSize: 11 }}>
+              {alliancePressure.warningText}
             </div>
           )}
 

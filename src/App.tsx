@@ -812,6 +812,18 @@ export function App() {
       if (cd) {
         flashSaveToast(`🤝 ${cd.name} yoldaşın olarak bölüğe katıldı! (${cd.perkTitle})`, 3200);
       }
+    } else if (choice.action === 'tribe_diplo' && choice.tribeDiplo) {
+      sound.playVictory();
+      const tr = state.tribes[choice.tribeDiplo.tribeId];
+      if (tr) {
+        const msg =
+          choice.tribeDiplo.action === 'gift'
+            ? `🎁 ${tr.beyName} hediyeni kabul etti (+18 İlişki)`
+            : choice.tribeDiplo.action === 'feast'
+              ? `🔥 ${tr.name} ile ortak toy kuruldu (+22 İlişki, +6 Dirlik)`
+              : `📜 ${tr.name} ile Ticaret Anlaşması imzalandı!`;
+        flashSaveToast(msg, 3000);
+      }
     } else if (
       choice.action === 'pay_toll' ||
       (choice.action === 'event_effect' && choice.effect && (choice.effect.akce || 0) !== 0)
@@ -1169,11 +1181,15 @@ export function App() {
                 </button>
               )}
 
-              {/* ROYAL DIVAN COUNCIL ALERT (Oba Beyi+ Governance Decisions!) */}
+              {/* ROYAL DIVAN COUNCIL & TURNING POINT ALERT */}
               {state.pendingDivan && !state.activeRaid && !activeMarch && !selectedNode && (
                 <div className="divan-alert-bar">
                   <div className="raid-text">
-                    <strong>📜 DİVAN TOPLANTISI BEKLİYOR!</strong>
+                    <strong>
+                      {state.pendingDivan.id.startsWith('tp_')
+                        ? `✨ ${state.pendingDivan.title}`
+                        : '📜 DİVAN TOPLANTISI BEKLİYOR!'}
+                    </strong>
                     <small>{state.pendingDivan.speakerName} huzuruna çıktı — fermanını ver!</small>
                   </div>
                   <button
@@ -1187,7 +1203,7 @@ export function App() {
                       }));
                     }}
                   >
-                    Divanı Aç
+                    {state.pendingDivan.id.startsWith('tp_') ? 'Görüş' : 'Divanı Aç'}
                   </button>
                 </div>
               )}
