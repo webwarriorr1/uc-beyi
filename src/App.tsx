@@ -824,6 +824,8 @@ export function App() {
               : `📜 ${tr.name} ile Ticaret Anlaşması imzalandı!`;
         flashSaveToast(msg, 3000);
       }
+    } else if (choice.action === 'offer_surrender' || choice.action === 'intimidate') {
+      sound.playHorn();
     } else if (
       choice.action === 'pay_toll' ||
       (choice.action === 'event_effect' && choice.effect && (choice.effect.akce || 0) !== 0)

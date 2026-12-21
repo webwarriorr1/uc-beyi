@@ -1277,18 +1277,161 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
     return next;
   }
 
-  if (choice.action === 'intimidate' && dialogue.battleNodeId) {
-    const node = next.nodes.find((n) => n.id === dialogue.battleNodeId);
-    if (node) {
-      next.nodes = next.nodes.map((n) =>
-        n.id === node.id ? { ...n, controlledBy: 'player' } : n
-      );
-      const reward = node.captureReward || { akce: 45, azik: 6, demir: 2, kereste: 2, nam: 18 };
-      next.akce += Math.round(reward.akce * 0.6);
-      next.nam += Math.round(reward.nam * 0.8);
-      next.moral = Math.min(100, next.moral + 8);
-      next.logs = addLog(next, `Namından ürken düşman dağıldı! ${node.name} senin sancağına geçti.`, 'good');
+  if (choice.action === 'offer_surrender' || choice.action === 'intimidate') {
+    const isIntimidate = choice.action === 'intimidate';
+    const chance = choice.surrenderChance ?? (isIntimidate ? 0.55 : 0.45);
+    const succeeded = Math.random() < chance;
+
+    // 1. Settlement / Bandit Camp / Stronghold node parley
+    if (dialogue.battleNodeId) {
+      const node = next.nodes.find((n) => n.id === dialogue.battleNodeId);
+      if (node) {
+        if (succeeded) {
+          next.nodes = next.nodes.map((n) =>
+            n.id === node.id ? { ...n, controlledBy: 'player' } : n
+          );
+          const reward = node.captureReward || { akce: 45, azik: 6, demir: 2, kereste: 2, nam: 18 };
+          const gainedAkce = Math.round(reward.akce * (isIntimidate ? 0.65 : 0.58));
+          const gainedNam = Math.round(reward.nam * (isIntimidate ? 0.75 : 0.6));
+          next.akce += gainedAkce;
+          next.nam += gainedNam;
+          next.moral = Math.min(100, next.moral + 8);
+          next.logs = addLog(
+            next,
+            isIntimidate
+              ? `👑 DÜŞMAN TESLİM OLDU! ${node.enemyLeaderName || 'Düşman'} namından ürküp silah bıraktı — ${node.name} sancağına geçti (+${gainedAkce}🪙, +${gainedNam} Nam)!`
+              : `🏳️ DÜŞMAN TESLİM OLDU! ${node.enemyLeaderName || 'Düşman'} teklifini kabul edip ${node.name} mevkiini bıraktı (+${gainedAkce}🪙, +${gainedNam} Nam)!`,
+            'good'
+          );
+          next.activeDialogue = {
+            id: `surrender_ok_${node.id}_${Date.now()}`,
+            title: isIntimidate ? '👑 NAMINDAN ÜRKEN DÜŞMAN TESLİM OLDU!' : '🏳️ DÜŞMAN TESLİM OLDU!',
+            speakerName: node.enemyLeaderName || 'Düşman Komutanı',
+            speakerRole: `${node.name} — Silah Bıraktı`,
+            portrait: 'komutan',
+            eventVisual: 'envoy',
+            text: isIntimidate
+              ? `"Durun! Kılıçları indirin! ${state.playerName} adını duyunca erlerimin dizleri çözüldü... Kan dökmeden ${node.name} toprağını sancağına bırakıyoruz, canımızı bağışla!"\n\n🚩 ${node.name} artık senin kontrolünde! (+${gainedAkce}🪙 Akçe • +${gainedNam}👑 Nam • +8🔥 Dirlik)`
+              : `"Haklısın ${state.playerName}... Bu güç karşısında direnmek yalnızca boşuna kan dökmektir. Kılıçlarımızı bırakıyor ve ${node.name} mevkiini sana teslim ediyoruz!"\n\n🚩 ${node.name} artık senin kontrolünde! (+${gainedAkce}🪙 Akçe • +${gainedNam}👑 Nam • +8🔥 Dirlik)`,
+            choices: [
+              {
+                id: 'surrender_ack',
+                label: '✓ Teslimiyeti Kabul Et & Sancağı Dik',
+                tone: 'quest',
+                action: 'close',
+              },
+            ],
+          };
+          return syncRankAndQuests(next);
+        }
+
+        // Refused! Show clear refusal dialogue & go to battle or retreat
+        next.logs = addLog(
+          next,
+          isIntimidate
+            ? `⚔️ ${node.enemyLeaderName || 'Düşman'} gözdağına boyun eğmedi — savaş başlıyor!`
+            : `⚔️ ${node.enemyLeaderName || 'Düşman'} teslim olma teklifini reddetti!`,
+          'warn'
+        );
+        next.activeDialogue = {
+          id: `surrender_ref_${node.id}_${Date.now()}`,
+          title: isIntimidate ? '⚔️ GÖZDAĞI TUTMADI — DÜŞMAN DİRENİYOR!' : '⚔️ TESLİM TEKLİFİ REDDEDİLDİ!',
+          speakerName: node.enemyLeaderName || 'Düşman Komutanı',
+          speakerRole: node.enemyTitle || 'Düşman Komutanı',
+          portrait: 'komutan',
+          eventVisual: 'ambush',
+          battleNodeId: node.id,
+          text: isIntimidate
+            ? `"Büyük namın bizi korkutmaz ${state.playerName}! ${node.name} kolay lokma değildir — kılıcın keskinse meydanda göster!"`
+            : `"Teslim olmak mı?! ${node.enemyTitle || 'Birliğimiz'} kimseye diz çökmez! Kılıçları çekin, ya zafer ya ölüm!"`,
+          choices: [
+            {
+              id: 'refused_fight_node',
+              label: '⚔️ Kılıçları Çek! (Meydan Savaşına Gir)',
+              tone: 'bold',
+              action: 'start_battle',
+            },
+            {
+              id: 'refused_retreat_node',
+              label: 'Geri Çekil',
+              tone: 'neutral',
+              action: 'close',
+            },
+          ],
+        };
+        return next;
+      }
     }
+
+    // 2. Roaming enemy warband surrender offer
+    if (choice.surrenderReward) {
+      const rew = choice.surrenderReward;
+      const bandName = choice.skirmish?.name || 'Düşman Birliği';
+      if (succeeded) {
+        next.akce += rew.akce;
+        next.nam += rew.nam;
+        next.moral = Math.min(100, next.moral + 5);
+        if (rew.removeRoamingId) {
+          next.roamingEntities = (next.roamingEntities || []).filter((r) => r.id !== rew.removeRoamingId);
+        }
+        next.logs = addLog(
+          next,
+          `🏳️ DÜŞMAN TESLİM OLDU! ${bandName} silah bırakıp dağıldı (+${rew.akce}🪙 Akçe, +${rew.nam} Nam)!`,
+          'good'
+        );
+        next.activeDialogue = {
+          id: `surrender_roam_ok_${Date.now()}`,
+          title: '🏳️ DÜŞMAN BİRLİĞİ TESLİM OLDU!',
+          speakerName: choice.skirmish?.leaderName || 'Düşman Komutanı',
+          speakerRole: `${bandName} — Silah Bıraktı`,
+          portrait: 'komutan',
+          eventVisual: 'envoy',
+          text: `"Aman Beyim! Gücün karşısında duracak halimiz yok. ${bandName} olarak silahlarımızı bırakıyor, kesemizi teslim edip bozkıra dağılıyoruz!"\n\n✨ Kazanç: +${rew.akce}🪙 Akçe • +${rew.nam}👑 Nam • +5🔥 Dirlik`,
+          choices: [
+            {
+              id: 'surrender_roam_ack',
+              label: '✓ Ganimeti Al & Yola Devam Et',
+              tone: 'quest',
+              action: 'close',
+            },
+          ],
+        };
+        return syncRankAndQuests(next);
+      }
+
+      // Roaming enemy refused surrender!
+      next.logs = addLog(next, `⚔️ ${bandName} teslim olma teklifini reddetti!`, 'warn');
+      next.activeDialogue = {
+        id: `surrender_roam_ref_${Date.now()}`,
+        title: '⚔️ TESLİM TEKLİFİ REDDEDİLDİ!',
+        speakerName: choice.skirmish?.leaderName || 'Düşman Komutanı',
+        speakerRole: bandName,
+        portrait: 'komutan',
+        eventVisual: 'ambush',
+        text: `"Teslim olmak mı?! ${bandName} canını ucuz vermez — kılıçları çekin, çarpışma başlasın!"`,
+        choices: [
+          ...(choice.skirmish
+            ? [
+                {
+                  id: 'refused_fight_roam',
+                  label: '⚔️ Meydan Muharebesine Gir!',
+                  tone: 'bold' as const,
+                  action: 'start_skirmish' as const,
+                  skirmish: choice.skirmish,
+                },
+              ]
+            : []),
+          {
+            id: 'refused_leave_roam',
+            label: 'Atları Sür & Uzaklaş',
+            tone: 'neutral',
+            action: 'close',
+          },
+        ],
+      };
+      return next;
+    }
+
     return syncRankAndQuests(next);
   }
 

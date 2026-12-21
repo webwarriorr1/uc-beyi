@@ -2521,6 +2521,12 @@ button:disabled {
   color: #f0f9ff;
   box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
 }
+.unit-cmd-btns button.shield-broken-btn {
+  background: rgba(127, 29, 29, 0.55);
+  border-color: #f87171;
+  color: #fecaca;
+  opacity: 0.85;
+}
 .order-btn {
   display: flex;
   flex-direction: column;

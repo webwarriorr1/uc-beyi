@@ -303,6 +303,7 @@ export interface DialogueChoice {
     | 'start_skirmish'
     | 'pay_toll'
     | 'intimidate'
+    | 'offer_surrender'
     | 'duel'
     | 'accept_quest'
     | 'claim_quest'
@@ -312,6 +313,8 @@ export interface DialogueChoice {
   questId?: string;
   companionId?: CompanionId;
   tribeDiplo?: { tribeId: TribeId; action: 'gift' | 'feast' | 'pact' };
+  surrenderChance?: number;
+  surrenderReward?: { akce: number; nam: number; removeRoamingId?: string };
   dynamicQuestPatch?: Partial<Pick<Quest, 'title' | 'description' | 'shortObjective' | 'kind' | 'targetCount' | 'startValue' | 'rewardAkce' | 'rewardNam'>>;
   skirmish?: SkirmishTarget;
   effect?: {

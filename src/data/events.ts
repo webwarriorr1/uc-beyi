@@ -99,9 +99,16 @@ export function computeQuickSquadPower(state: GameState): number {
   for (const s of state.soldiers) {
     if (s.woundedDays > 0 && !s.isHero) continue;
     const hpRatio = Math.max(0.25, s.hp / s.maxHp);
+    const tierMult = s.isHero
+      ? 1.04 + Math.min(5, getRankIndex(state.rank)) * 0.05
+      : s.role === 'acemi'
+        ? 0.72
+        : s.role === 'alp' || s.role === 'kemankes'
+          ? 1.0
+          : 1.24;
     const atk = s.atk + smithAtk + (s.isHero ? eqAtk : 0);
     const def = s.def + smithDef + (s.isHero ? eqDef : 0);
-    total += (atk * 1.3 + def * 0.85 + s.hp * 0.12) * hpRatio;
+    total += (atk * 1.18 + def * 0.78 + s.hp * 0.1) * hpRatio * tierMult;
   }
   const moraleMult = getDirlikEffects(state.moral).combatMult;
   const rankMult = 1 + getRankDef(state.rank).powerBonusPct / 100;
@@ -109,11 +116,42 @@ export function computeQuickSquadPower(state: GameState): number {
   return Math.round(total * moraleMult * rankMult * charterMult);
 }
 
+/** Calculates surrender probability (0.05..0.88) smoothly from player-to-enemy power ratio. */
+export function computeSurrenderChance(
+  playerPower: number,
+  enemyPower: number,
+  isElite = false
+): number {
+  const ratio = playerPower / Math.max(1, enemyPower);
+  let chance = 0.06;
+  if (ratio >= 0.85) {
+    chance = 0.08 + (ratio - 0.85) * 0.54;
+  }
+  if (isElite) chance -= 0.24;
+  return Math.max(0.05, Math.min(0.88, Math.round(chance * 100) / 100));
+}
+
+/** Calculates intimidation probability (0.24..0.84) from Nam & power — never automatic 100%! */
+export function computeIntimidateChance(
+  nam: number,
+  playerPower: number,
+  enemyPower: number
+): number {
+  const namRatio = nam / Math.max(1, enemyPower);
+  const powRatio = playerPower / Math.max(1, enemyPower);
+  const raw = 0.22 + (namRatio - 1.0) * 0.26 + (powRatio - 0.8) * 0.28;
+  return Math.max(0.22, Math.min(0.84, Math.round(raw * 100) / 100));
+}
+
 export function buildPreBattleParley(state: GameState, node: MapNode): DialogueEvent {
   const leader = node.enemyLeaderName || 'Düşman Komutanı';
-  const toll = Math.max(25, Math.round((node.enemyPower || 45) * 0.65));
+  const enemyPow = node.enemyPower || 45;
+  const toll = Math.max(25, Math.round(enemyPow * 0.65));
   const playerPower = computeQuickSquadPower(state);
-  const canIntimidate = state.nam >= (node.enemyPower || 45) * 1.15 && !node.isBoss;
+  const canIntimidate = state.nam >= enemyPow * 1.15 && !node.isBoss;
+  const canOfferSurrender = !node.isBoss && playerPower >= enemyPow * 0.85;
+  const surrenderChance = computeSurrenderChance(playerPower, enemyPow, false);
+  const intimidateChance = computeIntimidateChance(state.nam, playerPower, enemyPow);
   const hero = state.soldiers.find((s) => s.isHero);
   const heroAtk = (hero?.atk || 13) + (state.equipped.weapon?.atkBonus || 0) + state.buildings.demirci * 3;
   const canDuel = !node.isBoss && hero && hero.woundedDays === 0;
@@ -163,13 +201,25 @@ export function buildPreBattleParley(state: GameState, node: MapNode): DialogueE
     });
   }
 
+  if (canOfferSurrender) {
+    choices.push({
+      id: 'offer_surrender_node',
+      label: '🏳️ Komutana Teslim Olma Teklifi Et',
+      hint: `Güç farkına göre teslim ihtimali: ~%${Math.round(surrenderChance * 100)} — Reddederse savaş başlar!`,
+      tone: 'diplomatic',
+      action: 'offer_surrender',
+      surrenderChance,
+    });
+  }
+
   if (canIntimidate) {
     choices.push({
       id: 'intimidate',
-      label: 'Namınla Gözdağı Ver',
-      hint: 'Yüksek namınla düşmanı savaşmadan dağıt',
-      tone: 'diplomatic',
+      label: '👑 Namınla Gözdağı Ver',
+      hint: `Sindirme ihtimali: ~%${Math.round(intimidateChance * 100)} — Her zaman tutmaz; reddederse çarpışma çıkar!`,
+      tone: 'quest',
       action: 'intimidate',
+      surrenderChance: intimidateChance,
     });
   }
 
@@ -617,44 +667,43 @@ export function buildRoamingWarbandParley(state: GameState, entity: RoamingEntit
 
   const rDef = getRankDef(state.rank);
   const rIdx = getRankIndex(state.rank);
-  // Deterministic per-warband courage hash: ~45% of weaker warbands are proud/defiant and REFUSE to kneel!
-  let idHash = 0;
-  for (let i = 0; i < entity.id.length; i++) {
-    idHash = (idHash * 31 + entity.id.charCodeAt(i)) % 1000;
-  }
-  const isWeaker = (playerPower >= warbandPower * 1.45 || (rIdx >= 3 && warbandPower <= 75)) && !entity.isElite;
-  const isDefiant = isWeaker && idHash % 100 < 45;
-  const canSurrender = isWeaker && !isDefiant;
+  const surrenderChance = computeSurrenderChance(playerPower, warbandPower, !!entity.isElite);
   const surrenderAkce = Math.round(28 + warbandPower * 0.48);
-  const surrenderNam = Math.round(8 + warbandPower * 0.12);
+  const surrenderNam = Math.round(7 + warbandPower * 0.1);
+  const skirmishObj = {
+    id: `sk_${entity.id}`,
+    name: entity.name,
+    leaderName: entity.isElite ? 'Alay Komutanı' : 'Çete Başı',
+    terrain: regionTerrain as 'bozkir' | 'orman' | 'dag',
+    enemyPower: warbandPower,
+    enemyCount: Math.max(5, Math.min(16, Math.round(warbandPower / 11))),
+    rewardAkce: Math.round((entity.isElite ? 75 : 45) + warbandPower * 0.78),
+    rewardNam: Math.round((entity.isElite ? 22 : 14) + warbandPower * 0.22),
+    roamingId: entity.id,
+  };
 
-  const roamText = canSurrender
-    ? `"Aman ${rDef.honorific}! ${rDef.title} ${state.playerName} olduğunu bilmiyorduk! ${entity.name} olarak karşında duracak halimiz yok; canımızı bağışla, ganimetimizi bırakıp dağılalım!"`
-    : isDefiant
-      ? `"Ünün büyük olabilir ${rDef.title} ${state.playerName}, ama ${entity.name} kimseye diz çöküp baş eğmez! Sayımız az olsa da ölürüz de kılıcımızı bırakmayız — gel bakalım!"`
-      : rIdx === 0
-        ? `"Haha, atı bile olmayan yaya bir acemi! ${entity.name} topraklarında ne arıyorsun? Kılıcın varsa meydana çık!"`
-        : entity.isElite
-          ? `"Demek namı yürüyen ${rDef.title} ${state.playerName} sensin! ${entity.name} senin gibi beyleri çok gördü — çeliğini konuştur!"`
+  const roamText =
+    rIdx === 0
+      ? `"Haha, atı bile olmayan yaya bir acemi! ${entity.name} topraklarında ne arıyorsun? Kılıcın varsa meydana çık!"`
+      : entity.isElite
+        ? `"Demek namı yürüyen ${rDef.title} ${state.playerName} sensin! ${entity.name} senin gibi beyleri çok gördü — çeliğini konuştur!"`
+        : playerPower >= warbandPower * 1.45
+          ? `"Durun... Gelen ${rDef.title} ${state.playerName}! ${entity.name} olarak sayımız az ama kılıcımız hâlâ belimizde — ne dilersin?"`
           : rIdx >= 4
             ? `"Durun! Gelen ${rDef.title} ${state.playerName}! ${entity.name} olarak geri adım atmayız ama bu iş kanlı olacak!"`
             : `"Dur bakalım ${rDef.honorific}! ${entity.name} topraklarında izinsiz dolaşıyorsun. Kılıçların keskinse meydana çık, yoksa toz ol!"`;
 
   const choices: DialogueChoice[] = [];
-  if (canSurrender) {
+  if (playerPower >= warbandPower * 0.8) {
     choices.push({
-      id: 'surrender_roaming',
-      label: `👑 Sancağınla Sindir & Teslim Al (+${surrenderAkce} Akçe, +${surrenderNam} Nam)`,
-      hint: 'Kan dökmeden haracını al ve birliği haritadan dağıt!',
-      tone: 'quest',
-      action: 'event_effect',
-      effect: {
-        akce: surrenderAkce,
-        nam: surrenderNam,
-        moral: 4,
-        removeRoamingId: entity.id,
-        logText: `${entity.name} şanından ürküp silah bıraktı (+${surrenderAkce} Akçe, +${surrenderNam} Nam)!`,
-      },
+      id: 'offer_surrender_roaming',
+      label: '🏳️ Komutana Teslim Olma Teklifi Et',
+      hint: `Güç farkına göre teslim ihtimali: ~%${Math.round(surrenderChance * 100)} (Kabul: +${surrenderAkce}🪙, +${surrenderNam} Nam • Red: Savaş!)`,
+      tone: 'diplomatic',
+      action: 'offer_surrender',
+      surrenderChance,
+      surrenderReward: { akce: surrenderAkce, nam: surrenderNam, removeRoamingId: entity.id },
+      skirmish: skirmishObj,
     });
   }
 
@@ -667,17 +716,7 @@ export function buildRoamingWarbandParley(state: GameState, entity: RoamingEntit
       hint: `Senin Gücün: ${playerPower} vs Düşman: ${warbandPower} • ${verdict}`,
       tone: 'bold',
       action: 'start_skirmish',
-      skirmish: {
-        id: `sk_${entity.id}`,
-        name: entity.name,
-        leaderName: entity.isElite ? 'Alay Komutanı' : 'Çete Başı',
-        terrain: regionTerrain,
-        enemyPower: warbandPower,
-        enemyCount: Math.max(5, Math.min(16, Math.round(warbandPower / 11))),
-        rewardAkce: Math.round((entity.isElite ? 75 : 45) + warbandPower * 0.78),
-        rewardNam: Math.round((entity.isElite ? 22 : 14) + warbandPower * 0.22),
-        roamingId: entity.id,
-      },
+      skirmish: skirmishObj,
     },
     {
       id: 'bribe_roaming',
