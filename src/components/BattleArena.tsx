@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BattleCombatStats, BattleFormation, GameState, MapNode, SkirmishTarget, TribeId } from '../types/game';
-import { computeQuickSquadPower } from '../engine/gameLogic';
+import { computeQuickSquadPower, getDirlikEffects } from '../engine/gameLogic';
 import {
   BATTLEFIELD_ASSETS,
   getEnemyFactionVisuals,
@@ -384,6 +384,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     .map((id) => state.tribes[id])
     .filter((t) => t.relation >= 60 && t.allyCooldownDays === 0);
 
+  const dirlikFx = getDirlikEffects(state.moral);
   const playerBasePower = computeQuickSquadPower(state);
   const allyBonus = selectedAlly ? state.tribes[selectedAlly].allyBonusPower : 0;
   const buffAtkMult = state.battleBuffs?.atkBoost ? 1.25 : 1.0;
@@ -791,6 +792,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       10,
       2 +
         getRankDef(state.rank).startKpBonus +
+        dirlikFx.startKpBonus +
+        (state.beylikCharter === 'akin' ? 1 : 0) +
         (tacticDef.extraKp || 0) +
         (state.battleBuffs?.startKpBonus || 0)
     );

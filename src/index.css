@@ -1160,6 +1160,27 @@ button:disabled {
   gap: 5px;
 }
 
+.nav-dock-5 {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+
+.nav-dock-5 .dock-btn {
+  padding: 7px 2px;
+  font-size: 9.8px;
+}
+
+.res-tile.clickable-tile {
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+
+.res-tile.clickable-tile:active {
+  transform: scale(0.96);
+  border-color: var(--gold);
+}
+
 /* M&B STYLE INVENTORY */
 .mb-doll-box {
   display: grid;
@@ -2944,4 +2965,55 @@ button:disabled {
 .btn-enter-place.conquered-btn {
   background: linear-gradient(180deg, #15803d 0%, #166534 55%, #14532d 100%);
   border-color: #86efac;
+}
+
+/* ================= CHARACTER SHEET & UÇ BEYİ FINALE ================= */
+.rank-req-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.req-chip {
+  padding: 3px 8px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(212, 175, 114, 0.3);
+  color: #e6dac8;
+}
+
+.req-chip.met {
+  background: rgba(20, 83, 45, 0.55);
+  border-color: #4ade80;
+  color: #bbf7d0;
+}
+
+.uc-beyi-finale-card {
+  border: 2px solid #fde047;
+  max-height: 90%;
+}
+
+.finale-banner {
+  background: radial-gradient(circle at top center, rgba(180, 83, 9, 0.65) 0%, rgba(127, 29, 29, 0.65) 55%, rgba(18, 12, 10, 0.92) 100%) !important;
+  border-color: #fde047 !important;
+}
+
+.charter-choice {
+  width: 100%;
+  cursor: pointer;
+}
+
+.charter-selected {
+  border-color: #fde047 !important;
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.28);
+}
+
+.finale-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 4px;
 }

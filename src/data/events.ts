@@ -1,5 +1,70 @@
-import { DialogueChoice, DialogueEvent, GameState, MapNode, RoamingEntity } from '../types/game';
-import { getRankDef, getRankIndex } from './worldData';
+import { CompanionId, DialogueChoice, DialogueEvent, GameState, MapNode, Quest, RoamingEntity } from '../types/game';
+import { COMPANIONS, getRankDef, getRankIndex } from './worldData';
+
+export interface DirlikEffects {
+  tier: 'coskulu' | 'dengeli' | 'huzursuz' | 'bozgun';
+  label: string;
+  color: string;
+  combatMult: number;
+  incomeMult: number;
+  xpMult: number;
+  startKpBonus: number;
+  desertionChance: number;
+  summary: string;
+}
+
+export function getDirlikEffects(moral: number): DirlikEffects {
+  if (moral >= 80) {
+    return {
+      tier: 'coskulu',
+      label: 'Coşkulu',
+      color: '#4ade80',
+      combatMult: 1.18,
+      incomeMult: 1.2,
+      xpMult: 1.25,
+      startKpBonus: 1,
+      desertionChance: 0,
+      summary: '+%18 Güç • +%20 Vergi • +%25 XP • +1 Başlangıç KP',
+    };
+  }
+  if (moral >= 55) {
+    return {
+      tier: 'dengeli',
+      label: 'Dengeli',
+      color: '#fbbf24',
+      combatMult: 1.06,
+      incomeMult: 1.0,
+      xpMult: 1.0,
+      startKpBonus: 0,
+      desertionChance: 0,
+      summary: '+%6 Güç • Normal Vergi & Tecrübe',
+    };
+  }
+  if (moral >= 30) {
+    return {
+      tier: 'huzursuz',
+      label: 'Huzursuz',
+      color: '#fb923c',
+      combatMult: 0.88,
+      incomeMult: 0.85,
+      xpMult: 0.85,
+      startKpBonus: 0,
+      desertionChance: 0,
+      summary: '-%12 Güç • -%15 Vergi • -%15 Tecrübe',
+    };
+  }
+  return {
+    tier: 'bozgun',
+    label: 'Bozgun Eşiğinde!',
+    color: '#f87171',
+    combatMult: 0.74,
+    incomeMult: 0.65,
+    xpMult: 0.7,
+    startKpBonus: 0,
+    desertionChance: 0.25,
+    summary: '-%26 Güç • -%35 Vergi • Günlük Asker Firar Riski!',
+  };
+}
 
 export function computeQuickSquadPower(state: GameState): number {
   const smithAtk =
@@ -27,9 +92,10 @@ export function computeQuickSquadPower(state: GameState): number {
     const def = s.def + smithDef + (s.isHero ? eqDef : 0);
     total += (atk * 1.3 + def * 0.85 + s.hp * 0.12) * hpRatio;
   }
-  const moraleMult = 0.82 + (state.moral / 100) * 0.32;
+  const moraleMult = getDirlikEffects(state.moral).combatMult;
   const rankMult = 1 + getRankDef(state.rank).powerBonusPct / 100;
-  return Math.round(total * moraleMult * rankMult);
+  const charterMult = state.beylikCharter === 'akin' ? 1.15 : 1.0;
+  return Math.round(total * moraleMult * rankMult * charterMult);
 }
 
 export function buildPreBattleParley(state: GameState, node: MapNode): DialogueEvent {
@@ -127,6 +193,115 @@ export function buildPreBattleParley(state: GameState, node: MapNode): DialogueE
   };
 }
 
+/** Dynamically tailors Aksakallı's quests to the player's CURRENT state so they are NEVER pre-completed on accept! */
+export function buildDynamicBilgeQuestPatch(
+  state: GameState,
+  q: Quest
+): Partial<Pick<Quest, 'title' | 'description' | 'shortObjective' | 'kind' | 'targetCount' | 'startValue' | 'rewardAkce' | 'rewardNam'>> {
+  const rankDef = getRankDef(state.rank);
+  const otagBonus =
+    state.buildings.otag === 1 ? 2 : state.buildings.otag === 2 ? 4 : state.buildings.otag >= 3 ? 7 : 0;
+  const squadCap = rankDef.baseCap + otagBonus;
+  const totalBuildings = Object.values(state.buildings).reduce((a, b) => a + b, 0);
+
+  if (q.id === 'npc_bilge_fame') {
+    const neededGain = Math.max(55, Math.round(45 + getRankIndex(state.rank) * 18));
+    const targetNam = Math.max(115, Math.ceil((state.nam + neededGain) / 5) * 5);
+    return {
+      kind: 'reach_nam',
+      targetCount: targetNam,
+      startValue: undefined,
+      title: `Bilgenin İmtihanı: ${targetNam} Nam Hedefi`,
+      shortObjective: `Namını ${targetNam} seviyesine çıkar (Mevcut: ${state.nam})`,
+      description: `"Oğul, şimdiden ${state.nam} Nam topladın ama büyük beyler henüz adını fısıldar. Yeni zaferler, turnuvalar ve imarla Namını ${targetNam}’e çıkar ki atalarının duası göğe ulaşsın!"`,
+      rewardAkce: 150 + getRankIndex(state.rank) * 25,
+      rewardNam: 28,
+    };
+  }
+
+  if (q.id === 'npc_bilge_warband') {
+    // If player still has room to grow their squad meaningfully, ask for +2 more troops
+    if (state.soldiers.length + 2 <= squadCap) {
+      const targetSize = Math.max(5, state.soldiers.length + 2);
+      return {
+        kind: 'reach_squad_size',
+        targetCount: targetSize,
+        startValue: undefined,
+        title: `Sancak Altında ${targetSize} Yiğit`,
+        shortObjective: `Bölüğünü en az ${targetSize} askere çıkar (Mevcut: ${state.soldiers.length})`,
+        description: `"Bölüğün şu an ${state.soldiers.length} kişidir evlat; büyük kalelere yürümek için safları sıklaştır. Kendi obandan veya şehirlerden yiğit toplayıp bölüğünü ${targetSize} askere çıkar!"`,
+        rewardAkce: 170,
+        rewardNam: 30,
+      };
+    }
+    // If squad is already full/large, pivot to an uncompleted Oba building or Battle Victory trial!
+    if (totalBuildings < 12) {
+      const targetBld = totalBuildings + 2;
+      return {
+        kind: 'build_oba',
+        targetCount: targetBld,
+        startValue: undefined,
+        title: 'Bilgenin İmtihanı: Obanı Tahkim Et',
+        shortObjective: `Obandaki toplam bina seviyesini ${targetBld}’ye çıkar (Mevcut: ${totalBuildings})`,
+        description: `"Bölüğün şimdiden kalabalıklaşmış evlat, ne güzel! Şimdi arkandaki ocağı sağlamlaştır: Bey Otağı’ndan 2 yapı seviyesi daha inşa edip obanı ${targetBld}. seviyeye yükselt!"`,
+        rewardAkce: 185,
+        rewardNam: 34,
+      };
+    }
+    return {
+      kind: 'win_battles',
+      targetCount: 3,
+      startValue: state.battlesWon,
+      title: 'Bilgenin İmtihanı: Üç Meydan Zaferi',
+      shortObjective: 'Bundan sonra 3 yeni muharebe zaferi kazan',
+      description: `"Ordun da oban da kemâle ermiş evlat! Şimdi çeliğini sınama vakti: bundan sonra 3 yeni muharebe zaferi kazan ki sınır boyu huzur bulsun."`,
+      rewardAkce: 210,
+      rewardNam: 38,
+    };
+  }
+
+  return {};
+}
+
+export function buildCompanionRecruitDialogue(
+  state: GameState,
+  companionId: CompanionId
+): DialogueEvent {
+  const def = COMPANIONS[companionId];
+  const owned = (state.companions || []).includes(companionId);
+  const canAfford = state.akce >= def.recruitCost;
+  const node = state.nodes.find((n) => n.id === def.recruitNodeId);
+
+  return {
+    id: `npc_comp_${companionId}_${state.day}`,
+    title: `${def.name} — ${def.title}`,
+    speakerName: def.name,
+    speakerRole: `Özel Yoldaş • ${node?.name || 'Anadolu'}`,
+    portrait: def.portrait,
+    text: owned
+      ? `${def.quote}\n\n"Zaten sancağının altındayım Beyim! (${def.perkTitle})"`
+      : `${def.quote}\n\n✨ Yetenek: ${def.perkTitle}\n${def.perkDesc}`,
+    choices: owned
+      ? [{ id: 'comp_ok', label: 'Yolun açık olsun yoldaş', action: 'close' }]
+      : [
+          {
+            id: `recruit_${companionId}`,
+            label: `🤝 Yoldaş Olarak Bölüğüne Kat (-${def.recruitCost} Akçe)`,
+            hint: canAfford ? `Kalıcı bonus: ${def.perkTitle}` : `Yeterli akçe yok (${state.akce}/${def.recruitCost} Akçe)`,
+            tone: 'quest',
+            disabled: !canAfford,
+            action: 'recruit_companion',
+            companionId,
+          },
+          {
+            id: 'comp_later',
+            label: 'Şimdilik bekle, sonra dönerim',
+            action: 'close',
+          },
+        ],
+  };
+}
+
 /**
  * Mount & Blade style NPC conversation inside walkable Cities & Obalar!
  * Offers NPC quests to accept, lets you claim completed quests, or grants wisdom/rumors.
@@ -198,14 +373,20 @@ export function buildSettlementNpcDialogue(
         questId: bilgeQuest.id,
       });
     } else if (bilgeQuest && !bilgeQuest.accepted) {
-      bilgeText = bilgeQuest.description;
+      const dynPatch = buildDynamicBilgeQuestPatch(state, bilgeQuest);
+      const shownTitle = dynPatch.title || bilgeQuest.title;
+      const shownDesc = dynPatch.description || bilgeQuest.description;
+      const shownAkce = dynPatch.rewardAkce ?? bilgeQuest.rewardAkce;
+      const shownNam = dynPatch.rewardNam ?? bilgeQuest.rewardNam;
+      bilgeText = shownDesc;
       bilgeChoices.push({
         id: 'bilge_accept',
-        label: `Görevi Kabul Et: ${bilgeQuest.title}`,
-        hint: `Ödül: +${bilgeQuest.rewardAkce} Akçe, +${bilgeQuest.rewardNam} Nam`,
+        label: `Görevi Kabul Et: ${shownTitle}`,
+        hint: `Ödül: +${shownAkce} Akçe, +${shownNam} Nam`,
         tone: 'quest',
         action: 'accept_quest',
         questId: bilgeQuest.id,
+        dynamicQuestPatch: Object.keys(dynPatch).length > 0 ? dynPatch : undefined,
       });
     }
 

@@ -1,4 +1,5 @@
 import {
+  BEYLIK_CHARTERS,
   BOOK_TACTIC_ORDER,
   BUILDINGS,
   CARAVAN_COST,
@@ -14,6 +15,7 @@ import {
   INITIAL_QUESTS,
   INITIAL_TRIBES,
   MAX_CARAVANS,
+  RankDef,
   RANKS,
   REGIONS,
   SEASON_INFO,
@@ -23,7 +25,12 @@ import {
   WAR_TACTICS,
   WEATHER_INFO,
 } from '../data/worldData';
-import { buildPreBattleParley, computeQuickSquadPower, rollDivanPetition } from '../data/events';
+import {
+  buildPreBattleParley,
+  computeQuickSquadPower,
+  getDirlikEffects,
+  rollDivanPetition,
+} from '../data/events';
 import {
   BattleCombatStats,
   BattleFormation,
@@ -372,21 +379,23 @@ export function createInitialState(): GameState {
     battlesLost: 0,
     totalFallen: 0,
     campaignWon: false,
+    ucBeyiCeremonySeen: false,
+    beylikCharter: null,
 
     activeDialogue: {
       id: 'intro_briefing',
-      title: '1299 — Batı Uç Boyunun Külleri',
+      title: '1299 — Ataların Kadim Vasiyeti',
       speakerName: 'Aksakallı Dede',
       speakerRole: 'Oba İhtiyarı',
       portrait: 'bilge',
       text:
-        '"Karlar eridi ama sınır boyu hâlâ puslu, evlat... Selçuklu’nun gölgesi çekilirken Tekfurlar kalelere kapandı, Kızıl Dere’nin haramileri kervan yollarını kesti. Babanın yaktığı ocaktan geriye yalnızca şu küllenmiş ateş, kılıcın ve sana inanan iki yiğit — Turgut ile Gökhan — kaldı.\n\n' +
-        'Vadinin öte yanında Söğüt’ün dumanı tüter; Subaşı Hasan Bey cesur alp arar. Yollarda dolaşan harami kollarını dağıtıp ganimet toplar, obanın otağını yeniden dikip yiğitlerini çoğaltırsan... bir gün İznik burçlarında bile senin sancağın dalgalanır."',
+        '"Dinle evlat... Atalarımız Horasan’dan bu uç boylarına göçerken yüreklerinde tek bir büyük hayal taşıdı: dağılmış Türkmen obalarını tek sancak altında toplamak, mazlumu koruyup zulmü kırmak ve bu topraklarda asırlar boyu sönmeyecek adaletli bir Uç Beyliği kurmak!\n\n' +
+        'Selçuklu’nun gölgesi çekilirken Tekfurlar kalelere kapandı, haramiler yolları kesti. Atalarının yaktığı ocaktan geriye şu küllenmiş ateş, kılıcın ve sana inanan iki yiğit — sadık yoldaşın Turgut ile bir kemankeş — kaldı. Önce Söğüt’e yürü, yavaş yavaş bölüğünü büyüt, obanı dirilt; sabır ve kılıçla atalarının hayalini gerçeğe dönüştür!"',
       choices: [
         {
           id: 'start_adventure',
-          label: 'Babanın Ocağı Sönmeyecek! (Yola Çık)',
-          hint: 'Turgut ve Gökhan atlara biniyor...',
+          label: 'Ataların Hayali Yarım Kalmayacak! (Yola Çık)',
+          hint: 'Turgut ve kemankeşinle sancağını açıyorsun...',
           tone: 'quest',
           action: 'close',
         },
@@ -395,6 +404,8 @@ export function createInitialState(): GameState {
     activeBattleNodeId: null,
     activeSkirmish: null,
     lastBattleResult: null,
+    pendingUcBeyiFinale: null,
+    lastAutoClaimedQuest: null,
     logs: [
       {
         id: 'log_0',
@@ -542,7 +553,28 @@ export function getDailyPassiveIncome(state: GameState): {
     }
   }
 
+  // Dirlik (Morale) & Beylik Charter significantly affect tax & economic productivity!
+  const dirlikFx = getDirlikEffects(state.moral);
+  const charterIncomeMult = state.beylikCharter === 'ticaret' ? 1.25 : 1.0;
+  akce = Math.round(akce * dirlikFx.incomeMult * charterIncomeMult);
+
+  if (state.beylikCharter === 'adalet') {
+    nam += 2;
+  }
+
   return { akce, azik, demir, kereste, nam };
+}
+
+export function getConqueredStrongholdsCount(state: GameState): number {
+  return state.nodes.filter((n) => n.controlledBy === 'player' && n.id !== 'player_oba').length;
+}
+
+export function meetsRankRequirements(state: GameState, rankDef: RankDef): boolean {
+  if (state.nam < rankDef.minNam) return false;
+  if (rankDef.minBattles && state.battlesWon < rankDef.minBattles) return false;
+  if (rankDef.minStrongholds && getConqueredStrongholdsCount(state) < rankDef.minStrongholds) return false;
+  if (rankDef.minObaLevels && getTotalObaLevel(state) < rankDef.minObaLevels) return false;
+  return true;
 }
 
 export function getTotalObaLevel(state: GameState): number {
@@ -579,10 +611,12 @@ export function addLog(state: GameState, text: string, kind: LogEntry['kind'] = 
 export function syncRankAndQuests(state: GameState): GameState {
   let next = { ...state };
 
-  // Rank check — Real Ascension with permanent hero growth & Rank-Up Ceremony!
-  let newRank: RankId = 'adsiz_alp';
+  // Rank check — Real multi-milestone Ascension (Nam + Battles + Oba/Strongholds) so progression feels earned!
+  let newRank: RankId = state.rank;
   for (const r of RANKS) {
-    if (next.nam >= r.minNam) newRank = r.id;
+    if (meetsRankRequirements(next, r) && getRankIndex(r.id) > getRankIndex(newRank)) {
+      newRank = r.id;
+    }
   }
   const prevIdx = getRankIndex(state.rank);
   const nextIdx = getRankIndex(newRank);
@@ -591,7 +625,12 @@ export function syncRankAndQuests(state: GameState): GameState {
     const rDef = getRankDef(newRank);
     next.rank = newRank;
     next.moral = Math.min(100, next.moral + 12);
-    next.pendingRankUp = { fromRank: state.rank, toRank: newRank };
+    // If ascending directly to Uç Beyi, trigger the grand Uç Beyi Finale ceremony instead of generic modal!
+    if (newRank === 'uc_beyi' && !next.ucBeyiCeremonySeen) {
+      next.pendingUcBeyiFinale = { reason: 'rank' };
+    } else {
+      next.pendingRankUp = { fromRank: state.rank, toRank: newRank };
+    }
     // Permanent personal growth for your Hero on every promotion!
     next.soldiers = next.soldiers.map((s) =>
       s.isHero
@@ -646,7 +685,8 @@ export function syncRankAndQuests(state: GameState): GameState {
     } else if (q.kind === 'supply_azik') {
       progress = Math.min(q.targetCount, next.azik);
     } else if (q.kind === 'win_tournament') {
-      progress = Math.min(q.targetCount, next.tournamentsWon || 0);
+      const base = q.startValue || 0;
+      progress = Math.min(q.targetCount, Math.max(0, (next.tournamentsWon || 0) - base));
     } else if (q.kind === 'recruit_companion') {
       progress = Math.min(q.targetCount, (next.companions || ['turgut']).length);
     } else if (q.kind === 'launch_caravan') {
@@ -656,9 +696,11 @@ export function syncRankAndQuests(state: GameState): GameState {
     } else if (q.kind === 'reach_squad_size') {
       progress = Math.min(q.targetCount, next.soldiers.length);
     } else if (q.kind === 'reach_nam') {
-      progress = Math.min(q.targetCount, next.nam);
+      const base = q.startValue || 0;
+      progress = Math.min(q.targetCount, Math.max(0, next.nam - base));
     } else if (q.kind === 'win_battles') {
-      progress = Math.min(q.targetCount, next.battlesWon);
+      const base = q.startValue || 0;
+      progress = Math.min(q.targetCount, Math.max(0, next.battlesWon - base));
     } else if (q.kind === 'hoard_akce') {
       progress = Math.min(q.targetCount, next.akce);
     }
@@ -669,7 +711,14 @@ export function syncRankAndQuests(state: GameState): GameState {
   const mogol = next.nodes.find((n) => n.id === 'mogol_karargah');
   if (mogol?.controlledBy === 'player' && !next.campaignWon) {
     next.campaignWon = true;
-    next.logs = addLog(next, 'ZAFER! Kızıl Bozkır Ordugâhı düştü — Anadolu’nun Uç Beyi sensin!', 'good');
+    // Ensure conquering the final boss crowns the player at least Uç Beyi with grand ceremony!
+    if (getRankIndex(next.rank) < getRankIndex('uc_beyi')) {
+      next.rank = 'uc_beyi';
+    }
+    if (!next.ucBeyiCeremonySeen) {
+      next.pendingUcBeyiFinale = { reason: 'campaign' };
+    }
+    next.logs = addLog(next, '👑 ZAFER! Kızıl Bozkır Ordugâhı düştü — Atalarının hayali gerçek oldu, Anadolu’nun Uç Beyi sensin!', 'good');
   }
 
   // Organic Hidden Battle Tactic Discovery (NO spoiler count shown — learned from battle experience & ascension!)
@@ -786,18 +835,42 @@ export function advanceDay(state: GameState, phases = 1): GameState {
     }
 
     const healRate = (next.buildings.sifahane >= 1 ? 2 : 1) + (next.companions?.includes('lokman') ? 1 : 0);
+    const dirlikDayFx = getDirlikEffects(next.moral);
+    const highDirlikHeal = dirlikDayFx.tier === 'coskulu' ? 4 : 0;
     const atOba = next.currentNodeId === 'player_oba';
     next.soldiers = next.soldiers.map((s) => {
       const woundedDays = Math.max(0, s.woundedDays - (atOba ? healRate : next.companions?.includes('lokman') ? 2 : 1));
       const hpGain =
         (atOba && next.buildings.sifahane >= 2 ? s.maxHp : atOba ? 14 : 6) +
-        (next.companions?.includes('lokman') ? 8 : 0);
+        (next.companions?.includes('lokman') ? 8 : 0) +
+        highDirlikHeal;
       return {
         ...s,
         woundedDays,
         hp: Math.min(s.maxHp, s.hp + hpGain),
       };
     });
+
+    // Adalet Charter daily Dirlik harmony bonus
+    if (next.beylikCharter === 'adalet') {
+      next.moral = Math.min(100, next.moral + 3);
+    }
+
+    // Critical low Dirlik (< 30) causes real desertion risk among regular troops!
+    if (dirlikDayFx.desertionChance > 0 && Math.random() < dirlikDayFx.desertionChance) {
+      const deserterIdx = next.soldiers.findIndex((s) => !s.isHero && !s.isCompanion && s.name !== 'Turgut');
+      if (deserterIdx >= 0) {
+        const deserter = next.soldiers[deserterIdx];
+        const remainingTroops = [...next.soldiers];
+        remainingTroops.splice(deserterIdx, 1);
+        next.soldiers = remainingTroops;
+        next.logs = addLog(
+          next,
+          `⚠️ DİRLİK ÇÖKTÜ! Huzursuzluk yüzünden 1 ${deserter.name} gece karanlığında bölükten firar etti!`,
+          'warn'
+        );
+      }
+    }
 
     // Always maintain active roaming enemy warbands (rank-scaled elites + local bands) & caravans!
     let currentRoamers = (next.roamingEntities || [])
@@ -1072,12 +1145,18 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
   if (choice.action === 'accept_quest' && choice.questId) {
     const q = next.quests.find((x) => x.id === choice.questId);
     if (q) {
+      const patch = choice.dynamicQuestPatch || {};
+      const finalTitle = patch.title || q.title;
       next.quests = next.quests.map((x) =>
-        x.id === choice.questId ? { ...x, accepted: true } : x
+        x.id === choice.questId ? { ...x, ...patch, accepted: true, completed: false, progress: 0 } : x
       );
-      next.logs = addLog(next, `Yeni Görev Alındı: ${q.title} (${q.giverName})`, 'good');
+      next.logs = addLog(next, `Yeni Görev Alındı: ${finalTitle} (${q.giverName})`, 'good');
     }
     return syncRankAndQuests(next);
+  }
+
+  if (choice.action === 'recruit_companion' && choice.companionId) {
+    return recruitCompanion(next, choice.companionId);
   }
 
   if (choice.action === 'claim_quest' && choice.questId) {
@@ -1371,7 +1450,8 @@ export function resolveBattleOutcome(
           continue;
         }
       }
-      const gainedXp = 26 + Math.round((node.enemyPower || 45) * 0.16);
+      const dirlikXpMult = getDirlikEffects(next.moral).xpMult;
+      const gainedXp = Math.round((26 + Math.round((node.enemyPower || 45) * 0.16)) * dirlikXpMult);
       survivors.push({
         ...s,
         hp: Math.max(14, newHp),
@@ -1384,7 +1464,7 @@ export function resolveBattleOutcome(
     const resultTier = computeBattleResultTier('victory', playerHpRemainingRatio, killedNames.length, stats);
     const rew = node.captureReward || { akce: 80, azik: 10, demir: 3, kereste: 4, nam: 28 };
     const akceMult = resultTier === 'mutlak_zafer' ? 1.15 : 1.0;
-    const namMult = resultTier === 'mutlak_zafer' ? 1.25 : resultTier === 'pirus_zaferi' ? 0.82 : 1.0;
+    const namMult = (resultTier === 'mutlak_zafer' ? 1.2 : resultTier === 'pirus_zaferi' ? 0.8 : 1.0) * 0.78;
     const moralGain = resultTier === 'mutlak_zafer' ? 16 : resultTier === 'pirus_zaferi' ? 3 : 12;
 
     akceDelta = Math.round(rew.akce * akceMult);
@@ -1962,8 +2042,8 @@ export function resolveTournamentResult(
 ): GameState {
   if (won) {
     const prize = wager === 0 ? 40 : wager === 40 ? 115 : 230;
-    const namGain = wager === 0 ? 12 : wager === 40 ? 20 : 32;
-    return syncRankAndQuests({
+    const namGain = wager === 0 ? 10 : wager === 40 ? 18 : 28;
+    let next = syncRankAndQuests({
       ...state,
       akce: state.akce + prize - wager,
       nam: state.nam + namGain,
@@ -1976,8 +2056,25 @@ export function resolveTournamentResult(
         'good'
       ),
     });
+
+    // Immediately award any accepted city-lord tournament quest completed by this victory (fixes missing Akçe/Nam reward!)
+    const readyTourneyQuests = next.quests.filter(
+      (q) => q.kind === 'win_tournament' && q.accepted && q.completed && !q.claimed
+    );
+    for (const tq of readyTourneyQuests) {
+      const rewardItem = tq.rewardItemId ? EQUIPMENT_CATALOG.find((e) => e.id === tq.rewardItemId) : undefined;
+      next = claimQuestReward(next, tq.id);
+      next.lastAutoClaimedQuest = {
+        title: tq.title,
+        akce: tq.rewardAkce,
+        nam: tq.rewardNam,
+        itemName: rewardItem?.name,
+        ts: Date.now() + Math.random(),
+      };
+    }
+    return next;
   }
-  const consolationNam = roundsCleared >= 2 ? 6 : roundsCleared === 1 ? 3 : 0;
+  const consolationNam = roundsCleared >= 2 ? 5 : roundsCleared === 1 ? 2 : 0;
   return syncRankAndQuests({
     ...state,
     akce: Math.max(0, state.akce - wager),
@@ -1990,6 +2087,56 @@ export function resolveTournamentResult(
       'warn'
     ),
   });
+}
+
+export function completeUcBeyiFinale(
+  state: GameState,
+  charter: 'adalet' | 'akin' | 'ticaret'
+): GameState {
+  const ch = BEYLIK_CHARTERS[charter];
+  let next: GameState = {
+    ...state,
+    ucBeyiCeremonySeen: true,
+    pendingUcBeyiFinale: null,
+    beylikCharter: charter,
+    akce: state.akce + 400 + (charter === 'ticaret' ? 150 : 0),
+    nam: state.nam + (charter === 'akin' ? 20 : 15),
+    moral: 100,
+  };
+
+  // Reward tribes with historic Uç Beyliği prestige (+20 base, +35 with Adalet charter)
+  const relGain = charter === 'adalet' ? 35 : 20;
+  const nextTribes = { ...next.tribes };
+  (Object.keys(nextTribes) as TribeId[]).forEach((tid) => {
+    nextTribes[tid] = {
+      ...nextTribes[tid],
+      relation: Math.min(100, nextTribes[tid].relation + relGain),
+    };
+  });
+  next.tribes = nextTribes;
+
+  // Ensure Saltanat Hilali tactic is unlocked
+  const known: BattleFormation[] =
+    next.unlockedTactics && next.unlockedTactics.length > 0 ? [...next.unlockedTactics] : ['hucum'];
+  if (!known.includes('saltanat_hilali')) {
+    known.push('saltanat_hilali');
+    next.unlockedTactics = known;
+  }
+
+  // Grant legendary Bey Kuğu Zırhı if player doesn't already own or wear it
+  const hasArmor =
+    next.equipped.armor?.id === 'bey_kugusu' || next.inventory.some((it) => it.id === 'bey_kugusu');
+  if (!hasArmor) {
+    const legArmor = EQUIPMENT_CATALOG.find((e) => e.id === 'bey_kugusu');
+    if (legArmor) next.inventory = [...next.inventory, { ...legArmor, upgradeLevel: 0 }];
+  }
+
+  next.logs = addLog(
+    next,
+    `👑 UÇ BEYLİĞİ İLAN EDİLDİ! «${ch.title}» mühürlendi (+${charter === 'ticaret' ? 550 : 400} Akçe, Dirlik 100, tüm obalarla +${relGain} ilişki)!`,
+    'good'
+  );
+  return syncRankAndQuests(next);
 }
 
 export function resolveSkirmishOutcome(
@@ -2061,10 +2208,11 @@ export function resolveSkirmishOutcome(
         survivors.push({ ...s, hp: 14, woundedDays: 2, xp: s.xp + 22 });
         continue;
       }
+      const skDirlikXp = getDirlikEffects(next.moral).xpMult;
       survivors.push({
         ...s,
         hp: Math.max(16, newHp),
-        xp: s.xp + 24 + Math.round(sk.enemyPower * 0.14),
+        xp: s.xp + Math.round((24 + Math.round(sk.enemyPower * 0.14)) * skDirlikXp),
         kills: s.kills + (Math.random() < 0.55 ? 1 : 0),
       });
     }
@@ -2072,7 +2220,7 @@ export function resolveSkirmishOutcome(
 
     resultTier = computeBattleResultTier('victory', playerHpRemainingRatio, killedNames.length, stats);
     const akceMult = resultTier === 'mutlak_zafer' ? 1.15 : 1.0;
-    const namMult = resultTier === 'mutlak_zafer' ? 1.25 : resultTier === 'pirus_zaferi' ? 0.82 : 1.0;
+    const namMult = (resultTier === 'mutlak_zafer' ? 1.2 : resultTier === 'pirus_zaferi' ? 0.8 : 1.0) * 0.72;
     const moralGain = resultTier === 'mutlak_zafer' ? 12 : resultTier === 'pirus_zaferi' ? 2 : 8;
 
     akceDelta = Math.round(sk.rewardAkce * akceMult);
@@ -2535,17 +2683,35 @@ export function getTacticalGuidance(state: GameState): {
       };
     }
 
-    // Recruit Companion
+    // Recruit Companion — guide directly into Söğüt / Companion's town square where the NPC physically stands!
     if (activeMain.kind === 'recruit_companion') {
       const owned = state.companions || ['turgut'];
       const nextComp = (Object.keys(COMPANIONS) as CompanionId[]).find((cid) => !owned.includes(cid));
       const compDef = nextComp ? COMPANIONS[nextComp] : null;
       const compNode = compDef ? state.nodes.find((n) => n.id === compDef.recruitNodeId) : null;
+      if (compDef && compNode) {
+        if (state.currentNodeId === compNode.id && compNode.walkable) {
+          return {
+            headline: `${chapTag} ${activeMain.title} (${owned.length}/${activeMain.targetCount})`,
+            advice: `${compNode.name} içine girip meydandaki ${compDef.name} (${compDef.recruitCost}🪙) ile konuş!`,
+            ctaLabel: 'İçeri Gir',
+            actionType: 'enter_current',
+            targetNodeId: compNode.id,
+          };
+        }
+        if (compNode.regionId === state.activeRegionId) {
+          return {
+            headline: `${chapTag} ${activeMain.title} (${owned.length}/${activeMain.targetCount})`,
+            advice: `${compDef.name} (${compDef.recruitCost}🪙) ${compNode.name} meydanında bekliyor — haritadan oraya git!`,
+            ctaLabel: 'Göster →',
+            actionType: 'focus_node',
+            targetNodeId: compNode.id,
+          };
+        }
+      }
       return {
         headline: `${chapTag} ${activeMain.title} (${owned.length}/${activeMain.targetCount})`,
-        advice: compDef && compNode
-          ? `${compDef.name} (${compDef.recruitCost}🪙) seni ${compNode.name}’nde bekliyor!`
-          : 'Bölük → Yoldaşlar sekmesinden özel bir yoldaşı kat!',
+        advice: 'Söğüt Şehri’ne girip Hekim Lokman ile konuş veya Bölük → Yoldaşlar sekmesini aç!',
         ctaLabel: 'Yoldaşlar',
         actionType: 'companions',
       };
@@ -2622,12 +2788,16 @@ export function getTacticalGuidance(state: GameState): {
     };
   }
 
+  const remainingEnemies = state.nodes.filter((n) => n.controlledBy === 'enemy').length;
   return {
-    headline: '👑 Anadolu’nun Uç Beyi Sensin!',
-    advice: 'Haritadaki düşman birliklerini avla, şehir görevlerini bitir ve kalelerini koru.',
-    ctaLabel: 'Görevler',
+    headline: state.rank === 'sultan' ? '🌟 Anadolu Sultanı Sensin!' : '👑 Anadolu’nun Uç Beyi Sensin!',
+    advice:
+      state.rank === 'sultan'
+        ? `Anadolu’da sancağın yükseliyor • Kalan düşman noktası: ${remainingEnemies}`
+        : `Sıradaki büyük hedef: Anadolu Sultanı makamı (1200 Nam, 20 Zafer, 6 Fetih)!`,
+    ctaLabel: 'Karakter',
     actionType: 'quests',
   };
 }
 
-export { computeQuickSquadPower };
+export { computeQuickSquadPower, getDirlikEffects };

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { GameState, MapNode } from '../types/game';
-import { getRankDef, SCENE_ASSETS, SETTLEMENT_SCENE_ASSETS } from '../data/worldData';
+import { CompanionId, GameState, MapNode } from '../types/game';
+import { COMPANIONS, getRankDef, SCENE_ASSETS, SETTLEMENT_SCENE_ASSETS } from '../data/worldData';
 import { drawAnimatedWarrior, drawTownNPC } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
 import { getTotalObaLevel, isQuestUnlocked } from '../engine/gameLogic';
@@ -12,6 +12,7 @@ export type InteriorAction =
   | 'talk_bilge'
   | 'talk_turgut'
   | 'talk_crier'
+  | 'talk_companion'
   | 'open_oba'
   | 'open_market'
   | 'open_recruit'
@@ -111,6 +112,14 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
     return null;
   }, [state, node.id]);
 
+  const unrecruitedCompanion = useMemo(() => {
+    const owned = state.companions || ['turgut'];
+    const compId = (Object.keys(COMPANIONS) as CompanionId[]).find(
+      (cid) => !owned.includes(cid) && COMPANIONS[cid].recruitNodeId === node.id
+    );
+    return compId ? COMPANIONS[compId] : null;
+  }, [state.companions, node.id]);
+
   const hotspots = useMemo<Hotspot[]>(() => {
     if (node.type === 'oba') {
       return [
@@ -152,18 +161,30 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
     if (node.type === 'tribe') {
       const tColor = node.tribeId ? state.tribes[node.tribeId].bannerColor : '#d97706';
       const isHatun = node.tribeId === 'yaylaci' || !!node.lordName?.includes('Hatun');
-      return [
+      const list: Hotspot[] = [
         {
           id: 'tribe_market',
-          x: 0.2,
+          x: unrecruitedCompanion ? 0.16 : 0.2,
           label: 'Oba Pazarı',
           actionLabel: 'Ticaret & Asker',
           action: 'open_market',
           npc: { robeColor: '#78350f', trimColor: '#fbbf24', hasTurban: true },
         },
+      ];
+      if (unrecruitedCompanion) {
+        list.push({
+          id: `comp_${unrecruitedCompanion.id}`,
+          x: 0.38,
+          label: `${unrecruitedCompanion.name} (Yoldaş)`,
+          actionLabel: `🤝 ${unrecruitedCompanion.name}’ı Kat`,
+          action: 'talk_companion',
+          npc: { robeColor: '#115e59', trimColor: '#5eead4', hasBeard: true, questIcon: '!' },
+        });
+      }
+      list.push(
         {
           id: 'tribe_lord',
-          x: 0.5,
+          x: unrecruitedCompanion ? 0.6 : 0.5,
           label: node.lordName || 'Oba Beyi',
           actionLabel: `${node.lordName || 'Bey'} ile Konuş`,
           action: 'talk_lord',
@@ -171,19 +192,22 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         },
         {
           id: 'tribe_diplo',
-          x: 0.8,
+          x: 0.84,
           label: 'Toy Meydanı',
           actionLabel: 'Diplomasi & İttifak',
           action: 'open_diplomacy',
           npc: { robeColor: '#1e3a5f', trimColor: '#34d399', hasBeard: true },
-        },
-      ];
+        }
+      );
+      return list;
     }
 
-    return [
+    // City hotspots — if an unrecruited companion (e.g. Hekim Lokman in Söğüt!) is here, place them prominently in the square!
+    const hasComp = !!unrecruitedCompanion;
+    const citySpots: Hotspot[] = [
       {
         id: 'bazaar',
-        x: 0.11,
+        x: hasComp ? 0.09 : 0.11,
         label: 'Çarşı Tüccarı',
         actionLabel: 'Çarşı & Ticaret',
         action: 'open_market',
@@ -191,7 +215,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       },
       {
         id: 'crier',
-        x: 0.27,
+        x: hasComp ? 0.22 : 0.27,
         label: 'Meydan Tellalı',
         actionLabel: 'Haber & Piyasa Sor',
         action: 'talk_crier',
@@ -199,15 +223,27 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       },
       {
         id: 'arena',
-        x: 0.44,
+        x: hasComp ? 0.36 : 0.44,
         label: 'Turnuva Ağası',
         actionLabel: '⚔️ Talim & Turnuva',
         action: 'open_arena',
         npc: { robeColor: '#991b1b', trimColor: '#fde047', hasSword: true },
       },
+    ];
+    if (unrecruitedCompanion) {
+      citySpots.push({
+        id: `comp_${unrecruitedCompanion.id}`,
+        x: 0.5,
+        label: `${unrecruitedCompanion.name} (Yoldaş)`,
+        actionLabel: `🤝 ${unrecruitedCompanion.name} ile Konuş`,
+        action: 'talk_companion',
+        npc: { robeColor: '#115e59', trimColor: '#5eead4', hasBeard: true, hasTurban: true, questIcon: '!' },
+      });
+    }
+    citySpots.push(
       {
         id: 'inn',
-        x: 0.6,
+        x: hasComp ? 0.64 : 0.6,
         label: 'Kervan Hancısı',
         actionLabel: 'Han (Dinlen & Aş)',
         action: 'open_camp',
@@ -215,7 +251,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       },
       {
         id: 'smith',
-        x: 0.76,
+        x: hasComp ? 0.78 : 0.76,
         label: 'Asker Ocağı & Demirci',
         actionLabel: 'Asker Al & Silah',
         action: 'open_recruit',
@@ -223,7 +259,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       },
       {
         id: 'lord',
-        x: 0.9,
+        x: hasComp ? 0.91 : 0.9,
         label: node.lordName || 'Şehir Beyi',
         actionLabel: `${node.lordName || 'Bey'} ile Konuş`,
         action: 'talk_lord',
@@ -234,9 +270,10 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
           hasTurban: true,
           questIcon: lordQuestIcon,
         },
-      },
-    ];
-  }, [node, state.tribes, state.buildings.otag, lordQuestIcon, bilgeQuestIcon]);
+      }
+    );
+    return citySpots;
+  }, [node, state.tribes, state.buildings.otag, lordQuestIcon, bilgeQuestIcon, unrecruitedCompanion]);
 
   const hotspotsRef = useRef(hotspots);
   hotspotsRef.current = hotspots;

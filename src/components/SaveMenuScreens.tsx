@@ -73,7 +73,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
             <div className="title-badge">13. YÜZYIL ANADOLU SINIR BOYU</div>
             <h1 className="title-logo">UÇ BEYİ</h1>
             <p className="menu-tagline">
-              Obanı kur, Anadolu şehirlerinde gez, ittifaklar yap ve kendi Uç Beyliğini ilan et.
+              Atalarının kadim vasiyetini omuzla: obanı dirilt, Anadolu boylarını birleştir ve kendi Uç Beyliğini ilan et.
             </p>
           </div>
 

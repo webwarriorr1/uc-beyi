@@ -251,6 +251,7 @@ export interface Quest {
   unlockAfterQuestId?: string;
   minNam?: number;
   minBattlesWon?: number;
+  startValue?: number; // Baseline value when dynamic quest was accepted (prevents instant pre-completion!)
   accepted: boolean; // Main quests auto-accepted once unlocked; NPC quests accepted by talking to NPC!
   completed: boolean;
   claimed: boolean;
@@ -271,8 +272,11 @@ export interface DialogueChoice {
     | 'duel'
     | 'accept_quest'
     | 'claim_quest'
+    | 'recruit_companion'
     | 'event_effect';
   questId?: string;
+  companionId?: CompanionId;
+  dynamicQuestPatch?: Partial<Pick<Quest, 'title' | 'description' | 'shortObjective' | 'kind' | 'targetCount' | 'startValue' | 'rewardAkce' | 'rewardNam'>>;
   skirmish?: SkirmishTarget;
   effect?: {
     akce?: number;
@@ -427,6 +431,8 @@ export interface GameState {
   battlesLost: number;
   totalFallen: number;
   campaignWon: boolean;
+  ucBeyiCeremonySeen?: boolean;
+  beylikCharter?: 'adalet' | 'akin' | 'ticaret' | null;
 
   // Active overlays
   activeDialogue: DialogueEvent | null;
@@ -434,7 +440,9 @@ export interface GameState {
   activeSkirmish: SkirmishTarget | null;
   lastBattleResult: BattleResultSummary | null;
   pendingRankUp?: { fromRank: RankId; toRank: RankId } | null;
+  pendingUcBeyiFinale?: { reason: 'rank' | 'campaign' } | null;
   pendingTacticUnlock?: { id: BattleFormation; reason: string } | null;
+  lastAutoClaimedQuest?: { title: string; akce: number; nam: number; itemName?: string; ts: number } | null;
   logs: LogEntry[];
 
   // Settings

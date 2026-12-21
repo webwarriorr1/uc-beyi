@@ -6,6 +6,7 @@ import {
   buySupply,
   buyTradeGood,
   claimQuestReward,
+  completeUcBeyiFinale,
   computeQuickSquadPower,
   createInitialState,
   enterSettlement,
@@ -13,6 +14,7 @@ import {
   forgeUpgradeEquipped,
   getDailyPassiveIncome,
   getDailyUpkeep,
+  getDirlikEffects,
   getPromotableSoldiersCount,
   getRegionTravelDetails,
   getSquadCap,
@@ -55,6 +57,7 @@ import {
   saveToSlot,
 } from './engine/saveManager';
 import {
+  buildCompanionRecruitDialogue,
   buildRoamingWarbandParley,
   buildSettlementNpcDialogue,
   rollRoadEvent,
@@ -76,6 +79,7 @@ import { checkForFreshBuild, forceFreshReload } from './version';
 import { ActionVignetteModal, ActiveVignette } from './components/ActionVignetteModal';
 import {
   BuildingId,
+  CompanionId,
   DialogueChoice,
   EquipmentItem,
   GameState,
@@ -93,6 +97,7 @@ import { InteriorAction, WalkableScene } from './components/WalkableScene';
 import { InGameMenuModal, MainMenuScreen } from './components/SaveMenuScreens';
 import {
   BattleResultModal,
+  CharacterSheet,
   DialogueModal,
   DiplomacySheet,
   InventorySheet,
@@ -101,11 +106,14 @@ import {
   QuestSheet,
   RankUpModal,
   SquadSheet,
+  StatInfoModal,
   StrongholdManageSheet,
+  UcBeyiFinaleModal,
 } from './components/GamePanels';
 import {
   Backpack,
   Compass,
+  Crown,
   DoorOpen,
   Flame,
   Globe2,
@@ -122,7 +130,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 
-type ActiveSheet = null | 'oba' | 'squad' | 'inventory' | 'market' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu' | 'arena' | 'stronghold';
+type ActiveSheet = null | 'oba' | 'squad' | 'character' | 'inventory' | 'market' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu' | 'arena' | 'stronghold';
 
 const TIME_LABELS: Record<GameState['timeOfDay'], string> = {
   sabah: 'Sabah',
@@ -143,6 +151,9 @@ export function App() {
   const [sheet, setSheet] = useState<ActiveSheet>(null);
   const [strongholdNodeId, setStrongholdNodeId] = useState<string | null>(null);
   const [buildBanner, setBuildBanner] = useState<{ id: number; name: string; title: string; level: number } | null>(null);
+  const [statInfoKey, setStatInfoKey] = useState<'akce' | 'azik' | 'guc' | 'dirlik' | null>(null);
+  const [characterInitialTab, setCharacterInitialTab] = useState<'overview' | 'relations' | 'lands' | 'glossary'>('overview');
+  const [questInitialTab, setQuestInitialTab] = useState<'main' | 'npc' | 'done' | 'log'>('main');
   const [squadInitialTab, setSquadInitialTab] = useState<'troops' | 'companions' | 'ascension'>('troops');
   const [marketInitialTab, setMarketInitialTab] = useState<'trade' | 'recruit' | 'gear'>('trade');
   const [activeMarch, setActiveMarch] = useState<ActiveMarch | null>(null);
@@ -165,6 +176,7 @@ export function App() {
   const [questBanner, setQuestBanner] = useState<{
     id: number;
     kind: 'accepted' | 'completed';
+    category: 'main' | 'npc';
     title: string;
     sub: string;
   } | null>(null);
@@ -174,14 +186,19 @@ export function App() {
   const prevQuestSnapRef = React.useRef<Record<string, { accepted: boolean; completed: boolean }> | null>(null);
   const questTimerRef = React.useRef<number | null>(null);
 
-  const showQuestBanner = (kind: 'accepted' | 'completed', title: string, sub: string) => {
+  const showQuestBanner = (
+    kind: 'accepted' | 'completed',
+    title: string,
+    sub: string,
+    category: 'main' | 'npc' = 'main'
+  ) => {
     const id = Date.now() + Math.random();
-    setQuestBanner({ id, kind, title, sub });
+    setQuestBanner({ id, kind, category, title, sub });
     setQuestDockPulse(true);
     if (questTimerRef.current !== null) clearTimeout(questTimerRef.current);
     questTimerRef.current = window.setTimeout(() => {
       setQuestBanner((cur) => (cur?.id === id ? null : cur));
-    }, kind === 'completed' ? 4000 : 3400);
+    }, kind === 'completed' ? 4200 : 3400);
     window.setTimeout(() => setQuestDockPulse(false), 2200);
   };
 
@@ -547,6 +564,14 @@ export function App() {
       setState((s) => ({ ...s, activeDialogue: buildSettlementNpcDialogue(s, insideNode, 'turgut') }));
     } else if (action === 'talk_crier') {
       setState((s) => ({ ...s, activeDialogue: buildSettlementNpcDialogue(s, insideNode, 'crier') }));
+    } else if (action === 'talk_companion') {
+      const owned = state.companions || ['turgut'];
+      const compId = (Object.keys(COMPANIONS) as CompanionId[]).find(
+        (cid) => !owned.includes(cid) && COMPANIONS[cid].recruitNodeId === insideNode.id
+      );
+      if (compId) {
+        setState((s) => ({ ...s, activeDialogue: buildCompanionRecruitDialogue(s, compId) }));
+      }
     }
   };
 
@@ -695,6 +720,27 @@ export function App() {
     }
   }, [state.lastCompletedBuild, inMenu, state.started, activeBattleNode, state.activeSkirmish]);
 
+  // Play epic coronation fanfare when Uç Beyi Finale ceremony triggers!
+  useEffect(() => {
+    if (state.pendingUcBeyiFinale && !state.lastBattleResult && !activeBattleNode && !state.activeSkirmish) {
+      sound.playVictory();
+    }
+  }, [state.pendingUcBeyiFinale, state.lastBattleResult, activeBattleNode, state.activeSkirmish]);
+
+  // Show immediate clear celebration when a city-lord tournament quest auto-pays its Akçe & Nam reward!
+  useEffect(() => {
+    if (inMenu || !state.started) return;
+    if (state.lastAutoClaimedQuest && !activeBattleNode && !state.activeSkirmish) {
+      const q = state.lastAutoClaimedQuest;
+      sound.playVictory();
+      flashSaveToast(
+        `🏆 ${q.title}: +${q.akce}🪙 Akçe • +${q.nam}👑 Nam${q.itemName ? ` • 🎁 ${q.itemName}` : ''}`,
+        4200
+      );
+      setState((s) => ({ ...s, lastAutoClaimedQuest: null }));
+    }
+  }, [state.lastAutoClaimedQuest, inMenu, state.started, activeBattleNode, state.activeSkirmish]);
+
   // Play majestic ascension fanfare when a Rank-Up Ceremony triggers!
   useEffect(() => {
     if (state.pendingRankUp && !state.lastBattleResult && !activeBattleNode && !state.activeSkirmish) {
@@ -740,7 +786,8 @@ export function App() {
       showQuestBanner(
         'completed',
         newlyCompleted.title,
-        `Ödül hazır (+${newlyCompleted.rewardAkce}🪙, +${newlyCompleted.rewardNam} Nam) — Almak için dokun!`
+        `Ödül hazır (+${newlyCompleted.rewardAkce}🪙, +${newlyCompleted.rewardNam} Nam) — Almak için dokun!`,
+        newlyCompleted.category
       );
       return;
     }
@@ -748,13 +795,23 @@ export function App() {
     const newlyAccepted = state.quests.find((q) => q.accepted && !prev[q.id]?.accepted);
     if (newlyAccepted) {
       sound.playQuestAccept();
-      showQuestBanner('accepted', newlyAccepted.title, newlyAccepted.shortObjective);
+      showQuestBanner('accepted', newlyAccepted.title, newlyAccepted.shortObjective, newlyAccepted.category);
     }
   }, [state.quests, inMenu, state.started]);
 
   const handleDialogueChoice = (choice: DialogueChoice) => {
-    if (choice.action === 'claim_quest') {
+    if (choice.action === 'claim_quest' && choice.questId) {
       sound.playVictory();
+      const q = state.quests.find((x) => x.id === choice.questId);
+      if (q) {
+        flashSaveToast(`🏆 Görev Ödülü: +${q.rewardAkce}🪙 Akçe • +${q.rewardNam}👑 Nam`, 3200);
+      }
+    } else if (choice.action === 'recruit_companion' && choice.companionId) {
+      sound.playVictory();
+      const cd = COMPANIONS[choice.companionId];
+      if (cd) {
+        flashSaveToast(`🤝 ${cd.name} yoldaşın olarak bölüğe katıldı! (${cd.perkTitle})`, 3200);
+      }
     } else if (
       choice.action === 'pay_toll' ||
       (choice.action === 'event_effect' && choice.effect && (choice.effect.akce || 0) !== 0)
@@ -1062,6 +1119,10 @@ export function App() {
                   onClick={() => {
                     if (guidance.actionType === 'claim' && guidance.claimQuestId) {
                       sound.playVictory();
+                      const cq = state.quests.find((x) => x.id === guidance.claimQuestId);
+                      if (cq) {
+                        flashSaveToast(`🏆 Görev Ödülü: +${cq.rewardAkce}🪙 Akçe • +${cq.rewardNam}👑 Nam`, 3000);
+                      }
                       setState((s) => claimQuestReward(s, guidance.claimQuestId!));
                       return;
                     }
@@ -1089,7 +1150,13 @@ export function App() {
                       setMapView('region');
                       setSelectedNodeId(guidance.targetNodeId);
                     } else {
-                      setSheet('quests');
+                      if (guidance.ctaLabel === 'Karakter') {
+                        setCharacterInitialTab('overview');
+                        setSheet('character');
+                      } else {
+                        setQuestInitialTab('main');
+                        setSheet('quests');
+                      }
                     }
                   }}
                 >
@@ -1248,19 +1315,42 @@ export function App() {
                             </button>
                           </>
                         )}
-                        {!selectedNode.walkable && !(selectedNode.controlledBy === 'player' && selectedNode.id !== 'player_oba') && (
-                          <button
-                            className="btn-primary full"
-                            onClick={() => {
-                              sound.playClick();
-                              setSelectedNodeId(null);
-                              setSheet(selectedNode.type === 'caravanserai' ? 'market' : 'camp');
-                            }}
-                          >
-                            <Flame size={15} />{' '}
-                            {selectedNode.type === 'caravanserai' ? 'Kervansaray Pazarı' : 'Kamp Kur / Avlan'}
-                          </button>
-                        )}
+                        {!selectedNode.walkable && !(selectedNode.controlledBy === 'player' && selectedNode.id !== 'player_oba') && (() => {
+                          const ownedComps = state.companions || ['turgut'];
+                          const hereCompId = (Object.keys(COMPANIONS) as CompanionId[]).find(
+                            (cid) => !ownedComps.includes(cid) && COMPANIONS[cid].recruitNodeId === selectedNode.id
+                          );
+                          return (
+                            <>
+                              {hereCompId && (
+                                <button
+                                  className="btn-primary full"
+                                  onClick={() => {
+                                    sound.playClick();
+                                    setSelectedNodeId(null);
+                                    setState((s) => ({
+                                      ...s,
+                                      activeDialogue: buildCompanionRecruitDialogue(s, hereCompId),
+                                    }));
+                                  }}
+                                >
+                                  🤝 {COMPANIONS[hereCompId].name} (Yoldaş)
+                                </button>
+                              )}
+                              <button
+                                className="btn-primary full"
+                                onClick={() => {
+                                  sound.playClick();
+                                  setSelectedNodeId(null);
+                                  setSheet(selectedNode.type === 'caravanserai' ? 'market' : 'camp');
+                                }}
+                              >
+                                <Flame size={15} />{' '}
+                                {selectedNode.type === 'caravanserai' ? 'Kervansaray Pazarı' : 'Kamp Kur / Avlan'}
+                              </button>
+                            </>
+                          );
+                        })()}
                       </>
                     ) : (
                       <>
@@ -1297,24 +1387,52 @@ export function App() {
 
         {/* CLEAN, UNCLUTTERED BOTTOM THUMB HUD */}
         <div className="bottom-hud">
-          {/* 4 Clear Labeled Resources with subtle gain/loss pulse */}
+          {/* 4 Clear Clickable Labeled Resources (tap any tile to see its live impact & meaning!) */}
           <div className="res-bar-4">
-            <div className={`res-tile ${resPulse.akce ? `pulse-${resPulse.akce}` : ''}`}>
+            <button
+              type="button"
+              className={`res-tile clickable-tile ${resPulse.akce ? `pulse-${resPulse.akce}` : ''}`}
+              onClick={() => {
+                sound.playClick();
+                setStatInfoKey('akce');
+              }}
+            >
               <small>AKÇE</small>
               <strong>🪙 {state.akce}</strong>
-            </div>
-            <div className={`res-tile ${state.azik <= upkeep.azik * 2 ? 'low' : ''} ${resPulse.azik ? `pulse-${resPulse.azik}` : ''}`}>
+            </button>
+            <button
+              type="button"
+              className={`res-tile clickable-tile ${state.azik <= upkeep.azik * 2 ? 'low' : ''} ${resPulse.azik ? `pulse-${resPulse.azik}` : ''}`}
+              onClick={() => {
+                sound.playClick();
+                setStatInfoKey('azik');
+              }}
+            >
               <small>AZIK</small>
               <strong>🍞 {state.azik}</strong>
-            </div>
-            <div className={`res-tile ${resPulse.power ? `pulse-${resPulse.power}` : ''}`}>
+            </button>
+            <button
+              type="button"
+              className={`res-tile clickable-tile ${resPulse.power ? `pulse-${resPulse.power}` : ''}`}
+              onClick={() => {
+                sound.playClick();
+                setStatInfoKey('guc');
+              }}
+            >
               <small>GÜÇ</small>
               <strong>⚔️ {squadPower}</strong>
-            </div>
-            <div className={`res-tile ${state.moral < 40 ? 'low' : ''} ${resPulse.moral ? `pulse-${resPulse.moral}` : ''}`}>
-              <small>DİRLİK</small>
-              <strong>🔥 {state.moral}</strong>
-            </div>
+            </button>
+            <button
+              type="button"
+              className={`res-tile clickable-tile ${state.moral < 40 ? 'low' : ''} ${resPulse.moral ? `pulse-${resPulse.moral}` : ''}`}
+              onClick={() => {
+                sound.playClick();
+                setStatInfoKey('dirlik');
+              }}
+            >
+              <small>DİRLİK ⓘ</small>
+              <strong style={{ color: getDirlikEffects(state.moral).color }}>🔥 {state.moral}</strong>
+            </button>
           </div>
 
           {/* Primary Location Action Button (only on map) */}
@@ -1356,8 +1474,8 @@ export function App() {
             </div>
           )}
 
-          {/* Clean 4-Button Navigation Dock (Anadolu, Bölük, Envanter, Görevler) */}
-          <div className="nav-dock-4">
+          {/* Clean 5-Button Navigation Dock (Anadolu, Karakter, Bölük, Envanter, Görevler) */}
+          <div className="nav-dock-5">
             <button
               className={`dock-btn ${mapView === 'anatolia' && !insideNode ? 'active' : ''}`}
               onClick={() => {
@@ -1375,8 +1493,20 @@ export function App() {
                 }
               }}
             >
-              {insideNode ? <MapIcon size={18} /> : mapView === 'region' ? <Globe2 size={18} /> : <MapIcon size={18} />}
-              <span>{insideNode ? 'Haritaya Dön' : mapView === 'region' ? 'Anadolu' : 'Bölge'}</span>
+              {insideNode ? <MapIcon size={17} /> : mapView === 'region' ? <Globe2 size={17} /> : <MapIcon size={17} />}
+              <span>{insideNode ? 'Harita' : mapView === 'region' ? 'Anadolu' : 'Bölge'}</span>
+            </button>
+
+            <button
+              className={`dock-btn ${sheet === 'character' ? 'active' : ''}`}
+              onClick={() => {
+                sound.playClick();
+                setCharacterInitialTab('overview');
+                setSheet('character');
+              }}
+            >
+              <Crown size={17} />
+              <span>Karakter</span>
             </button>
 
             <button
@@ -1388,10 +1518,10 @@ export function App() {
               }}
             >
               <div className="badge-wrap">
-                <Shield size={18} />
+                <Shield size={17} />
                 {promotableCount > 0 && <span className="promo-dot">↑{promotableCount}</span>}
               </div>
-              <span>Bölük ({state.soldiers.length}/{getSquadCap(state)})</span>
+              <span>Bölük ({state.soldiers.length})</span>
             </button>
 
             <button
@@ -1401,7 +1531,7 @@ export function App() {
                 setSheet('inventory');
               }}
             >
-              <Backpack size={18} />
+              <Backpack size={17} />
               <span>Envanter</span>
             </button>
 
@@ -1409,11 +1539,14 @@ export function App() {
               className={`dock-btn ${sheet === 'quests' ? 'active' : ''} ${questDockPulse ? 'quest-pulse' : ''}`}
               onClick={() => {
                 sound.playClick();
+                const hasReadyNpc = state.quests.some((q) => q.category === 'npc' && q.accepted && q.completed && !q.claimed);
+                const hasReadyMain = state.quests.some((q) => q.category === 'main' && q.accepted && q.completed && !q.claimed);
+                setQuestInitialTab(!hasReadyMain && hasReadyNpc ? 'npc' : 'main');
                 setSheet('quests');
               }}
             >
               <div className="badge-wrap">
-                <ScrollText size={18} />
+                <ScrollText size={17} />
                 {readyQuestsCount > 0 && <span className="red-dot">{readyQuestsCount}</span>}
               </div>
               <span>Görevler</span>
@@ -1752,15 +1885,42 @@ export function App() {
           />
         )}
 
+        {sheet === 'character' && (
+          <CharacterSheet
+            state={state}
+            initialTab={characterInitialTab}
+            onOpenOba={() => setSheet('oba')}
+            onOpenDiplomacy={() => setSheet('diplomacy')}
+            onClose={() => setSheet(null)}
+          />
+        )}
+
         {sheet === 'quests' && (
           <QuestSheet
             state={state}
+            initialTab={questInitialTab}
             onClaim={(qid) => {
               sound.playVictory();
+              const cq = state.quests.find((x) => x.id === qid);
+              if (cq) {
+                flashSaveToast(`🏆 Görev Ödülü: +${cq.rewardAkce}🪙 Akçe • +${cq.rewardNam}👑 Nam`, 3000);
+              }
               setState((s) => claimQuestReward(s, qid));
             }}
             onResetGame={handleResetGame}
             onClose={() => setSheet(null)}
+          />
+        )}
+
+        {statInfoKey && (
+          <StatInfoModal
+            state={state}
+            statKey={statInfoKey}
+            onOpenCharacter={() => {
+              setCharacterInitialTab('glossary');
+              setSheet('character');
+            }}
+            onClose={() => setStatInfoKey(null)}
           />
         )}
 
@@ -1793,8 +1953,41 @@ export function App() {
           />
         )}
 
+        {/* GRAND UÇ BEYİ CORONATION & CHARTER FINALE MODAL */}
+        {state.pendingUcBeyiFinale &&
+          !activeBattleNode &&
+          !state.activeSkirmish &&
+          !state.lastBattleResult &&
+          !state.activeDialogue && (
+            <UcBeyiFinaleModal
+              state={state}
+              onContinueWithCharter={(charter) => {
+                sound.playVictory();
+                setState((s) => completeUcBeyiFinale(s, charter));
+                flashSaveToast('👑 Uç Beyliği Fermanın Mühürlendi! Anadolu Sultanlığına doğru sefere devam!', 3800);
+              }}
+              onFinishToMenu={(charter) => {
+                sound.playSave();
+                const sealed = completeUcBeyiFinale(state, charter);
+                setState(sealed);
+                persistSlot(activeSlot, sealed, false, false);
+                runTransition(
+                  `UÇ BEYİ ${state.playerName.toLocaleUpperCase('tr-TR')}`,
+                  'Destanın mühürlendi ve kaydedildi — Ana Menüye dönülüyor...',
+                  () => {
+                    setSheet(null);
+                    setSelectedNodeId(null);
+                    setInMenu(true);
+                  },
+                  920
+                );
+              }}
+            />
+          )}
+
         {/* EPIC RANK ASCENSION CEREMONY (Adsız Savaşçı -> Bölük Komutanı -> Oba Beyi -> Sancak Beyi -> Uç Beyi -> Anadolu Sultanı!) */}
         {state.pendingRankUp &&
+          !state.pendingUcBeyiFinale &&
           !activeBattleNode &&
           !state.activeSkirmish &&
           !state.lastBattleResult &&
@@ -1872,8 +2065,12 @@ export function App() {
             onClick={() => {
               sound.playClick();
               const openSheet = questBanner.kind === 'completed' || questBanner.kind === 'accepted';
+              const targetTab = questBanner.category;
               setQuestBanner(null);
-              if (openSheet) setSheet('quests');
+              if (openSheet) {
+                setQuestInitialTab(targetTab);
+                setSheet('quests');
+              }
             }}
           >
             <div className="qt-shine" />

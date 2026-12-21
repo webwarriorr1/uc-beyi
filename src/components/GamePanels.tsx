@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  BEYLIK_CHARTERS,
   BUILDINGS,
   CARAVAN_COST,
   COMPANIONS,
@@ -14,18 +15,24 @@ import {
   RANKS,
   REGIONS,
   SOLDIER_ROLES,
+  STAT_GLOSSARY,
   TRADE_GOODS,
+  WAR_TACTICS,
 } from '../data/worldData';
 import {
+  computeQuickSquadPower,
   getCargoWeightAndCap,
+  getConqueredStrongholdsCount,
   getDailyPassiveIncome,
   getDailyUpkeep,
+  getDirlikEffects,
   getForgeCost,
   getObaStageName,
   getPromotableSoldiersCount,
   getRecruitCost,
   getRelationLabel,
   getSquadCap,
+  getTotalObaLevel,
   isQuestUnlocked,
 } from '../engine/gameLogic';
 import {
@@ -375,6 +382,562 @@ export const RankUpModal: React.FC<{
         <button className="btn-primary full" onClick={onClose}>
           {newDef.icon} {newDef.title} Olarak Sefere Devam Et!
         </button>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 2C. GRAND UÇ BEYİ CORONATION & CHARTER FINALE MODAL ---------- */
+export const UcBeyiFinaleModal: React.FC<{
+  state: GameState;
+  onContinueWithCharter: (charter: 'adalet' | 'akin' | 'ticaret') => void;
+  onFinishToMenu: (charter: 'adalet' | 'akin' | 'ticaret') => void;
+}> = ({ state, onContinueWithCharter, onFinishToMenu }) => {
+  const [step, setStep] = useState<'ceremony' | 'charter'>('ceremony');
+  const [selectedCharter, setSelectedCharter] = useState<'adalet' | 'akin' | 'ticaret'>('adalet');
+  const conqueredCount = getConqueredStrongholdsCount(state);
+  const allyCount = Object.values(state.tribes).filter((t) => t.relation >= 60).length;
+  const power = computeQuickSquadPower(state);
+  const isCampaignReason = state.pendingUcBeyiFinale?.reason === 'campaign';
+
+  return (
+    <div className="modal-backdrop">
+      <div className="sheet-card rankup-card uc-beyi-finale-card">
+        <div className="rankup-banner finale-banner">
+          <div className="rankup-emblem" style={{ borderColor: '#fde047' }}>
+            👑
+          </div>
+          <div className="eyebrow" style={{ color: '#fde68a' }}>
+            {isCampaignReason ? 'DESTAN TAMAMLANDI • ANADOLU UÇ BEYLİĞİ' : 'BÜYÜK YÜKSELİŞ • UÇ BEYİ MAKAMI'}
+          </div>
+          <h2>UÇ BEYİ {state.playerName.toLocaleUpperCase('tr-TR')}</h2>
+          <div className="rankup-arrow">
+            <span>🔥 Ataların Kadim Hayali Gerçek Oldu</span>
+          </div>
+        </div>
+
+        {step === 'ceremony' ? (
+          <div className="scroll-list" style={{ maxHeight: '54vh' }}>
+            <p className="rankup-quote" style={{ textAlign: 'left', fontStyle: 'normal', lineHeight: 1.5 }}>
+              Küllenmiş bir oba ateşinin başında, yalın bir kılıç ve iki yiğitle çıktığın yol bugün Anadolu’ya mührünü vurdu.{' '}
+              <strong>Atalarının Horasan’dan bu uç boylarına taşıdığı o büyük hayal</strong> — dağınık Türkmen boylarını tek sancakta birleştiren, mazlumu koruyup zalime geçit vermeyen sarsılmaz bir{' '}
+              <strong>Uç Beyliği</strong> — artık senin adınla anılıyor!
+            </p>
+
+            <div className="chronicle-section stagger-1">
+              <div className="chronicle-title">📜 DESTAN ÖZETİN</div>
+              <div className="chronicle-metrics">
+                <div className="c-metric">
+                  <span>📅 Gün</span>
+                  <strong>{state.day}</strong>
+                </div>
+                <div className="c-metric">
+                  <span>⚔️ Zafer</span>
+                  <strong>{state.battlesWon}</strong>
+                </div>
+                <div className="c-metric">
+                  <span>🚩 Fetih</span>
+                  <strong>{conqueredCount}</strong>
+                </div>
+                <div className="c-metric">
+                  <span>🔥 Güç</span>
+                  <strong>{power}</strong>
+                </div>
+              </div>
+              <div className="res-highlight info" style={{ fontSize: 11 }}>
+                🤝 Müttefik Obalar: <strong>{allyCount}/3</strong> • 🛡️ Yoldaşlar:{' '}
+                <strong>{(state.companions || ['turgut']).length}</strong> • ⛺ Oba:{' '}
+                <strong>{getObaStageName(state)}</strong>
+              </div>
+            </div>
+
+            <div className="chronicle-section stagger-2">
+              <div className="chronicle-title pos">✨ UÇ BEYİ MAKAMININ AĞIRLIĞI & ÖDÜLLERİ</div>
+              <ul className="rankup-perks">
+                <li>🪙 <strong>+400 Akçe</strong> Uç Beyliği Cülus Hazinesi & <strong>Dirlik 100</strong></li>
+                <li>🤝 Tüm Türkmen obaları önünde diz çöktü (<strong>+20 İlişki</strong> tüm obalarla)</li>
+                <li>👑 <strong>Saltanat Hilali</strong> büyük savaş taktiği & <strong>Bey Kuğu Zırhı</strong> (Efsanevi)</li>
+                <li>🚩 Artık şehirlerde ve obalarda <strong>«Ulu Uç Beyim»</strong> olarak anılacak, günlük <strong>+60 Akçe</strong> vergi alacaksın</li>
+              </ul>
+            </div>
+
+            <button className="btn-primary full" onClick={() => setStep('charter')}>
+              📜 Uç Beyliği Fermanını Seç →
+            </button>
+          </div>
+        ) : (
+          <div className="scroll-list" style={{ maxHeight: '56vh' }}>
+            <p className="item-desc">
+              Artık bu toprakların hâkimisin. Beyliğinin hangi töreyle yükseleceğini belirleyen{' '}
+              <strong>kalıcı Uç Beyliği Fermanını</strong> mühürle:
+            </p>
+
+            {(['adalet', 'akin', 'ticaret'] as const).map((cid) => {
+              const ch = BEYLIK_CHARTERS[cid];
+              const active = selectedCharter === cid;
+              return (
+                <button
+                  key={cid}
+                  className={`item-card charter-choice ${active ? 'hero-card charter-selected' : ''}`}
+                  onClick={() => setSelectedCharter(cid)}
+                  style={{ textAlign: 'left' }}
+                >
+                  <div className="item-head">
+                    <div className="item-title">
+                      <span className="emoji">{ch.icon}</span>
+                      <div>
+                        <strong>{ch.title}</strong>
+                        <small>{ch.subtitle}</small>
+                      </div>
+                    </div>
+                    <span className="lv-pill">{active ? '✓ Seçili' : 'Seç'}</span>
+                  </div>
+                  <p className="item-desc pos" style={{ marginTop: 2 }}>{ch.bonus}</p>
+                </button>
+              );
+            })}
+
+            <div className="finale-actions">
+              <button
+                className="btn-primary full"
+                onClick={() => onContinueWithCharter(selectedCharter)}
+              >
+                ⚔️ Fermanı Mühürle & Anadolu Sultanlığı’na Devam Et!
+              </button>
+              <button
+                className="btn-secondary full"
+                onClick={() => onFinishToMenu(selectedCharter)}
+              >
+                🏛️ Destanı Mühürle & Ana Menüye Dön (Kaydedilir)
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 2D. CLICKABLE HUD STAT / CONCEPT EXPLANATION MODAL ---------- */
+export const StatInfoModal: React.FC<{
+  state: GameState;
+  statKey: 'akce' | 'azik' | 'guc' | 'dirlik';
+  onOpenCharacter: () => void;
+  onClose: () => void;
+}> = ({ state, statKey, onOpenCharacter, onClose }) => {
+  const item = STAT_GLOSSARY.find((s) => s.id === statKey) || STAT_GLOSSARY[0];
+  const dirlikFx = getDirlikEffects(state.moral);
+  const income = getDailyPassiveIncome(state);
+  const upkeep = getDailyUpkeep(state);
+  const power = computeQuickSquadPower(state);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="sheet-card" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-header">
+          <div>
+            <div className="eyebrow">ÖZELLİK & ETKİ REHBERİ</div>
+            <h2>{item.icon} {item.name}</h2>
+          </div>
+          <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+        </div>
+
+        {statKey === 'dirlik' && (
+          <div className="res-highlight info" style={{ borderColor: dirlikFx.color }}>
+            🔥 Mevcut Dirlik: <strong>{state.moral}/100 ({dirlikFx.label})</strong>
+            <div style={{ marginTop: 3, color: dirlikFx.color, fontWeight: 700 }}>{dirlikFx.summary}</div>
+          </div>
+        )}
+        {statKey === 'guc' && (
+          <div className="res-highlight info">
+            ⚔️ Mevcut Ordu Gücü: <strong>{power}</strong> • Dirlik Etkisi:{' '}
+            <strong style={{ color: dirlikFx.color }}>
+              {dirlikFx.combatMult >= 1 ? `+${Math.round((dirlikFx.combatMult - 1) * 100)}%` : `${Math.round((dirlikFx.combatMult - 1) * 100)}%`}
+            </strong>{' '}
+            • Rütbe: <strong>+%{getRankDef(state.rank).powerBonusPct}</strong>
+          </div>
+        )}
+        {statKey === 'akce' && (
+          <div className="res-highlight info">
+            🪙 Hazine: <strong>{state.akce} Akçe</strong> • Günlük Gelir:{' '}
+            <strong className="pos">+{income.akce}</strong> / Ulufe: <strong className="neg">-{upkeep.akce}</strong>
+          </div>
+        )}
+        {statKey === 'azik' && (
+          <div className="res-highlight info">
+            🍞 Erzak: <strong>{state.azik} Azık</strong> • Günlük Üretim:{' '}
+            <strong className="pos">+{income.azik}</strong> / Tüketim: <strong className="neg">-{upkeep.azik}</strong>
+          </div>
+        )}
+
+        <p className="item-desc" style={{ fontSize: 12.2, lineHeight: 1.5 }}>{item.details}</p>
+        <div className="info-note">
+          <strong>Nasıl Artırılır?</strong> {item.howToGain}
+        </div>
+
+        <div className="sheet-actions">
+          <button className="btn-secondary" onClick={onClose}>Kapat</button>
+          <button
+            className="btn-primary"
+            onClick={() => {
+              onClose();
+              onOpenCharacter();
+            }}
+          >
+            👑 Karakter & Rehber
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 2E. FULL CHARACTER OVERVIEW & GLOSSARY SHEET ---------- */
+export const CharacterSheet: React.FC<{
+  state: GameState;
+  initialTab?: 'overview' | 'relations' | 'lands' | 'glossary';
+  onOpenOba: () => void;
+  onOpenDiplomacy: () => void;
+  onClose: () => void;
+}> = ({ state, initialTab = 'overview', onOpenOba, onOpenDiplomacy, onClose }) => {
+  const [tab, setTab] = useState<'overview' | 'relations' | 'lands' | 'glossary'>(initialTab);
+  const rankIdx = getRankIndex(state.rank);
+  const curRank = RANKS[rankIdx] || RANKS[0];
+  const nextRank = RANKS[rankIdx + 1];
+  const hero = state.soldiers.find((s) => s.isHero);
+  const power = computeQuickSquadPower(state);
+  const dirlikFx = getDirlikEffects(state.moral);
+  const income = getDailyPassiveIncome(state);
+  const upkeep = getDailyUpkeep(state);
+  const conqueredNodes = state.nodes.filter((n) => n.controlledBy === 'player' && n.id !== 'player_oba');
+  const enemyNodes = state.nodes
+    .filter((n) => n.controlledBy === 'enemy')
+    .sort((a, b) => (a.enemyPower || 0) - (b.enemyPower || 0));
+  const totalObaLv = getTotalObaLevel(state);
+  const myCompanions = state.companions || ['turgut'];
+  const roamingEnemyCount = (state.roamingEntities || []).filter((r) => r.kind === 'patrol').length;
+  const activeCharter = state.beylikCharter ? BEYLIK_CHARTERS[state.beylikCharter] : null;
+
+  const eqAtk =
+    (state.equipped.weapon?.atkBonus || 0) +
+    (state.equipped.armor?.atkBonus || 0) +
+    (state.equipped.helmet?.atkBonus || 0) +
+    (state.equipped.mount?.atkBonus || 0);
+  const eqDef =
+    (state.equipped.weapon?.defBonus || 0) +
+    (state.equipped.armor?.defBonus || 0) +
+    (state.equipped.helmet?.defBonus || 0) +
+    (state.equipped.mount?.defBonus || 0);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-header">
+          <div className="hero-header-row">
+            <img src={PORTRAIT_PATHS.hero} alt={state.playerName} className="mini-avatar" />
+            <div>
+              <div className="eyebrow">
+                {curRank.icon} {curRank.title.toLocaleUpperCase('tr-TR')} • AŞAMA {curRank.tier}/6
+              </div>
+              <h2>{state.playerName}</h2>
+            </div>
+          </div>
+          <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+        </div>
+
+        <div className="tab-strip">
+          <button className={tab === 'overview' ? 'active' : ''} onClick={() => setTab('overview')}>
+            👑 Güç
+          </button>
+          <button className={tab === 'relations' ? 'active' : ''} onClick={() => setTab('relations')}>
+            ⚔️ Dost/Düşman
+          </button>
+          <button className={tab === 'lands' ? 'active' : ''} onClick={() => setTab('lands')}>
+            🏰 Toprak
+          </button>
+          <button className={tab === 'glossary' ? 'active' : ''} onClick={() => setTab('glossary')}>
+            📖 Kavramlar
+          </button>
+        </div>
+
+        {tab === 'overview' && (
+          <div className="scroll-list">
+            {/* Hero Power & Key Metrics */}
+            <div className="chronicle-metrics">
+              <div className="c-metric">
+                <span>⚔️ Ordu Gücü</span>
+                <strong>{power}</strong>
+              </div>
+              <div className="c-metric">
+                <span>👑 Nam</span>
+                <strong>{state.nam}</strong>
+              </div>
+              <div className="c-metric">
+                <span>🔥 Dirlik</span>
+                <strong style={{ color: dirlikFx.color }}>{state.moral}</strong>
+              </div>
+              <div className="c-metric">
+                <span>🛡️ Asker</span>
+                <strong>{state.soldiers.length}/{getSquadCap(state)}</strong>
+              </div>
+            </div>
+
+            {/* Active Dirlik & Charter impact */}
+            <div className="item-card hero-card">
+              <div className="item-head">
+                <strong>🔥 Dirlik Durumu: {dirlikFx.label} ({state.moral}/100)</strong>
+                <span className="lv-pill" style={{ color: dirlikFx.color, borderColor: dirlikFx.color }}>
+                  {dirlikFx.combatMult >= 1 ? `+${Math.round((dirlikFx.combatMult - 1) * 100)}% Güç` : `${Math.round((dirlikFx.combatMult - 1) * 100)}% Güç`}
+                </span>
+              </div>
+              <p className="item-desc">{dirlikFx.summary}</p>
+              {activeCharter && (
+                <div className="res-highlight good" style={{ fontSize: 11, marginTop: 2 }}>
+                  {activeCharter.icon} <strong>{activeCharter.title}:</strong> {activeCharter.bonus}
+                </div>
+              )}
+            </div>
+
+            {/* Next Rank Multi-Milestone Tracker */}
+            <div className="item-card">
+              <div className="item-head">
+                <strong>{nextRank ? `Sonraki Mevki: ${nextRank.icon} ${nextRank.title}` : '🌟 En Yüce Makam: Anadolu Sultanı!'}</strong>
+                <span className="lv-pill">{curRank.tier}/6</span>
+              </div>
+              {nextRank ? (
+                <div className="rank-req-list">
+                  <span className={`req-chip ${state.nam >= nextRank.minNam ? 'met' : ''}`}>
+                    {state.nam >= nextRank.minNam ? '✓' : '○'} Nam: {state.nam}/{nextRank.minNam}
+                  </span>
+                  {nextRank.minBattles && (
+                    <span className={`req-chip ${state.battlesWon >= nextRank.minBattles ? 'met' : ''}`}>
+                      {state.battlesWon >= nextRank.minBattles ? '✓' : '○'} Zafer: {state.battlesWon}/{nextRank.minBattles}
+                    </span>
+                  )}
+                  {nextRank.minObaLevels && (
+                    <span className={`req-chip ${totalObaLv >= nextRank.minObaLevels ? 'met' : ''}`}>
+                      {totalObaLv >= nextRank.minObaLevels ? '✓' : '○'} Oba Yapı: {totalObaLv}/{nextRank.minObaLevels}
+                    </span>
+                  )}
+                  {nextRank.minStrongholds && (
+                    <span className={`req-chip ${conqueredNodes.length >= nextRank.minStrongholds ? 'met' : ''}`}>
+                      {conqueredNodes.length >= nextRank.minStrongholds ? '✓' : '○'} Fetih: {conqueredNodes.length}/{nextRank.minStrongholds}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <p className="item-desc">Anadolu’nun tartışmasız sultanı olarak hüküm sürüyorsun!</p>
+              )}
+            </div>
+
+            {/* Hero Personal Combat Stats & Tactics */}
+            <div className="item-card">
+              <div className="item-head">
+                <strong>🗡️ Şahsi Savaş Nitelikleri</strong>
+                <small>Gün {state.day} • {state.battlesWon} Zafer / {state.battlesLost} Yenilgi</small>
+              </div>
+              <div className="stat-chips" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <span>❤️ Can: <strong>{hero?.hp}/{hero?.maxHp}</strong></span>
+                <span>⚔️ Saldırı: <strong>{(hero?.atk || 13) + eqAtk}</strong></span>
+                <span>🛡️ Zırh: <strong>{(hero?.def || 8) + eqDef}</strong></span>
+                <span>🏆 Turnuva: <strong>{state.tournamentsWon || 0}</strong></span>
+              </div>
+              <div className="tribe-badges" style={{ marginTop: 4 }}>
+                {(state.unlockedTactics || ['hucum']).map((tid) => (
+                  <span key={tid} className="mini-tag good">
+                    {WAR_TACTICS[tid]?.name || tid}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* Active Companions */}
+            <div className="item-card">
+              <div className="item-head">
+                <strong>🤝 Sadık Yoldaşların ({myCompanions.length}/6)</strong>
+              </div>
+              <div className="tribe-badges">
+                {myCompanions.map((cid) => (
+                  <span key={cid} className="mini-tag ally">
+                    {COMPANIONS[cid].name} ({COMPANIONS[cid].perkTitle.split('&')[0].trim()})
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'relations' && (
+          <div className="scroll-list">
+            <div className="section-label">🤝 Müttefik & Komşu Türkmen Obaları</div>
+            {(Object.keys(state.tribes) as TribeId[]).map((tid) => {
+              const t = state.tribes[tid];
+              const relInfo = getRelationLabel(t.relation);
+              return (
+                <div key={tid} className="item-card compact">
+                  <div className="item-head">
+                    <div className="item-title">
+                      <span className="banner-dot" style={{ background: t.bannerColor }} />
+                      <div>
+                        <strong>{t.name}</strong>
+                        <small>{t.beyName} • {t.tradePact ? '📜 Ticaret Anlaşmalı' : 'Anlaşma yok'}</small>
+                      </div>
+                    </div>
+                    <span className="lv-pill" style={{ color: relInfo.color, borderColor: relInfo.color }}>
+                      {relInfo.label} ({t.relation})
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+            <button
+              className="btn-sm secondary"
+              style={{ alignSelf: 'flex-start' }}
+              onClick={() => {
+                onClose();
+                onOpenDiplomacy();
+              }}
+            >
+              📜 Diplomasi Panelini Aç
+            </button>
+
+            <div className="section-label" style={{ marginTop: 6 }}>
+              ⚔️ Aktif Düşman Kaleleri & Tehditler ({enemyNodes.length} Nokta • {roamingEnemyCount} Gezen Birlik)
+            </div>
+            {enemyNodes.length === 0 ? (
+              <div className="res-highlight good">🏆 Anadolu’da tüm düşman kaleleri ve eşkıya inleri temizlendi!</div>
+            ) : (
+              enemyNodes.map((en) => {
+                const reg = REGIONS.find((r) => r.id === en.regionId);
+                const ep = en.enemyPower || 50;
+                const diffLabel =
+                  power >= ep * 1.15 ? 'Üstünsün' : power >= ep * 0.85 ? 'Denk' : 'Tehlikeli!';
+                const diffColor =
+                  power >= ep * 1.15 ? '#4ade80' : power >= ep * 0.85 ? '#fbbf24' : '#f87171';
+                return (
+                  <div key={en.id} className="item-card compact">
+                    <div className="item-head">
+                      <div>
+                        <strong>{en.isBoss ? '💀 ' : en.type === 'fortress' ? '🏰 ' : '☠️ '}{en.name}</strong>
+                        <small>{reg?.name} • {en.enemyLeaderName || en.enemyTitle}</small>
+                      </div>
+                      <span className="lv-pill" style={{ color: diffColor, borderColor: diffColor }}>
+                        ⚔ {ep} • {diffLabel}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {tab === 'lands' && (
+          <div className="scroll-list">
+            {/* Economic Balance */}
+            <div className="economy-strip">
+              <div>
+                <span>Günlük Net Akçe</span>
+                <strong className={income.akce - upkeep.akce >= 0 ? 'pos' : 'neg'}>
+                  {income.akce - upkeep.akce >= 0 ? '+' : ''}{income.akce - upkeep.akce}🪙/gün (+{income.akce} / -{upkeep.akce})
+                </strong>
+              </div>
+              <div>
+                <span>Günlük Net Azık</span>
+                <strong className={income.azik - upkeep.azik >= 0 ? 'pos' : 'neg'}>
+                  {income.azik - upkeep.azik >= 0 ? '+' : ''}{income.azik - upkeep.azik}🍞/gün (+{income.azik} / -{upkeep.azik})
+                </strong>
+              </div>
+            </div>
+
+            <div className="section-label">⛺ Kendi Oban & Fethedilen Topraklar ({conqueredNodes.length + 1} Yerleşke)</div>
+            <div className="item-card hero-card">
+              <div className="item-head">
+                <div>
+                  <strong>⛺ {getObaStageName(state)} (Başkent Oban)</strong>
+                  <small>Toplam Yapı Seviyesi: {totalObaLv}/18 • Kervanlar: {(state.caravans || []).length}/{MAX_CARAVANS}</small>
+                </div>
+                <button
+                  className="btn-sm primary"
+                  onClick={() => {
+                    onClose();
+                    onOpenOba();
+                  }}
+                >
+                  Otağ
+                </button>
+              </div>
+            </div>
+
+            {conqueredNodes.length === 0 ? (
+              <p className="empty-msg">Henüz fethettiğin dış kale/yerleşke yok. Eşkıya inlerini ve kaleleri fethettikçe burada vergi ve garnizonlarıyla listelenir!</p>
+            ) : (
+              conqueredNodes.map((cn) => {
+                const gLv = cn.garrisonLevel || 0;
+                const gov = cn.governorId ? COMPANIONS[cn.governorId].name : 'Vali Yok';
+                const tax = (cn.dailyIncome?.akce || 0) + (gLv > 0 ? GARRISON_SPECS[gLv - 1].dailyTax : 0);
+                return (
+                  <div key={cn.id} className="item-card compact">
+                    <div className="item-head">
+                      <div>
+                        <strong>🚩 {cn.name}</strong>
+                        <small>Garnizon Sv.{gLv}/3 • Vali: {gov}</small>
+                      </div>
+                      <span className="lv-pill pos">+{tax}🪙/gün</span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+
+            <div className="section-label">💰 Varlıklar & Hazine Envanteri</div>
+            <div className="inv-res-grid">
+              <div className="inv-res-cell">
+                <span>🪙 Akçe</span>
+                <strong>{state.akce}</strong>
+              </div>
+              <div className="inv-res-cell">
+                <span>🍞 Azık</span>
+                <strong>{state.azik}</strong>
+              </div>
+              <div className="inv-res-cell">
+                <span>🪵 Kereste</span>
+                <strong>{state.kereste}</strong>
+              </div>
+              <div className="inv-res-cell">
+                <span>⛓️ Demir</span>
+                <strong>{state.demir}</strong>
+              </div>
+              <div className="inv-res-cell">
+                <span>🐪 Kervan</span>
+                <strong>{(state.caravans || []).length}</strong>
+              </div>
+              <div className="inv-res-cell">
+                <span>🎒 Ekipman</span>
+                <strong>{state.inventory.length + Object.values(state.equipped).filter(Boolean).length}</strong>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'glossary' && (
+          <div className="scroll-list">
+            <div className="res-highlight info" style={{ borderColor: dirlikFx.color }}>
+              🔥 <strong>Şu Anki Dirlik Etkin ({state.moral}/100 — {dirlikFx.label}):</strong>{' '}
+              <span style={{ color: dirlikFx.color, fontWeight: 700 }}>{dirlikFx.summary}</span>
+            </div>
+            {STAT_GLOSSARY.map((g) => (
+              <div key={g.id} className="item-card">
+                <div className="item-head">
+                  <strong>{g.icon} {g.name}</strong>
+                </div>
+                <p className="item-desc" style={{ color: '#fef3c7' }}>{g.shortRole}</p>
+                <p className="item-desc">{g.details}</p>
+                <small style={{ color: '#86efac', fontSize: 10.8 }}>💡 {g.howToGain}</small>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -956,6 +1519,10 @@ export const SquadSheet: React.FC<{
             {RANKS.map((rk, idx) => {
               const isCurrent = idx === rankIdx;
               const isUnlocked = idx <= rankIdx;
+              const reqParts: string[] = [`${rk.minNam} Nam`];
+              if (rk.minBattles) reqParts.push(`${rk.minBattles} Zafer`);
+              if (rk.minObaLevels) reqParts.push(`${rk.minObaLevels} Oba Yapı`);
+              if (rk.minStrongholds) reqParts.push(`${rk.minStrongholds} Fetih`);
               return (
                 <div
                   key={rk.id}
@@ -966,11 +1533,11 @@ export const SquadSheet: React.FC<{
                       <span className="emoji">{rk.icon}</span>
                       <div>
                         <strong>{rk.tier}. {rk.title}</strong>
-                        <small>{rk.minNam} Nam • Kapasite: {rk.baseCap} • +%{rk.powerBonusPct} Güç • +{rk.dailyTributeAkce}🪙/gün</small>
+                        <small>{reqParts.join(' • ')}</small>
                       </div>
                     </div>
                     <span className={`lv-pill ${isUnlocked ? 'done-text' : ''}`}>
-                      {isCurrent ? '⭐ Mevcut' : isUnlocked ? 'Açık ✓' : `🔒 ${rk.minNam} Nam`}
+                      {isCurrent ? '⭐ Mevcut' : isUnlocked ? 'Açık ✓' : `🔒 Aşama ${rk.tier}`}
                     </span>
                   </div>
                   <p className="item-desc">{rk.description}</p>
@@ -988,7 +1555,7 @@ export const SquadSheet: React.FC<{
         {tab === 'companions' && (
           <div className="scroll-list">
             <div className="info-note">
-              Özel yoldaşlar tüm bölüğüne güçlü pasif yetenekler kazandırır. Bulundukları şehre/obaya gidip onları bölüğüne katabilirsin!
+              Özel yoldaşlar tüm bölüğüne kalıcı pasif yetenekler kazandırır. Bulundukları şehre/obaya gidip <strong>içeride meydanda doğrudan konuşarak</strong> veya buradan bölüğüne katabilirsin!
             </div>
             {(Object.keys(COMPANIONS) as CompanionId[]).map((cid) => {
               const def = COMPANIONS[cid];
@@ -1790,11 +2357,15 @@ export const InventorySheet: React.FC<{
 /* ---------- 7. PROGRESSIVE QUEST SHEET (ANA SEFER, KARAKTER, BİTENLER, GÜNLÜK) ---------- */
 export const QuestSheet: React.FC<{
   state: GameState;
+  initialTab?: 'main' | 'npc' | 'done' | 'log';
   onClaim: (questId: string) => void;
   onResetGame: () => void;
   onClose: () => void;
-}> = ({ state, onClaim, onResetGame, onClose }) => {
-  const [tab, setTab] = useState<'main' | 'npc' | 'done' | 'log'>('main');
+}> = ({ state, initialTab = 'main', onClaim, onResetGame, onClose }) => {
+  const [tab, setTab] = useState<'main' | 'npc' | 'done' | 'log'>(initialTab);
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   const activeMainQuests = state.quests
     .filter((q) => q.category === 'main' && !q.claimed && isQuestUnlocked(state, q))
