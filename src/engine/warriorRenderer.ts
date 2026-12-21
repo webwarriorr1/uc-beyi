@@ -17,6 +17,8 @@ export interface WarriorDrawOpts {
   attackSwing: number; // 0..1 swing animation
   hitFlash: number; // 0..1 flash white
   hasBanner?: boolean;
+  shieldWall?: boolean; // Raised braced shield wall stance
+  guardAura?: boolean; // Active Kalkan Keneti defensive buff glow
 }
 
 export function drawAnimatedWarrior(ctx: CanvasRenderingContext2D, opts: WarriorDrawOpts) {
@@ -36,6 +38,8 @@ export function drawAnimatedWarrior(ctx: CanvasRenderingContext2D, opts: Warrior
     attackSwing,
     hitFlash,
     hasBanner,
+    shieldWall,
+    guardAura,
   } = opts;
 
   ctx.save();
@@ -264,18 +268,50 @@ export function drawAnimatedWarrior(ctx: CanvasRenderingContext2D, opts: Warrior
     }
     ctx.restore();
 
-    // Round embossed steel shield (Kalkan)
-    ctx.fillStyle = isEnemy ? '#451a03' : '#78350f';
+    // Round embossed steel shield (Kalkan) — raised larger and braced forward in Shield Wall!
+    if (shieldWall) {
+      // Defensive bracing aura behind shield
+      ctx.save();
+      ctx.strokeStyle = isEnemy ? 'rgba(248, 113, 113, 0.55)' : 'rgba(96, 165, 250, 0.78)';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(9.5, -17 + riderOffsetY - bob, 10.5, -Math.PI * 0.48, Math.PI * 0.48);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = isEnemy ? '#571c0a' : '#92400e';
+      ctx.beginPath();
+      ctx.ellipse(9.2, -17 + riderOffsetY - bob, 5.4, 8.6, 0.04, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = isEnemy ? '#fca5a5' : '#fde047';
+      ctx.lineWidth = 1.9;
+      ctx.stroke();
+      ctx.fillStyle = steelFill;
+      ctx.beginPath();
+      ctx.arc(10.2, -17 + riderOffsetY - bob, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = isEnemy ? '#451a03' : '#78350f';
+      ctx.beginPath();
+      ctx.ellipse(5.5, -15 + riderOffsetY - bob, 4.2, 6.2, 0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = trimColor;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.fillStyle = steelFill;
+      ctx.beginPath();
+      ctx.arc(6.2, -15 + riderOffsetY - bob, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Active army-wide Kalkan Keneti golden-azure protective ring
+  if (guardAura) {
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.ellipse(5.5, -15 + riderOffsetY - bob, 4.2, 6.2, 0.1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = trimColor;
-    ctx.lineWidth = 1.4;
+    ctx.ellipse(0, -14 + riderOffsetY * 0.65, mounted ? 19 : 12, mounted ? 16 : 15, 0, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = steelFill;
-    ctx.beginPath();
-    ctx.arc(6.2, -15 + riderOffsetY - bob, 1.8, 0, Math.PI * 2);
-    ctx.fill();
   }
 
   ctx.restore();

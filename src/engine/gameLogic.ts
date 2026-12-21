@@ -29,6 +29,7 @@ import {
   BattleCombatStats,
   BattleFormation,
   BattleResultSummary,
+  BattleResultTier,
   BuildingId,
   CompanionId,
   ConsumableId,
@@ -1149,6 +1150,72 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
   return syncRankAndQuests(next);
 }
 
+export function computeBattleResultTier(
+  outcome: 'victory' | 'defeat' | 'retreat',
+  playerHpRemainingRatio: number,
+  killedCount: number,
+  stats?: BattleCombatStats
+): BattleResultTier {
+  if (outcome === 'retreat') return 'taktik_ricat';
+
+  const survivedRatio =
+    stats && stats.playerTotal > 0 ? stats.playerSurvived / stats.playerTotal : playerHpRemainingRatio;
+
+  if (outcome === 'victory') {
+    if (playerHpRemainingRatio >= 0.7 && killedCount === 0 && survivedRatio >= 0.85) {
+      return 'mutlak_zafer';
+    }
+    if (
+      playerHpRemainingRatio <= 0.32 ||
+      survivedRatio <= 0.45 ||
+      (killedCount >= 2 && playerHpRemainingRatio < 0.5)
+    ) {
+      return 'pirus_zaferi';
+    }
+    return 'zafer';
+  }
+
+  const enemyHpRatio = stats?.enemyHpRemainingRatio ?? 0.5;
+  const enemyDefeatedRatio =
+    stats && stats.enemyTotal > 0 ? stats.enemiesDefeated / stats.enemyTotal : 1 - enemyHpRatio;
+  const reachedFinalStage =
+    stats && stats.totalStages && stats.totalStages > 1
+      ? (stats.stageReached || 1) >= stats.totalStages
+      : true;
+
+  if ((reachedFinalStage && enemyHpRatio <= 0.28) || enemyDefeatedRatio >= 0.72) {
+    return 'kilpayi_maglubiyet';
+  }
+  if (enemyHpRatio >= 0.65 && enemyDefeatedRatio <= 0.35) {
+    return 'agir_yenilgi';
+  }
+  return 'maglubiyet';
+}
+
+function buildTieredNarrative(
+  tier: BattleResultTier,
+  stats?: BattleCombatStats
+): BattleCombatStats | undefined {
+  if (!stats) return undefined;
+  const { durationSec: dur, enemiesDefeated, playerSurvived, decisiveTactic, blockedHits = 0 } = stats;
+  const defNote = blockedHits >= 4 ? ` (${blockedHits} darbe kalkanla kırıldı)` : '';
+
+  const textMap: Record<BattleResultTier, string> = {
+    mutlak_zafer: `${dur} saniyede ezici bir üstünlük! «${decisiveTactic}» hamlen düşmanı dağıttı; ${enemiesDefeated} düşman devrilirken ordun neredeyse yara almadı${defNote}!`,
+    zafer: `${dur} saniye süren çetin çarpışmada «${decisiveTactic}» belirleyici oldu; ${enemiesDefeated} düşman savaşçısı bozguna uğratıldı${defNote}!`,
+    pirus_zaferi: `${dur} saniye süren kanlı çarpışmadan galip çıktın ama bedeli ağır oldu: ${enemiesDefeated} düşman düşerken yalnızca ${playerSurvived} yiğit ayakta kalabildi${defNote}.`,
+    taktik_ricat: `${dur} saniye direndikten sonra ${playerSurvived} yiğit düzenli biçimde çekildi; ${enemiesDefeated} düşman etkisiz bırakıldı${defNote}.`,
+    kilpayi_maglubiyet: `${dur} saniye destansı direniş! ${enemiesDefeated} düşman devrildi ve zafer neredeyse elindeydi, ancak son anda hat kırıldı${defNote}.`,
+    maglubiyet: `${dur} saniye süren zorlu muharebede düşman baskısı ağır bastı; ${enemiesDefeated} düşman devrildi ancak ordu çekilmek zorunda kaldı${defNote}.`,
+    agir_yenilgi: `${dur} saniye içinde düşman safları ordunu ezdi geçti; yalnızca ${enemiesDefeated} düşman düşürülebildi ve birlik ağır bozguna uğradı.`,
+  };
+
+  return {
+    ...stats,
+    narrative: textMap[tier],
+  };
+}
+
 export function resolveBattleOutcome(
   state: GameState,
   outcome: 'victory' | 'defeat' | 'retreat',
@@ -1198,20 +1265,6 @@ export function resolveBattleOutcome(
       n.id === node.id ? { ...n, controlledBy: 'player' } : n
     );
 
-    const rew = node.captureReward || { akce: 80, azik: 10, demir: 3, kereste: 4, nam: 28 };
-    akceDelta = rew.akce;
-    azikDelta = rew.azik;
-    demirDelta = rew.demir;
-    keresteDelta = rew.kereste;
-    namDelta = rew.nam;
-
-    next.akce += akceDelta;
-    next.azik += azikDelta;
-    next.demir += demirDelta;
-    next.kereste += keresteDelta;
-    next.nam += namDelta;
-    next.moral = Math.min(100, next.moral + 12);
-
     const intensity = Math.max(0.08, 1 - playerHpRemainingRatio);
     const survivors: Soldier[] = [];
     for (const s of next.soldiers) {
@@ -1243,7 +1296,26 @@ export function resolveBattleOutcome(
     }
     next.soldiers = survivors;
 
-    if (node.isBoss || Math.random() < 0.35) {
+    const resultTier = computeBattleResultTier('victory', playerHpRemainingRatio, killedNames.length, stats);
+    const rew = node.captureReward || { akce: 80, azik: 10, demir: 3, kereste: 4, nam: 28 };
+    const akceMult = resultTier === 'mutlak_zafer' ? 1.15 : 1.0;
+    const namMult = resultTier === 'mutlak_zafer' ? 1.25 : resultTier === 'pirus_zaferi' ? 0.82 : 1.0;
+    const moralGain = resultTier === 'mutlak_zafer' ? 16 : resultTier === 'pirus_zaferi' ? 3 : 12;
+
+    akceDelta = Math.round(rew.akce * akceMult);
+    azikDelta = rew.azik;
+    demirDelta = rew.demir;
+    keresteDelta = rew.kereste;
+    namDelta = Math.round(rew.nam * namMult);
+
+    next.akce += akceDelta;
+    next.azik += azikDelta;
+    next.demir += demirDelta;
+    next.kereste += keresteDelta;
+    next.nam += namDelta;
+    next.moral = Math.min(100, next.moral + moralGain);
+
+    if (node.isBoss || Math.random() < (resultTier === 'mutlak_zafer' ? 0.48 : 0.35)) {
       const tier = node.isBoss ? ['usta', 'efsanevi'] : ['siradan', 'usta'];
       const candidates = EQUIPMENT_CATALOG.filter((e) => tier.includes(e.rarity));
       if (candidates.length > 0) {
@@ -1253,19 +1325,24 @@ export function resolveBattleOutcome(
     }
 
     let lootedConsumable: ConsumableId | undefined;
-    if (outcome === 'victory') {
-      const dropPool: ConsumableId[] = ['sandik', 'merhem', 'bileme', 'kimiz', 'boru'];
-      lootedConsumable = dropPool[Math.floor(Math.random() * dropPool.length)];
-      const curCons = next.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0 };
-      next.consumables = {
-        ...curCons,
-        [lootedConsumable]: (curCons[lootedConsumable] || 0) + 1,
-      };
-    }
+    const dropPool: ConsumableId[] = ['sandik', 'merhem', 'bileme', 'kimiz', 'boru'];
+    lootedConsumable = dropPool[Math.floor(Math.random() * dropPool.length)];
+    const curCons = next.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0 };
+    next.consumables = {
+      ...curCons,
+      [lootedConsumable]: (curCons[lootedConsumable] || 0) + 1,
+    };
 
-    next.logs = addLog(next, `ZAFER! ${node.name} fethedildi (+${akceDelta} Akçe, +${namDelta} Nam).`, 'battle');
+    const logHead =
+      resultTier === 'mutlak_zafer'
+        ? 'MUTLAK ZAFER!'
+        : resultTier === 'pirus_zaferi'
+          ? 'PİRUS ZAFERİ!'
+          : 'ZAFER!';
+    next.logs = addLog(next, `${logHead} ${node.name} fethedildi (+${akceDelta} Akçe, +${namDelta} Nam).`, 'battle');
     const summaryWin: BattleResultSummary = {
       outcome,
+      resultTier,
       nodeId: node.id,
       nodeName: node.name,
       killedNames,
@@ -1280,7 +1357,7 @@ export function resolveBattleOutcome(
       lootedConsumable,
       capturedNode,
       allyHelped,
-      stats,
+      stats: buildTieredNarrative(resultTier, stats),
     };
     next.lastBattleResult = summaryWin;
     return syncRankAndQuests(next);
@@ -1293,18 +1370,28 @@ export function resolveBattleOutcome(
     next.logs = addLog(next, `Taktik Ricat! ${node.name} önünden düzenli çekildin.`, 'warn');
   } else {
     next.battlesLost += 1;
-    akceDelta = -Math.round(next.akce * 0.32);
-    azikDelta = -Math.min(next.azik, Math.max(4, Math.round(next.azik * 0.25)));
+    const preTier = computeBattleResultTier('defeat', playerHpRemainingRatio, 0, stats);
+    const akceLossPct = preTier === 'kilpayi_maglubiyet' ? 0.18 : preTier === 'agir_yenilgi' ? 0.42 : 0.32;
+    const azikLossPct = preTier === 'kilpayi_maglubiyet' ? 0.15 : preTier === 'agir_yenilgi' ? 0.32 : 0.25;
+    const moralLoss = preTier === 'kilpayi_maglubiyet' ? 10 : preTier === 'agir_yenilgi' ? 24 : 18;
+    const cargoLossPct = preTier === 'kilpayi_maglubiyet' ? 0.25 : preTier === 'agir_yenilgi' ? 0.65 : 0.5;
+    const baseDeathChance = preTier === 'kilpayi_maglubiyet' ? 0.3 : preTier === 'agir_yenilgi' ? 0.5 : 0.42;
+
+    akceDelta = -Math.round(next.akce * akceLossPct);
+    azikDelta = -Math.min(next.azik, Math.max(3, Math.round(next.azik * azikLossPct)));
     next.akce = Math.max(0, next.akce + akceDelta);
     next.azik = Math.max(0, next.azik + azikDelta);
-    next.moral = Math.max(5, next.moral - 18);
-    namDelta = -Math.min(next.nam, 10);
-    next.nam += namDelta;
+    next.moral = Math.max(5, next.moral - moralLoss);
+    namDelta =
+      preTier === 'kilpayi_maglubiyet'
+        ? 4
+        : -Math.min(next.nam, preTier === 'agir_yenilgi' ? 15 : 10);
+    next.nam = Math.max(0, next.nam + namDelta);
 
     const newCargo = { ...next.cargo };
     (Object.keys(newCargo) as TradeGoodId[]).forEach((g) => {
       if (newCargo[g] > 0) {
-        const lost = Math.ceil(newCargo[g] * 0.5);
+        const lost = Math.ceil(newCargo[g] * cargoLossPct);
         newCargo[g] -= lost;
         lostCargoCount += lost;
       }
@@ -1322,7 +1409,7 @@ export function resolveBattleOutcome(
         survivors.push(s);
         continue;
       }
-      const deathChance = Math.max(0.18, 0.42 - deathReduction);
+      const deathChance = Math.max(0.14, baseDeathChance - deathReduction);
       if (Math.random() < deathChance) {
         killedNames.push(s.name);
         next.totalFallen += 1;
@@ -1335,15 +1422,23 @@ export function resolveBattleOutcome(
     next.activeRegionId = 'bati_uc';
     next.currentNodeId = 'player_oba';
 
+    const logHead =
+      preTier === 'kilpayi_maglubiyet'
+        ? 'KILPAYI MAĞLUBİYET!'
+        : preTier === 'agir_yenilgi'
+          ? 'AĞIR YENİLGİ!'
+          : 'YENİLGİ!';
     next.logs = addLog(
       next,
-      `YENİLGİ! ${node.name}’da bozguna uğradın: ${killedNames.length} şehit, ${Math.abs(akceDelta)} Akçe kayıp!`,
+      `${logHead} ${node.name}’da hat kırıldı: ${killedNames.length} şehit, ${Math.abs(akceDelta)} Akçe kayıp!`,
       'warn'
     );
   }
 
+  const finalTier = computeBattleResultTier(outcome, playerHpRemainingRatio, killedNames.length, stats);
   const summary: BattleResultSummary = {
     outcome,
+    resultTier: finalTier,
     nodeId: node.id,
     nodeName: node.name,
     killedNames,
@@ -1357,7 +1452,7 @@ export function resolveBattleOutcome(
     lootedItem,
     capturedNode,
     allyHelped,
-    stats,
+    stats: buildTieredNarrative(finalTier, stats),
   };
 
   next.lastBattleResult = summary;
@@ -1786,18 +1881,10 @@ export function resolveSkirmishOutcome(
     (next.buildings.sifahane === 1 ? 0.08 : next.buildings.sifahane === 2 ? 0.15 : next.buildings.sifahane >= 3 ? 0.22 : 0) +
     (next.companions?.includes('lokman') ? 0.15 : 0);
 
+  let resultTier: BattleResultTier = outcome === 'retreat' ? 'taktik_ricat' : outcome === 'victory' ? 'zafer' : 'maglubiyet';
+
   if (outcome === 'victory') {
     next.battlesWon += 1;
-    akceDelta = sk.rewardAkce;
-    azikDelta = 4 + Math.floor(Math.random() * 4);
-    demirDelta = 1 + Math.floor(Math.random() * 2);
-    namDelta = sk.rewardNam;
-
-    next.akce += akceDelta;
-    next.azik += azikDelta;
-    next.demir += demirDelta;
-    next.nam += namDelta;
-    next.moral = Math.min(100, next.moral + 8);
 
     // Remove defeated roaming warband and organically keep region populated
     if (sk.roamingId) {
@@ -1833,7 +1920,23 @@ export function resolveSkirmishOutcome(
     }
     next.soldiers = survivors;
 
-    // Guaranteed useful loot drop (Chest / Merhem / Bileme / Kımız / Boru) + 30% equipment!
+    resultTier = computeBattleResultTier('victory', playerHpRemainingRatio, killedNames.length, stats);
+    const akceMult = resultTier === 'mutlak_zafer' ? 1.15 : 1.0;
+    const namMult = resultTier === 'mutlak_zafer' ? 1.25 : resultTier === 'pirus_zaferi' ? 0.82 : 1.0;
+    const moralGain = resultTier === 'mutlak_zafer' ? 12 : resultTier === 'pirus_zaferi' ? 2 : 8;
+
+    akceDelta = Math.round(sk.rewardAkce * akceMult);
+    azikDelta = 4 + Math.floor(Math.random() * 4);
+    demirDelta = 1 + Math.floor(Math.random() * 2);
+    namDelta = Math.round(sk.rewardNam * namMult);
+
+    next.akce += akceDelta;
+    next.azik += azikDelta;
+    next.demir += demirDelta;
+    next.nam += namDelta;
+    next.moral = Math.min(100, next.moral + moralGain);
+
+    // Guaranteed useful loot drop (Chest / Merhem / Bileme / Kımız / Boru) + equipment chance!
     const dropPool: ConsumableId[] = ['sandik', 'merhem', 'bileme', 'kimiz', 'boru'];
     lootedConsumable = dropPool[Math.floor(Math.random() * dropPool.length)];
     const curCons = next.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0 };
@@ -1842,18 +1945,25 @@ export function resolveSkirmishOutcome(
       [lootedConsumable]: (curCons[lootedConsumable] || 0) + 1,
     };
 
-    if (Math.random() < 0.3) {
+    if (Math.random() < (resultTier === 'mutlak_zafer' ? 0.42 : 0.3)) {
       const candidates = EQUIPMENT_CATALOG.filter((e) => e.rarity !== 'efsanevi');
       lootedItem = { ...candidates[Math.floor(Math.random() * candidates.length)], upgradeLevel: 0 };
       next.inventory = [...next.inventory, lootedItem];
     }
 
+    const logHead =
+      resultTier === 'mutlak_zafer'
+        ? 'MUTLAK ZAFER!'
+        : resultTier === 'pirus_zaferi'
+          ? 'PİRUS ZAFERİ!'
+          : 'ÇARPIŞMA ZAFERİ!';
     next.logs = addLog(
       next,
-      `ÇARPIŞMA ZAFERİ! ${sk.name} dağıtıldı (+${akceDelta} Akçe, +${demirDelta} Demir, +${CONSUMABLES[lootedConsumable].name})!`,
+      `${logHead} ${sk.name} dağıtıldı (+${akceDelta} Akçe, +${demirDelta} Demir, +${CONSUMABLES[lootedConsumable].name})!`,
       'battle'
     );
   } else if (outcome === 'retreat') {
+    resultTier = 'taktik_ricat';
     azikDelta = -Math.min(next.azik, 3);
     next.azik += azikDelta;
     next.moral = Math.max(10, next.moral - 7);
@@ -1861,11 +1971,19 @@ export function resolveSkirmishOutcome(
     next.logs = addLog(next, `${sk.name} karşısından düzenli çekildin.`, 'warn');
   } else {
     next.battlesLost += 1;
-    akceDelta = -Math.round(next.akce * 0.24);
+    resultTier = computeBattleResultTier('defeat', playerHpRemainingRatio, 0, stats);
+    const akceLossPct = resultTier === 'kilpayi_maglubiyet' ? 0.14 : resultTier === 'agir_yenilgi' ? 0.34 : 0.24;
+    const moralLoss = resultTier === 'kilpayi_maglubiyet' ? 8 : resultTier === 'agir_yenilgi' ? 20 : 14;
+    const baseDeathChance = resultTier === 'kilpayi_maglubiyet' ? 0.2 : resultTier === 'agir_yenilgi' ? 0.38 : 0.3;
+
+    akceDelta = -Math.round(next.akce * akceLossPct);
     next.akce = Math.max(0, next.akce + akceDelta);
-    next.moral = Math.max(5, next.moral - 14);
-    namDelta = -Math.min(next.nam, 6);
-    next.nam += namDelta;
+    next.moral = Math.max(5, next.moral - moralLoss);
+    namDelta =
+      resultTier === 'kilpayi_maglubiyet'
+        ? 3
+        : -Math.min(next.nam, resultTier === 'agir_yenilgi' ? 10 : 6);
+    next.nam = Math.max(0, next.nam + namDelta);
 
     const survivors: Soldier[] = [];
     for (const s of next.soldiers) {
@@ -1878,7 +1996,7 @@ export function resolveSkirmishOutcome(
         survivors.push(s);
         continue;
       }
-      if (Math.random() < Math.max(0.12, 0.3 - deathReduction)) {
+      if (Math.random() < Math.max(0.1, baseDeathChance - deathReduction)) {
         killedNames.push(s.name);
         next.totalFallen += 1;
       } else {
@@ -1887,15 +2005,22 @@ export function resolveSkirmishOutcome(
       }
     }
     next.soldiers = survivors;
+    const logHead =
+      resultTier === 'kilpayi_maglubiyet'
+        ? 'KILPAYI MAĞLUBİYET!'
+        : resultTier === 'agir_yenilgi'
+          ? 'AĞIR YENİLGİ!'
+          : 'BOZGUN!';
     next.logs = addLog(
       next,
-      `${sk.name} çatışmasında bozguna uğradın (-${Math.abs(akceDelta)} Akçe, ${killedNames.length} şehit).`,
+      `${logHead} ${sk.name} çatışmasında hat kırıldı (-${Math.abs(akceDelta)} Akçe, ${killedNames.length} şehit).`,
       'warn'
     );
   }
 
   next.lastBattleResult = {
     outcome,
+    resultTier,
     nodeId: sk.id,
     nodeName: sk.name,
     killedNames,
@@ -1910,7 +2035,7 @@ export function resolveSkirmishOutcome(
     lootedConsumable,
     capturedNode: false,
     allyHelped,
-    stats,
+    stats: buildTieredNarrative(resultTier, stats),
   };
   return syncRankAndQuests(next);
 }

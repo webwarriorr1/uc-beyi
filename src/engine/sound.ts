@@ -6,7 +6,7 @@
 //   - Battle (3):[0] Mehter Köş & Savaş Borusu, [1] Akıncı Hücumu Hızlı Davul & Bağlama, [2] Kale Kuşatması Ağır Köş & Borazan
 // Tracks rotate smoothly every ~24s and vary whenever you re-enter an environment!
 
-import { WeatherType } from '../types/game';
+import { BattleResultTier, WeatherType } from '../types/game';
 
 export type AmbienceScene = 'menu' | 'map' | 'oba' | 'city' | 'battle';
 
@@ -856,6 +856,16 @@ class SoundEngine {
   private playSnippet(pcm: Float32Array, volume = 0.5) {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    // Soft peak limiter so rich layered SFX never clip
+    let peak = 0;
+    for (let i = 0; i < pcm.length; i++) {
+      const a = Math.abs(pcm[i]);
+      if (a > peak) peak = a;
+    }
+    if (peak > 0.92) {
+      const s = 0.92 / peak;
+      for (let i = 0; i < pcm.length; i++) pcm[i] *= s;
+    }
     const buf = ctx.createBuffer(1, pcm.length, SR);
     buf.getChannelData(0).set(pcm);
     const src = ctx.createBufferSource();
@@ -865,6 +875,21 @@ class SoundEngine {
     src.connect(g);
     g.connect(ctx.destination);
     src.start();
+  }
+
+  private duckMusic(holdSec = 2.0, duckRatio = 0.28) {
+    if (!this.ctx || !this.activeGain) return;
+    try {
+      const now = this.ctx.currentTime;
+      const baseVol = this.scene === 'battle' ? 0.44 : this.scene === 'city' ? 0.25 : 0.28;
+      this.activeGain.gain.cancelScheduledValues(now);
+      this.activeGain.gain.setValueAtTime(Math.max(0.01, this.activeGain.gain.value), now);
+      this.activeGain.gain.linearRampToValueAtTime(baseVol * duckRatio, now + 0.14);
+      this.activeGain.gain.setValueAtTime(baseVol * duckRatio, now + holdSec);
+      this.activeGain.gain.linearRampToValueAtTime(baseVol, now + holdSec + 0.9);
+    } catch {
+      // ignore
+    }
   }
 
   private playModal(partials: Array<[number, number, number]>, durSec: number, volume = 0.22) {
@@ -1037,41 +1062,98 @@ class SoundEngine {
     setTimeout(() => this.stopMarchLoop(), 650);
   }
 
-  /** Realistic physical steel-on-steel blade clash: metallic transient scrape + randomized tempered-steel ring */
+  /** Realistic physical steel-on-steel blade clash with 3 randomized melee timbres */
   playSword() {
     if (this._muted) return;
-    const j = 0.88 + Math.random() * 0.24;
-    // 1. Crisp metallic edge impact & scrape transient
-    this.foleyImpulse(0, 0.028, 'bandpass', 3400 * j, 1.8, 0.34, 1750 * j);
-    this.foleyImpulse(0.004, 0.045, 'highpass', 4800 * j, 1.2, 0.18);
-    this.foleyImpulse(0, 0.032, 'lowpass', 240 * j, 0.9, 0.22, 110);
-    // 2. Tempered Anatolian steel blade ringing partials (inharmonic, fast natural damping)
-    this.playModal(
-      [
-        [1240 * j, 0.42, 18],
-        [2480 * j, 0.48, 22],
-        [3890 * j, 0.34, 28],
-        [5420 * j, 0.22, 38],
-      ],
-      0.24,
-      0.28
-    );
+    const style = Math.floor(Math.random() * 3);
+    const j = 0.86 + Math.random() * 0.28;
+
+    if (style === 0) {
+      // Bright steel parry ring
+      this.foleyImpulse(0, 0.028, 'bandpass', 3450 * j, 1.8, 0.34, 1750 * j);
+      this.foleyImpulse(0.004, 0.048, 'highpass', 4900 * j, 1.2, 0.19);
+      this.foleyImpulse(0, 0.032, 'lowpass', 240 * j, 0.9, 0.22, 110);
+      this.playModal(
+        [
+          [1260 * j, 0.42, 17],
+          [2510 * j, 0.48, 21],
+          [3920 * j, 0.35, 27],
+          [5480 * j, 0.22, 36],
+        ],
+        0.24,
+        0.28
+      );
+    } else if (style === 1) {
+      // Heavy iron cleave / armor impact
+      this.foleyImpulse(0, 0.052, 'lowpass', 310 * j, 1.0, 0.34, 95);
+      this.foleyImpulse(0.003, 0.04, 'bandpass', 2100 * j, 1.5, 0.28, 950 * j);
+      this.playModal(
+        [
+          [820 * j, 0.44, 22],
+          [1790 * j, 0.38, 26],
+          [3120 * j, 0.28, 34],
+        ],
+        0.19,
+        0.26
+      );
+    } else {
+      // Fast double cross-blade clash
+      this.foleyImpulse(0, 0.022, 'bandpass', 3800 * j, 2.0, 0.28, 2000 * j);
+      this.foleyImpulse(0.055, 0.03, 'bandpass', 3200 * j, 1.8, 0.3, 1500 * j);
+      this.playModal(
+        [
+          [1480 * j, 0.36, 26],
+          [2940 * j, 0.4, 30],
+          [4520 * j, 0.26, 38],
+        ],
+        0.14,
+        0.22
+      );
+      setTimeout(() => {
+        if (this._muted) return;
+        this.playModal(
+          [
+            [1180 * j, 0.4, 20],
+            [2380 * j, 0.44, 24],
+            [3740 * j, 0.3, 32],
+          ],
+          0.18,
+          0.25
+        );
+      }, 55);
+    }
   }
 
   /** Realistic wooden/leather shield thud + iron boss clank */
   playShieldBlock() {
     if (this._muted) return;
-    const j = 0.9 + Math.random() * 0.2;
-    this.foleyImpulse(0, 0.068, 'lowpass', 185 * j, 1.1, 0.42, 62);
-    this.foleyImpulse(0.003, 0.042, 'bandpass', 520 * j, 1.6, 0.26, 260);
+    const j = 0.88 + Math.random() * 0.24;
+    this.foleyImpulse(0, 0.072, 'lowpass', 195 * j, 1.15, 0.46, 58);
+    this.foleyImpulse(0.003, 0.046, 'bandpass', 540 * j, 1.6, 0.3, 250);
+    this.foleyImpulse(0.008, 0.026, 'bandpass', 1850 * j, 2.2, 0.16, 980);
     this.playModal(
       [
-        [920 * j, 0.34, 34],
-        [2180 * j, 0.24, 48],
+        [890 * j, 0.36, 30],
+        [2140 * j, 0.26, 44],
       ],
-      0.11,
-      0.2
+      0.13,
+      0.24
     );
+  }
+
+  /** Synchronized heavy shield-wall lock slam (Kalkan Duvarı / Kalkan Keneti) */
+  playShieldWall() {
+    if (this._muted) return;
+    const pcm = new Float32Array(Math.floor(0.55 * SR));
+    addFrameDrum(pcm, 0.0, 'kos', 0.5);
+    addFrameDrum(pcm, 0.09, 'dum', 0.38);
+    this.playSnippet(pcm, 0.48);
+    [0, 0.05, 0.11].forEach((d, idx) => {
+      const j = 0.92 + idx * 0.06;
+      this.foleyImpulse(d, 0.075, 'lowpass', 180 * j, 1.1, 0.44, 55);
+      this.foleyImpulse(d + 0.004, 0.048, 'bandpass', 620 * j, 1.6, 0.28, 240);
+      this.foleyImpulse(d + 0.006, 0.032, 'bandpass', 2400 * j, 2.0, 0.18, 1200);
+    });
   }
 
   /** Realistic bowstring release snap + arrow air-whoosh */
@@ -1081,18 +1163,150 @@ class SoundEngine {
     const pcm = new Float32Array(Math.floor(0.18 * SR));
     addPluck(pcm, 0, 148 * j, 0.16, 0.46, 0.62, 0.99);
     this.playSnippet(pcm, 0.34);
-    this.foleyImpulse(0.015, 0.095, 'bandpass', 2600 * j, 2.2, 0.18, 920 * j);
+    this.foleyImpulse(0.015, 0.095, 'bandpass', 2600 * j, 2.2, 0.2, 920 * j);
+  }
+
+  /** Multi-arrow whistling sky volley (Ok Yağmuru / Yaylım / Sur Okçuları) */
+  playArrowVolley() {
+    if (this._muted) return;
+    const pcm = new Float32Array(Math.floor(0.55 * SR));
+    [0, 0.055, 0.11, 0.165, 0.22].forEach((t, idx) => {
+      const f = 135 + idx * 14 + Math.random() * 18;
+      addPluck(pcm, t, f, 0.15, 0.34, 0.65, 0.99);
+    });
+    this.playSnippet(pcm, 0.38);
+    for (let i = 0; i < 6; i++) {
+      const d = 0.02 + i * 0.055;
+      const j = 0.85 + Math.random() * 0.3;
+      this.foleyImpulse(d, 0.15, 'bandpass', 3100 * j, 2.6, 0.22, 860 * j);
+    }
   }
 
   /** Arrow thwack impacting wood/armor */
   playArrowHit() {
     if (this._muted) return;
     const j = 0.9 + Math.random() * 0.2;
-    this.foleyImpulse(0, 0.036, 'bandpass', 740 * j, 1.5, 0.26, 320);
-    this.foleyImpulse(0, 0.04, 'lowpass', 210 * j, 1.0, 0.24, 90);
+    this.foleyImpulse(0, 0.036, 'bandpass', 740 * j, 1.5, 0.28, 320);
+    this.foleyImpulse(0, 0.042, 'lowpass', 210 * j, 1.0, 0.26, 85);
   }
 
-  /** Fierce Cavalry / Battle Cry horn + rolling Köş war-drum thunder */
+  /** Synthesized Anatolian war-horse neigh / whinny + snort */
+  playHorseWhinny() {
+    if (this._muted) return;
+    const dur = 0.72;
+    const len = Math.floor(dur * SR);
+    const pcm = new Float32Array(len);
+    const pitchJitter = 0.92 + Math.random() * 0.16;
+    let phase = 0;
+    let lp = 0;
+    for (let n = 0; n < len; n++) {
+      const t = n / SR;
+      const u = t / dur;
+      // Classic horse neigh pitch contour: quick rise then cascading warble down
+      const baseHz =
+        u < 0.16
+          ? (540 + (u / 0.16) * 420) * pitchJitter
+          : (960 - Math.pow((u - 0.16) / 0.84, 0.78) * 610) * pitchJitter;
+      // Rapid vocal-cord whinny flutter (22-28 Hz)
+      const flutter = 1 + Math.sin(2 * Math.PI * (26 - u * 7) * t) * (0.095 * (1 - u * 0.35));
+      const freq = Math.max(180, baseHz * flutter);
+      phase += (2 * Math.PI * freq) / SR;
+
+      const atk = Math.min(1, t / 0.05);
+      const rel = Math.min(1, (dur - t) / 0.16);
+      const ampMod = 0.74 + 0.26 * Math.sin(2 * Math.PI * 22 * t);
+      const env = atk * rel * ampMod;
+
+      // Nasal equine harmonic series + light breathy air
+      const breath = (Math.random() * 2 - 1) * 0.16;
+      const raw =
+        Math.sin(phase) * 0.42 +
+        Math.sin(phase * 2) * 0.34 +
+        Math.sin(phase * 3) * 0.22 +
+        Math.sin(phase * 4) * 0.12 +
+        breath;
+      lp += 0.34 * (raw - lp);
+      pcm[n] = lp * env * 0.65;
+    }
+    this.playSnippet(pcm, 0.3);
+    // Subtle equine snort at tail
+    this.foleyImpulse(0.52, 0.14, 'bandpass', 620, 1.4, 0.14, 240);
+  }
+
+  /** Thundering cavalry multi-hoof gallop cluster on dirt */
+  playCavalryGallop() {
+    if (this._muted) return;
+    const offsets = [0, 0.075, 0.15, 0.29, 0.365, 0.44];
+    offsets.forEach((d, idx) => {
+      const j = 0.85 + Math.random() * 0.3;
+      const w = idx % 3 === 0 ? 1.0 : idx % 3 === 1 ? 0.78 : 0.88;
+      this.foleyImpulse(d, 0.048, 'lowpass', 155 * j, 1.1, 0.22 * w, 68);
+      this.foleyImpulse(d + 0.005, 0.036, 'bandpass', 580 * j, 1.3, 0.11 * w, 240);
+    });
+  }
+
+  /** Organic warrior battle shout / choral war-cry burst (distinct from horn) */
+  playWarriorShout(intense = false) {
+    if (this._muted) return;
+    const dur = intense ? 0.72 : 0.54;
+    const len = Math.floor(dur * SR);
+    const pcm = new Float32Array(len);
+    const voices = intense ? 4 : 3;
+
+    for (let v = 0; v < voices; v++) {
+      const offsetSec = v * 0.032 + Math.random() * 0.018;
+      const startIdx = Math.floor(offsetSec * SR);
+      const voiceDur = dur - offsetSec;
+      const vLen = Math.floor(voiceDur * SR);
+      const basePitch = (128 + v * 19 + Math.random() * 18) * (intense ? 1.08 : 1.0);
+      let pFund = 0;
+      let pF1 = 0;
+      let pF2 = 0;
+      for (let n = 0; n < vLen && startIdx + n < len; n++) {
+        const t = n / SR;
+        const u = t / voiceDur;
+        // Rising shout attack then strained fall ("HAY-DAAA!")
+        const pitchCurve = u < 0.28 ? 0.88 + (u / 0.28) * 0.34 : 1.22 - ((u - 0.28) / 0.72) * 0.42;
+        const f0 = basePitch * pitchCurve * (1 + Math.sin(2 * Math.PI * 14 * t) * 0.02);
+        pFund += (2 * Math.PI * f0) / SR;
+        // Vocal formants for open "A / O" shout
+        const f1 = (640 + v * 45) * (1 - u * 0.12);
+        const f2 = (1280 + v * 85) * (1 - u * 0.16);
+        pF1 += (2 * Math.PI * f1) / SR;
+        pF2 += (2 * Math.PI * f2) / SR;
+
+        const atk = Math.min(1, t / 0.055);
+        const rel = Math.min(1, (voiceDur - t) / 0.16);
+        const env = atk * rel;
+
+        // Glottal pulse train modulated into vocal formants + rough throat rasp
+        const glottal = Math.max(0, Math.sin(pFund)) * 0.7 + Math.max(0, Math.sin(pFund * 2)) * 0.3;
+        const rasp = (Math.random() * 2 - 1) * 0.28;
+        const voiceSample =
+          (Math.sin(pF1) * 0.56 + Math.sin(pF2) * 0.32 + Math.sin(pFund) * 0.3) * (0.45 + glottal * 0.8) +
+          rasp * glottal;
+        pcm[startIdx + n] += (voiceSample * env * 0.28) / Math.sqrt(voices);
+      }
+    }
+    this.playSnippet(pcm, intense ? 0.36 : 0.28);
+    // Subtle chesty crowd air push
+    this.foleyImpulse(0.02, dur * 0.65, 'bandpass', 920, 1.3, intense ? 0.12 : 0.08, 480);
+  }
+
+  /** Heavy battering-ram / siege wall breach / boss smash crash */
+  playSiegeImpact() {
+    if (this._muted) return;
+    const pcm = new Float32Array(Math.floor(0.75 * SR));
+    addFrameDrum(pcm, 0.0, 'kos', 0.72);
+    addFrameDrum(pcm, 0.06, 'dum', 0.52);
+    addMehterZil(pcm, 0.02, 0.45, 0.14);
+    this.playSnippet(pcm, 0.56);
+    this.foleyImpulse(0, 0.26, 'lowpass', 140, 0.9, 0.52, 42);
+    this.foleyImpulse(0.02, 0.18, 'bandpass', 780, 1.1, 0.34, 210);
+    this.foleyImpulse(0.08, 0.22, 'bandpass', 1450, 1.3, 0.22, 420);
+  }
+
+  /** Fierce Cavalry / Battle Cry horn + rolling Köş war-drum thunder + warriors */
   playBattleCry() {
     if (this._muted) return;
     const pcm = new Float32Array(Math.floor(1.15 * SR));
@@ -1104,6 +1318,7 @@ class SoundEngine {
     addWarHorn(pcm, 0.28, 220.0, 0.72, 0.52);
     addZurnaLead(pcm, 0.32, 440.0, 0.64, 0.24);
     this.playSnippet(pcm, 0.52);
+    setTimeout(() => this.playWarriorShout(true), 120);
   }
 
   playHorn() {
@@ -1117,29 +1332,187 @@ class SoundEngine {
     const pcm = new Float32Array(Math.floor(0.55 * SR));
     addFrameDrum(pcm, 0, 'kos', 0.55);
     addFrameDrum(pcm, 0.2, 'kos', 0.55);
-    this.playSnippet(pcm, 0.48);
+    addWarHorn(pcm, 0.05, 196.0, 0.42, 0.32);
+    this.playSnippet(pcm, 0.5);
   }
 
   playCrowdCheer() {
     this.playVictory();
   }
 
+  /** Prominent, unmistakable Victory & Defeat screen fanfares tailored to each tiered outcome! */
+  playBattleResult(tier: BattleResultTier) {
+    if (this._muted) return;
+
+    if (tier === 'mutlak_zafer') {
+      // Grand Triumph Mehter Fanfare (2.5s): thunderous Köş + Zil + soaring brass + Zurna + cheers!
+      this.duckMusic(2.4, 0.22);
+      const pcm = new Float32Array(Math.floor(2.55 * SR));
+      addFrameDrum(pcm, 0.0, 'kos', 0.62);
+      addFrameDrum(pcm, 0.16, 'dum', 0.44);
+      addFrameDrum(pcm, 0.32, 'kos', 0.66);
+      addFrameDrum(pcm, 0.64, 'kos', 0.7);
+      addFrameDrum(pcm, 1.24, 'kos', 0.66);
+      addMehterZil(pcm, 0.32, 0.75, 0.24);
+      addMehterZil(pcm, 0.64, 0.95, 0.26);
+      addMehterZil(pcm, 1.24, 1.1, 0.22);
+      addWarHorn(pcm, 0.04, 146.83, 0.42, 0.45); // D3
+      addWarHorn(pcm, 0.32, 220.0, 0.46, 0.5); // A3
+      addWarHorn(pcm, 0.64, 293.66, 0.78, 0.54); // D4
+      addWarHorn(pcm, 1.24, 369.99, 1.05, 0.5); // F#4 major triumph!
+      addWarHorn(pcm, 1.26, 220.0, 1.02, 0.36); // A3 harmony
+      addZurnaLead(pcm, 0.34, 293.66, 0.28, 0.22);
+      addZurnaLead(pcm, 0.64, 369.99, 0.28, 0.24);
+      addZurnaLead(pcm, 0.94, 440.0, 0.32, 0.25);
+      addZurnaLead(pcm, 1.24, 587.33, 1.05, 0.26);
+      addPluck(pcm, 0.64, 293.66, 1.2, 0.36, 0.6, 0.9965);
+      addPluck(pcm, 1.24, 369.99, 1.2, 0.38, 0.65, 0.9968);
+      applyWrapReverb(pcm, 0.32);
+      this.playSnippet(pcm, 0.72);
+      setTimeout(() => this.playWarriorShout(true), 520);
+      return;
+    }
+
+    if (tier === 'zafer') {
+      // Heroic Clear Victory Fanfare (2.0s)
+      this.duckMusic(2.0, 0.25);
+      const pcm = new Float32Array(Math.floor(2.05 * SR));
+      addFrameDrum(pcm, 0.0, 'kos', 0.58);
+      addFrameDrum(pcm, 0.24, 'dum', 0.42);
+      addFrameDrum(pcm, 0.52, 'kos', 0.64);
+      addMehterZil(pcm, 0.52, 0.85, 0.22);
+      addWarHorn(pcm, 0.04, 146.83, 0.45, 0.46); // D3
+      addWarHorn(pcm, 0.52, 220.0, 0.58, 0.5); // A3
+      addWarHorn(pcm, 0.96, 293.66, 0.95, 0.52); // D4
+      addZurnaLead(pcm, 0.54, 369.99, 0.4, 0.2);
+      addZurnaLead(pcm, 0.96, 440.0, 0.88, 0.22);
+      addPluck(pcm, 0.06, 220.0, 0.8, 0.34, 0.56, 0.996);
+      addPluck(pcm, 0.52, 293.66, 0.95, 0.38, 0.6, 0.9965);
+      addPluck(pcm, 0.96, 369.99, 1.0, 0.4, 0.62, 0.9968);
+      applyWrapReverb(pcm, 0.3);
+      this.playSnippet(pcm, 0.68);
+      return;
+    }
+
+    if (tier === 'pirus_zaferi') {
+      // Pyrrhic Victory (2.1s): proud brass swell tempered by heavy drum & poignant minor Ney resolution
+      this.duckMusic(2.1, 0.25);
+      const pcm = new Float32Array(Math.floor(2.15 * SR));
+      addFrameDrum(pcm, 0.0, 'kos', 0.56);
+      addFrameDrum(pcm, 0.56, 'kos', 0.52);
+      addMehterZil(pcm, 0.56, 0.65, 0.14);
+      addWarHorn(pcm, 0.04, 146.83, 0.52, 0.44); // D3
+      addWarHorn(pcm, 0.56, 220.0, 0.68, 0.46); // A3
+      addWarHorn(pcm, 1.12, 174.61, 0.92, 0.42); // F3 (minor bittersweet!)
+      addFluteNote(pcm, 0.72, 349.23, 0.65, 0.22, 'ney'); // F4
+      addFluteNote(pcm, 1.25, 293.66, 0.85, 0.24, 'ney'); // D4
+      addPluck(pcm, 0.06, 146.83, 1.0, 0.32, 0.46, 0.996);
+      addPluck(pcm, 0.56, 220.0, 0.9, 0.32, 0.48, 0.996);
+      addPluck(pcm, 1.12, 174.61, 0.95, 0.3, 0.42, 0.996);
+      applyWrapReverb(pcm, 0.36);
+      this.playSnippet(pcm, 0.64);
+      return;
+    }
+
+    if (tier === 'taktik_ricat') {
+      // Tactical Retreat (1.7s): crisp double falling horn call + retreating hooves
+      this.duckMusic(1.7, 0.3);
+      const pcm = new Float32Array(Math.floor(1.7 * SR));
+      addFrameDrum(pcm, 0.0, 'dum', 0.42);
+      addWarHorn(pcm, 0.05, 220.0, 0.45, 0.46); // A3
+      addWarHorn(pcm, 0.52, 174.61, 0.42, 0.44); // F3
+      addWarHorn(pcm, 0.96, 146.83, 0.65, 0.42); // D3
+      applyWrapReverb(pcm, 0.3);
+      this.playSnippet(pcm, 0.6);
+      setTimeout(() => this.playCavalryGallop(), 320);
+      return;
+    }
+
+    if (tier === 'kilpayi_maglubiyet') {
+      // Close Defeat (2.1s): dramatic tense horn fall + muted drum + wistful Ney
+      this.duckMusic(2.1, 0.24);
+      const pcm = new Float32Array(Math.floor(2.15 * SR));
+      addFrameDrum(pcm, 0.0, 'kos', 0.52);
+      addFrameDrum(pcm, 0.68, 'dum', 0.42);
+      addWarHorn(pcm, 0.04, 220.0, 0.54, 0.44); // A3
+      addWarHorn(pcm, 0.58, 196.0, 0.52, 0.42); // G3
+      addWarHorn(pcm, 1.08, 174.61, 0.95, 0.44); // F3
+      addFluteNote(pcm, 0.62, 329.63, 0.6, 0.2, 'ney'); // E4
+      addFluteNote(pcm, 1.15, 293.66, 0.92, 0.24, 'ney'); // D4
+      addPluck(pcm, 0.05, 220.0, 0.7, 0.32, 0.42, 0.996);
+      addPluck(pcm, 0.6, 196.0, 0.75, 0.3, 0.4, 0.996);
+      addPluck(pcm, 1.12, 146.83, 0.95, 0.34, 0.38, 0.996);
+      applyWrapReverb(pcm, 0.38);
+      this.playSnippet(pcm, 0.64);
+      return;
+    }
+
+    if (tier === 'agir_yenilgi') {
+      // Crushing Heavy Defeat (2.6s): deep doom horn + slow funeral Köş tolls + mournful Ney descent
+      this.duckMusic(2.6, 0.2);
+      const pcm = new Float32Array(Math.floor(2.65 * SR));
+      addFrameDrum(pcm, 0.0, 'kos', 0.66);
+      addFrameDrum(pcm, 0.72, 'kos', 0.6);
+      addFrameDrum(pcm, 1.44, 'kos', 0.58);
+      addWarHorn(pcm, 0.04, 146.83, 0.68, 0.48); // D3
+      addWarHorn(pcm, 0.04, 73.42, 0.72, 0.36); // D2 sub doom
+      addWarHorn(pcm, 0.72, 116.54, 0.72, 0.48); // Bb2
+      addWarHorn(pcm, 1.44, 98.0, 1.1, 0.52); // G2
+      addWarHorn(pcm, 1.46, 110.0, 1.05, 0.26); // tense low dissonance
+      addFluteNote(pcm, 0.55, 261.63, 0.75, 0.22, 'ney'); // C4
+      addFluteNote(pcm, 1.28, 233.08, 0.65, 0.22, 'ney'); // Bb3
+      addFluteNote(pcm, 1.85, 196.0, 0.75, 0.24, 'ney'); // G3
+      addPluck(pcm, 0.06, 146.83, 0.9, 0.34, 0.34, 0.996);
+      addPluck(pcm, 0.74, 116.54, 0.95, 0.34, 0.32, 0.996);
+      addPluck(pcm, 1.46, 98.0, 1.1, 0.36, 0.3, 0.9965);
+      applyWrapReverb(pcm, 0.42);
+      this.playSnippet(pcm, 0.7);
+      return;
+    }
+
+    // Standard Defeat ('maglubiyet', 2.25s)
+    this.duckMusic(2.2, 0.22);
+    const pcm = new Float32Array(Math.floor(2.25 * SR));
+    addFrameDrum(pcm, 0.0, 'kos', 0.58);
+    addFrameDrum(pcm, 0.65, 'kos', 0.52);
+    addFrameDrum(pcm, 1.28, 'dum', 0.46);
+    addWarHorn(pcm, 0.04, 174.61, 0.58, 0.46); // F3
+    addWarHorn(pcm, 0.62, 155.56, 0.58, 0.45); // Eb3
+    addWarHorn(pcm, 1.22, 130.81, 0.95, 0.48); // C3
+    addFluteNote(pcm, 0.72, 293.66, 0.65, 0.2, 'ney'); // D4
+    addFluteNote(pcm, 1.32, 220.0, 0.88, 0.22, 'ney'); // A3
+    addPluck(pcm, 0.04, 220.0, 0.75, 0.34, 0.38, 0.996);
+    addPluck(pcm, 0.64, 174.61, 0.75, 0.32, 0.36, 0.996);
+    addPluck(pcm, 1.24, 146.83, 0.92, 0.36, 0.34, 0.996);
+    applyWrapReverb(pcm, 0.38);
+    this.playSnippet(pcm, 0.66);
+  }
+
   playVictory() {
-    const pcm = new Float32Array(Math.floor(1.0 * SR));
-    addFrameDrum(pcm, 0, 'dum', 0.4);
-    addPluck(pcm, 0.02, 220.0, 0.55, 0.35, 0.52, 0.995);
-    addPluck(pcm, 0.14, 293.66, 0.55, 0.38, 0.52, 0.995);
-    addPluck(pcm, 0.26, 369.99, 0.65, 0.4, 0.54, 0.996);
-    addFrameDrum(pcm, 0.26, 'kos', 0.36);
-    this.playSnippet(pcm, 0.46);
+    const pcm = new Float32Array(Math.floor(1.35 * SR));
+    addFrameDrum(pcm, 0, 'kos', 0.46);
+    addWarHorn(pcm, 0.04, 220.0, 0.42, 0.38);
+    addWarHorn(pcm, 0.34, 293.66, 0.78, 0.42);
+    addMehterZil(pcm, 0.34, 0.65, 0.16);
+    addPluck(pcm, 0.02, 220.0, 0.65, 0.36, 0.54, 0.9955);
+    addPluck(pcm, 0.18, 293.66, 0.7, 0.38, 0.56, 0.9955);
+    addPluck(pcm, 0.34, 369.99, 0.85, 0.42, 0.58, 0.996);
+    addFrameDrum(pcm, 0.34, 'kos', 0.46);
+    applyWrapReverb(pcm, 0.26);
+    this.playSnippet(pcm, 0.56);
   }
 
   playDefeat() {
-    const pcm = new Float32Array(Math.floor(1.1 * SR));
-    addPluck(pcm, 0.0, 220.0, 0.5, 0.34, 0.4, 0.995);
-    addPluck(pcm, 0.24, 185.0, 0.5, 0.32, 0.38, 0.995);
-    addPluck(pcm, 0.48, 146.83, 0.6, 0.36, 0.36, 0.996);
-    this.playSnippet(pcm, 0.42);
+    const pcm = new Float32Array(Math.floor(1.45 * SR));
+    addFrameDrum(pcm, 0.0, 'kos', 0.48);
+    addFrameDrum(pcm, 0.52, 'dum', 0.42);
+    addWarHorn(pcm, 0.04, 174.61, 0.48, 0.4);
+    addWarHorn(pcm, 0.5, 130.81, 0.82, 0.42);
+    addPluck(pcm, 0.0, 220.0, 0.55, 0.34, 0.38, 0.995);
+    addPluck(pcm, 0.32, 174.61, 0.58, 0.32, 0.36, 0.995);
+    addPluck(pcm, 0.64, 146.83, 0.75, 0.36, 0.34, 0.996);
+    applyWrapReverb(pcm, 0.32);
+    this.playSnippet(pcm, 0.54);
   }
 
   playBuild() {

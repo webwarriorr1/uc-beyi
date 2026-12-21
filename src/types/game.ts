@@ -305,6 +305,15 @@ export type BattleFormation =
   | 'demir_kama'
   | 'saltanat_hilali';
 
+export type BattleResultTier =
+  | 'mutlak_zafer'
+  | 'zafer'
+  | 'pirus_zaferi'
+  | 'taktik_ricat'
+  | 'kilpayi_maglubiyet'
+  | 'maglubiyet'
+  | 'agir_yenilgi';
+
 export interface BattleCombatStats {
   durationSec: number;
   enemiesDefeated: number;
@@ -315,10 +324,16 @@ export interface BattleCombatStats {
   decisiveTactic: string;
   xpGained: number;
   narrative: string;
+  enemyHpRemainingRatio?: number;
+  blockedHits?: number;
+  damageMitigated?: number;
+  stageReached?: number;
+  totalStages?: number;
 }
 
 export interface BattleResultSummary {
   outcome: 'victory' | 'defeat' | 'retreat';
+  resultTier?: BattleResultTier;
   nodeId: string;
   nodeName: string;
   killedNames: string[];

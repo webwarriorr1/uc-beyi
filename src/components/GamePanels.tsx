@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BUILDINGS,
   CARAVAN_COST,
@@ -26,6 +26,7 @@ import {
   isQuestUnlocked,
 } from '../engine/gameLogic';
 import {
+  BattleResultTier,
   BuildingId,
   CompanionId,
   ConsumableId,
@@ -77,16 +78,76 @@ export const DialogueModal: React.FC<{
   );
 };
 
+import { sound } from '../engine/sound';
+
+const RESULT_TIER_META: Record<
+  BattleResultTier,
+  { title: string; subtitle: string; crest: string; bannerClass: string }
+> = {
+  mutlak_zafer: {
+    title: 'MUTLAK ZAFER!',
+    subtitle: 'Ezici Üstünlük • Destansı Komuta (+%15 Akçe, +%25 Nam)',
+    crest: '👑',
+    bannerClass: 'tier-mutlak_zafer',
+  },
+  zafer: {
+    title: 'MUHAREBE ZAFERİ!',
+    subtitle: 'Düşman Bozguna Uğratıldı',
+    crest: '🏆',
+    bannerClass: 'tier-zafer',
+  },
+  pirus_zaferi: {
+    title: 'PİRUS ZAFERİ',
+    subtitle: 'Ağır Bedelle Kazanılan Zafer',
+    crest: '⚔️',
+    bannerClass: 'tier-pirus_zaferi',
+  },
+  taktik_ricat: {
+    title: 'TAKTİK RİCAT',
+    subtitle: 'Düzenli Çekilme',
+    crest: '🛡️',
+    bannerClass: 'tier-taktik_ricat',
+  },
+  kilpayi_maglubiyet: {
+    title: 'KAZANMAYA ÇOK YAKIN MAĞLUBİYET',
+    subtitle: 'Düşman Kırılmak Üzereydi • Yiğitçe Direniş (+Nam)',
+    crest: '🔥',
+    bannerClass: 'tier-kilpayi_maglubiyet',
+  },
+  maglubiyet: {
+    title: 'BOZGUN VE YENİLGİ',
+    subtitle: 'Hat Kırıldı • Birlik Çekildi',
+    crest: '☠️',
+    bannerClass: 'tier-maglubiyet',
+  },
+  agir_yenilgi: {
+    title: 'AĞIR YENİLGİ',
+    subtitle: 'Ezici Bozgun • Ağır Kayıp',
+    crest: '💀',
+    bannerClass: 'tier-agir_yenilgi',
+  },
+};
+
 /* ---------- 2. ANIMATED MEDIEVAL BATTLE CHRONICLE REPORT ---------- */
 export const BattleResultModal: React.FC<{
   state: GameState;
   onClose: () => void;
 }> = ({ state, onClose }) => {
   const res = state.lastBattleResult;
-  if (!res) return null;
+  const resolvedTier: BattleResultTier | null = res
+    ? res.resultTier ||
+      (res.outcome === 'victory' ? 'zafer' : res.outcome === 'retreat' ? 'taktik_ricat' : 'maglubiyet')
+    : null;
 
-  const isWin = res.outcome === 'victory';
-  const isRetreat = res.outcome === 'retreat';
+  // Play a prominent, outcome-specific fanfare/lament right as the Battle Result screen appears!
+  useEffect(() => {
+    if (!resolvedTier) return;
+    sound.playBattleResult(resolvedTier);
+  }, [res, resolvedTier]);
+
+  if (!res || !resolvedTier) return null;
+
+  const tierMeta = RESULT_TIER_META[resolvedTier];
   const st = res.stats;
   const hasGains =
     res.akceDelta > 0 ||
@@ -108,11 +169,10 @@ export const BattleResultModal: React.FC<{
   return (
     <div className="modal-backdrop">
       <div className="sheet-card result-card chronicle-card">
-        <div className={`result-banner ${res.outcome}`}>
-          <div className="chronicle-crest">
-            {isWin ? '🏆' : isRetreat ? '🛡️' : '☠️'}
-          </div>
-          <h2>{isWin ? 'MUHAREBE ZAFERİ!' : isRetreat ? 'TAKTİK RİCAT' : 'BOZGUN VE YENİLGİ'}</h2>
+        <div className={`result-banner ${res.outcome} ${tierMeta.bannerClass}`}>
+          <div className="chronicle-crest">{tierMeta.crest}</div>
+          <h2>{tierMeta.title}</h2>
+          <div className="result-tier-sub">{tierMeta.subtitle}</div>
           <p>{res.nodeName}</p>
         </div>
 
@@ -136,12 +196,15 @@ export const BattleResultModal: React.FC<{
                   <strong>{st.playerSurvived}/{st.playerTotal}</strong>
                 </div>
                 <div className="c-metric">
-                  <span>🏹 Ok</span>
-                  <strong>{st.arrowsFired}</strong>
+                  <span>{st.blockedHits && st.blockedHits > 0 ? '🛡️ Blok' : '🏹 Ok'}</span>
+                  <strong>{st.blockedHits && st.blockedHits > 0 ? st.blockedHits : st.arrowsFired}</strong>
                 </div>
               </div>
               <div className="chronicle-tactic-tag">
                 ⭐ Belirleyici Komuta: <strong>{st.decisiveTactic}</strong>
+                {st.damageMitigated && st.damageMitigated > 0 ? (
+                  <span> • 🛡️ {st.damageMitigated} Hasar Engellendi</span>
+                ) : null}
               </div>
             </div>
           )}
