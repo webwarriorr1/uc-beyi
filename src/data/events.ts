@@ -262,7 +262,9 @@ export function buildDynamicBilgeQuestPatch(
   const rankDef = getRankDef(state.rank);
   const otagBonus =
     state.buildings.otag === 1 ? 2 : state.buildings.otag === 2 ? 4 : state.buildings.otag >= 3 ? 7 : 0;
-  const squadCap = rankDef.baseCap + otagBonus;
+  const kislaLv = state.buildings.kisla || 0;
+  const kislaBonus = kislaLv === 1 ? 3 : kislaLv === 2 ? 6 : kislaLv >= 3 ? 10 : 0;
+  const squadCap = rankDef.baseCap + otagBonus + kislaBonus;
   const totalBuildings = Object.values(state.buildings).reduce((a, b) => a + b, 0);
 
   if (q.id === 'npc_bilge_fame') {
@@ -276,7 +278,7 @@ export function buildDynamicBilgeQuestPatch(
       shortObjective: `Namını ${targetNam} seviyesine çıkar (Mevcut: ${state.nam})`,
       description: `"Oğul, şimdiden ${state.nam} Nam topladın ama büyük beyler henüz adını fısıldar. Yeni zaferler, turnuvalar ve imarla Namını ${targetNam}’e çıkar ki atalarının duası göğe ulaşsın!"`,
       rewardAkce: 150 + getRankIndex(state.rank) * 25,
-      rewardNam: 28,
+      rewardNam: 14,
     };
   }
 
@@ -292,7 +294,7 @@ export function buildDynamicBilgeQuestPatch(
         shortObjective: `Bölüğünü en az ${targetSize} askere çıkar (Mevcut: ${state.soldiers.length})`,
         description: `"Bölüğün şu an ${state.soldiers.length} kişidir evlat; büyük kalelere yürümek için safları sıklaştır. Kendi obandan veya şehirlerden yiğit toplayıp bölüğünü ${targetSize} askere çıkar!"`,
         rewardAkce: 170,
-        rewardNam: 30,
+        rewardNam: 15,
       };
     }
     // If squad is already full/large, pivot to an uncompleted Oba building or Battle Victory trial!
@@ -306,7 +308,7 @@ export function buildDynamicBilgeQuestPatch(
         shortObjective: `Obandaki toplam bina seviyesini ${targetBld}’ye çıkar (Mevcut: ${totalBuildings})`,
         description: `"Bölüğün şimdiden kalabalıklaşmış evlat, ne güzel! Şimdi arkandaki ocağı sağlamlaştır: Bey Otağı’ndan 2 yapı seviyesi daha inşa edip obanı ${targetBld}. seviyeye yükselt!"`,
         rewardAkce: 185,
-        rewardNam: 34,
+        rewardNam: 16,
       };
     }
     return {
@@ -317,7 +319,7 @@ export function buildDynamicBilgeQuestPatch(
       shortObjective: 'Bundan sonra 3 yeni muharebe zaferi kazan',
       description: `"Ordun da oban da kemâle ermiş evlat! Şimdi çeliğini sınama vakti: bundan sonra 3 yeni muharebe zaferi kazan ki sınır boyu huzur bulsun."`,
       rewardAkce: 210,
-      rewardNam: 38,
+      rewardNam: 18,
     };
   }
 
@@ -414,9 +416,18 @@ export function buildSettlementNpcDialogue(
       if (q.minBattlesWon && state.battlesWon < q.minBattlesWon) return false;
       return true;
     };
-    const bilgeQuest = state.quests.find(
-      (q) => q.category === 'npc' && q.giverNodeId === 'player_oba' && !q.claimed && isUnlocked(q)
-    );
+    const bilgeQuest =
+      state.quests.find(
+        (q) =>
+          q.category === 'npc' &&
+          q.giverNodeId === 'player_oba' &&
+          q.accepted &&
+          q.completed &&
+          !q.claimed
+      ) ||
+      state.quests.find(
+        (q) => q.category === 'npc' && q.giverNodeId === 'player_oba' && !q.claimed && isUnlocked(q)
+      );
     const bilgeChoices: DialogueChoice[] = [];
     let bilgeText =
       state.season === 'sonbahar'
@@ -515,9 +526,18 @@ export function buildSettlementNpcDialogue(
     if (q.minBattlesWon && state.battlesWon < q.minBattlesWon) return false;
     return true;
   };
-  const npcQuest = state.quests.find(
-    (q) => q.category === 'npc' && q.giverNodeId === node.id && !q.claimed && isNpcQuestUnlocked(q)
-  );
+  const npcQuest =
+    state.quests.find(
+      (q) =>
+        q.category === 'npc' &&
+        q.giverNodeId === node.id &&
+        q.accepted &&
+        q.completed &&
+        !q.claimed
+    ) ||
+    state.quests.find(
+      (q) => q.category === 'npc' && q.giverNodeId === node.id && !q.claimed && isNpcQuestUnlocked(q)
+    );
 
   // Also check if player has a delivery quest targeted AT this city!
   const deliveryHere = state.quests.find(

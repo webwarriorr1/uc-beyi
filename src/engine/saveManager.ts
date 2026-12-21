@@ -114,6 +114,9 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
     if (!parsed.state.battleBuffs) {
       parsed.state.battleBuffs = { atkBoost: false, startKpBonus: 0 };
     }
+    if (parsed.state.buildings && typeof parsed.state.buildings.kisla !== 'number') {
+      parsed.state.buildings.kisla = 0;
+    }
     parsed.state.activeSkirmish = null;
     // Repair a past typo baked into older saves (enemy settlement names)
     parsed.state.nodes = (parsed.state.nodes || []).map((n) => ({

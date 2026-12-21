@@ -969,12 +969,16 @@ export function App() {
     );
     if (newlyCompleted) {
       sound.playQuestComplete();
-      showQuestBanner(
-        'completed',
-        newlyCompleted.title,
-        `Ödül hazır (+${newlyCompleted.rewardAkce}🪙, +${newlyCompleted.rewardNam} Nam) — Almak için dokun!`,
-        newlyCompleted.category
-      );
+      const turnInNodeId =
+        newlyCompleted.kind === 'deliver_letter' && newlyCompleted.targetNodeId
+          ? newlyCompleted.targetNodeId
+          : newlyCompleted.giverNodeId;
+      const turnInNode = state.nodes.find((n) => n.id === turnInNodeId);
+      const subText =
+        newlyCompleted.category === 'npc'
+          ? `Ödülü teslim almak için ${turnInNode?.name || 'yerleşke'} içinde ${newlyCompleted.giverName} yanına git!`
+          : `Ödül hazır (+${newlyCompleted.rewardAkce}🪙, +${newlyCompleted.rewardNam} Nam) — Almak için dokun!`;
+      showQuestBanner('completed', newlyCompleted.title, subText, newlyCompleted.category);
       return;
     }
 
@@ -2142,6 +2146,22 @@ export function App() {
                 flashSaveToast(`🏆 Görev Ödülü: +${cq.rewardAkce}🪙 Akçe • +${cq.rewardNam}👑 Nam`, 3000);
               }
               setState((s) => claimQuestReward(s, qid));
+            }}
+            onFocusQuestNode={(nodeId) => {
+              sound.playClick();
+              setSheet(null);
+              const target = state.nodes.find((n) => n.id === nodeId);
+              if (!target) return;
+              if (target.regionId !== state.activeRegionId) {
+                setSelectedNodeId(null);
+                setMapView('anatolia');
+                flashSaveToast(`📍 ${target.name} diğer bölgede — Anadolu haritasından geç!`, 2800);
+              } else if (state.currentNodeId === target.id && !inOpenField && target.walkable) {
+                handleEnterNode(target.id);
+              } else {
+                setMapView('region');
+                setSelectedNodeId(target.id);
+              }
             }}
             onResetGame={handleResetGame}
             onClose={() => setSheet(null)}

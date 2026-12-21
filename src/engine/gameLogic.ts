@@ -491,7 +491,7 @@ export function createInitialState(): GameState {
       createSoldier('alp', 'Turgut', false, { isCompanion: true, fromOwnOba: true }),
       createSoldier('kemankes', undefined, false, { fromOwnOba: true }),
     ],
-    buildings: { otag: 0, demirci: 0, ahir: 0, sifahane: 0, ambar: 0, sur: 0 },
+    buildings: { otag: 0, kisla: 0, demirci: 0, ahir: 0, sifahane: 0, ambar: 0, sur: 0 },
     tribes: JSON.parse(JSON.stringify(INITIAL_TRIBES)),
     worldFactions: JSON.parse(JSON.stringify(INITIAL_WORLD_FACTIONS)),
     worldNews: [
@@ -613,7 +613,56 @@ export function getSquadCap(state: GameState): number {
   const rankDef = RANKS.find((r) => r.id === state.rank) || RANKS[0];
   const otagBonus =
     state.buildings.otag === 1 ? 2 : state.buildings.otag === 2 ? 4 : state.buildings.otag >= 3 ? 7 : 0;
-  return rankDef.baseCap + otagBonus;
+  const kislaLv = state.buildings.kisla || 0;
+  const kislaBonus = kislaLv === 1 ? 3 : kislaLv === 2 ? 6 : kislaLv >= 3 ? 10 : 0;
+  return rankDef.baseCap + otagBonus + kislaBonus;
+}
+
+/**
+ * Returns the probability (0..100%) of a ranked unit being available to recruit,
+ * boosted significantly by the Oba Kışlası level! Basic 'acemi' is always 100%.
+ */
+export function getRankedRecruitChance(
+  state: GameState,
+  role: SoldierRole,
+  isOwnOba: boolean
+): number {
+  if (role === 'acemi') return 100;
+  const kislaLv = state.buildings.kisla || 0;
+  const isMidTier = role === 'alp' || role === 'kemankes';
+  if (isOwnOba) {
+    if (isMidTier) {
+      return kislaLv === 0 ? 40 : kislaLv === 1 ? 75 : kislaLv === 2 ? 95 : 100;
+    }
+    return kislaLv === 0 ? 20 : kislaLv === 1 ? 45 : kislaLv === 2 ? 75 : 95;
+  }
+  // Other cities / tribes also get a milder reputation boost from your Kışla training standards
+  if (isMidTier) {
+    return Math.min(95, 35 + kislaLv * 18);
+  }
+  return Math.min(85, 18 + kislaLv * 18);
+}
+
+/** Deterministic daily availability roll per settlement + role so UI never flickers within the same day! */
+export function isRankedRecruitAvailableToday(
+  state: GameState,
+  nodeId: string,
+  role: SoldierRole
+): boolean {
+  if (role === 'acemi') return true;
+  const node = state.nodes.find((n) => n.id === nodeId);
+  const isOwnOba = node?.id === 'player_oba' || node?.type === 'oba';
+  const chance = getRankedRecruitChance(state, role, isOwnOba);
+  if (chance >= 100) return true;
+
+  const seedStr = `${state.day}_${nodeId}_${role}_${state.buildings.kisla || 0}`;
+  let h = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const roll = (Math.abs(h) % 100);
+  return roll < chance;
 }
 
 export function getDailyUpkeep(state: GameState): { akce: number; azik: number; kereste: number } {
@@ -743,9 +792,10 @@ export function getAlliancePressureInfo(
 
 export function meetsRankRequirements(state: GameState, rankDef: RankDef): boolean {
   if (state.nam < rankDef.minNam) return false;
+  if (rankDef.minAkce && state.akce < rankDef.minAkce) return false;
+  if (rankDef.minObaLevels && getTotalObaLevel(state) < rankDef.minObaLevels) return false;
   if (rankDef.minBattles && state.battlesWon < rankDef.minBattles) return false;
   if (rankDef.minStrongholds && getConqueredStrongholdsCount(state) < rankDef.minStrongholds) return false;
-  if (rankDef.minObaLevels && getTotalObaLevel(state) < rankDef.minObaLevels) return false;
   return true;
 }
 
@@ -2174,6 +2224,7 @@ export function recruitSoldier(
   const activeNode =
     state.nodes.find((n) => n.id === (sourceNodeId || state.insideNodeId || state.currentNodeId)) || null;
   const fromOwnOba = activeNode?.id === 'player_oba' || activeNode?.type === 'oba';
+  if (activeNode && !isRankedRecruitAvailableToday(state, activeNode.id, role)) return state;
   const cost = getRecruitCost(role, fromOwnOba);
   if (state.akce < cost) return state;
   if (def.requiresBuilding && state.buildings[def.requiresBuilding.id] < def.requiresBuilding.level) {
@@ -2562,45 +2613,51 @@ export function resolveTournamentResult(
   roundsCleared = 0
 ): GameState {
   if (won) {
-    const prize = wager === 0 ? 40 : wager === 40 ? 115 : 230;
-    const namGain = wager === 0 ? 10 : wager === 40 ? 18 : 28;
-    let next = syncRankAndQuests({
+    const netGain = wager <= 0 ? 40 : Math.round(40 + wager * 1.85);
+    const namGain = wager <= 0 ? 6 : Math.min(22, 8 + Math.round(wager / 30));
+    const prevReadyIds = new Set(
+      state.quests.filter((q) => q.kind === 'win_tournament' && q.completed).map((q) => q.id)
+    );
+    const next = syncRankAndQuests({
       ...state,
-      akce: state.akce + prize - wager,
+      akce: state.akce + netGain,
       nam: state.nam + namGain,
       moral: Math.min(100, state.moral + 8),
       tournamentsWon: (state.tournamentsWon || 0) + 1,
       lastTournamentDay: state.day,
       logs: addLog(
         state,
-        `🏆 ${cityName} 3 Aşamalı Turnuva Şampiyonu! (+${prize - wager} net Akçe, +${namGain} Nam)`,
+        `🏆 ${cityName} 3 Aşamalı Turnuva Şampiyonu! (+${netGain} net Akçe, +${namGain} Nam)`,
         'good'
       ),
     });
 
-    // Immediately award any accepted city-lord tournament quest completed by this victory (fixes missing Akçe/Nam reward!)
-    const readyTourneyQuests = next.quests.filter(
-      (q) => q.kind === 'win_tournament' && q.accepted && q.completed && !q.claimed
+    // Do NOT auto-claim NPC tournament quests: remind player to return to the quest-giver character to collect the reward!
+    const newlyReadyTourney = next.quests.filter(
+      (q) =>
+        q.category === 'npc' &&
+        q.kind === 'win_tournament' &&
+        q.accepted &&
+        q.completed &&
+        !q.claimed &&
+        !prevReadyIds.has(q.id)
     );
-    for (const tq of readyTourneyQuests) {
-      const rewardItem = tq.rewardItemId ? EQUIPMENT_CATALOG.find((e) => e.id === tq.rewardItemId) : undefined;
-      next = claimQuestReward(next, tq.id);
-      next.lastAutoClaimedQuest = {
-        title: tq.title,
-        akce: tq.rewardAkce,
-        nam: tq.rewardNam,
-        itemName: rewardItem?.name,
-        ts: Date.now() + Math.random(),
-      };
+    if (newlyReadyTourney.length > 0) {
+      const tq = newlyReadyTourney[0];
+      next.logs = addLog(
+        next,
+        `🗣️ «${tq.title}» tamamlandı! Ödülünü teslim almak için ${tq.giverName} yanına git!`,
+        'good'
+      );
     }
     return next;
   }
-  const consolationNam = roundsCleared >= 2 ? 5 : roundsCleared === 1 ? 2 : 0;
+  const consolationNam = roundsCleared >= 2 ? 3 : roundsCleared === 1 ? 1 : 0;
   return syncRankAndQuests({
     ...state,
     akce: Math.max(0, state.akce - wager),
     nam: state.nam + consolationNam,
-    moral: Math.max(10, state.moral - (roundsCleared >= 2 ? 2 : 4)),
+    moral: Math.max(10, nextMoralOnLoss(state.moral, roundsCleared)),
     lastTournamentDay: state.day,
     logs: addLog(
       state,
@@ -2608,6 +2665,10 @@ export function resolveTournamentResult(
       'warn'
     ),
   });
+}
+
+function nextMoralOnLoss(moral: number, roundsCleared: number): number {
+  return Math.max(10, moral - (roundsCleared >= 2 ? 2 : 4));
 }
 
 export function completeUcBeyiFinale(
@@ -3166,16 +3227,58 @@ export function getTacticalGuidance(state: GameState): {
   targetNodeId?: string;
   claimQuestId?: string;
 } {
-  // 1. Ready-to-claim reward ALWAYS gets immediate 1-tap priority!
-  const readyQuest = state.quests.find((q) => q.accepted && q.completed && !q.claimed);
-  if (readyQuest) {
+  // 1A. Main Story chapter reward ready -> 1-tap claim
+  const readyMainQuest = state.quests.find(
+    (q) => q.category === 'main' && q.accepted && q.completed && !q.claimed
+  );
+  if (readyMainQuest) {
     return {
-      headline: `✅ Ödül Hazır: ${readyQuest.title}`,
-      advice: `+${readyQuest.rewardAkce} Akçe • +${readyQuest.rewardNam} Nam${readyQuest.rewardItemId ? ' • 🎁 Ekipman' : ''} — Tek dokunuşla al!`,
+      headline: `✅ Bölüm Tamam: ${readyMainQuest.title}`,
+      advice: `+${readyMainQuest.rewardAkce} Akçe • +${readyMainQuest.rewardNam} Nam${readyMainQuest.rewardItemId ? ' • 🎁 Ekipman' : ''} — Tek dokunuşla al!`,
       ctaLabel: 'Ödülü Al',
       actionType: 'claim',
-      claimQuestId: readyQuest.id,
+      claimQuestId: readyMainQuest.id,
     };
+  }
+
+  // 1B. Completed NPC character quest -> MUST visit the quest-giver character to collect the reward in person!
+  const readyNpcQuest = state.quests.find(
+    (q) => q.category === 'npc' && q.accepted && q.completed && !q.claimed
+  );
+  if (readyNpcQuest) {
+    const turnInNodeId =
+      readyNpcQuest.kind === 'deliver_letter' && readyNpcQuest.targetNodeId
+        ? readyNpcQuest.targetNodeId
+        : readyNpcQuest.giverNodeId;
+    const turnInNode = state.nodes.find((n) => n.id === turnInNodeId);
+    const inField = !!(state.playerMapPos && state.playerMapPos.regionId === state.activeRegionId);
+    if (turnInNode) {
+      if (turnInNode.regionId !== state.activeRegionId) {
+        const reg = REGIONS.find((r) => r.id === turnInNode.regionId);
+        return {
+          headline: `🗣️ Ödül İçin Dön: ${readyNpcQuest.giverName}`,
+          advice: `Anadolu’dan ${reg?.name || 'bölgeye'} geçip ${turnInNode.name} içinde ödülünü teslim al!`,
+          ctaLabel: 'Anadolu →',
+          actionType: 'anatolia',
+        };
+      }
+      if (state.currentNodeId === turnInNode.id && !inField && turnInNode.walkable) {
+        return {
+          headline: `🗣️ Ödül Hazır: ${readyNpcQuest.giverName}`,
+          advice: `${turnInNode.name} içine girip ${readyNpcQuest.giverName} ile konuşarak ödülünü teslim al!`,
+          ctaLabel: 'İçeri Gir',
+          actionType: 'enter_current',
+          targetNodeId: turnInNode.id,
+        };
+      }
+      return {
+        headline: `🗣️ Ödül İçin Git: ${readyNpcQuest.giverName}`,
+        advice: `${turnInNode.name} yerleşkesine gidip ${readyNpcQuest.giverName} yanından ödülünü al!`,
+        ctaLabel: 'Göster →',
+        actionType: 'focus_node',
+        targetNodeId: turnInNode.id,
+      };
+    }
   }
 
   const allMain = state.quests.filter((q) => q.category === 'main');
@@ -3385,7 +3488,7 @@ export function getTacticalGuidance(state: GameState): {
     advice:
       state.rank === 'sultan'
         ? `Anadolu’da sancağın yükseliyor • Kalan düşman noktası: ${remainingEnemies}`
-        : `Sıradaki büyük hedef: Anadolu Sultanı makamı (1200 Nam, 20 Zafer, 6 Fetih)!`,
+        : `Sıradaki büyük hedef: Anadolu Sultanı makamı (1850 Nam, 1800 Akçe, 13 Oba Yapı, 6 Fetih)!`,
     ctaLabel: 'Karakter',
     actionType: 'quests',
   };

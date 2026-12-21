@@ -17,6 +17,7 @@ export type SoldierRole =
   | 'acemi'
   | 'alp'
   | 'kemankes'
+  | 'usta_kemankes'
   | 'akinci'
   | 'sipahi'
   | 'bolukbasi';
@@ -81,7 +82,7 @@ export interface SkirmishTarget {
   raidNodeId?: string;
 }
 
-export type BuildingId = 'otag' | 'demirci' | 'ahir' | 'sifahane' | 'ambar' | 'sur';
+export type BuildingId = 'otag' | 'kisla' | 'demirci' | 'ahir' | 'sifahane' | 'ambar' | 'sur';
 export type TribeId = 'bozok' | 'kizilkaya' | 'yaylaci';
 export type CompanionId = 'turgut' | 'lokman' | 'kaya' | 'yunus' | 'balaban' | 'gokce';
 export type WorldFactionId = 'germiyan' | 'karaman' | 'bizans' | 'ilhanli' | 'selcuklu' | 'ahiler';

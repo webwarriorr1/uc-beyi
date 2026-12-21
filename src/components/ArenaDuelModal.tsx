@@ -20,6 +20,8 @@ interface TournamentOpponent {
   hp: number;
   dmgBonus: number;
   feintChance: number;
+  hideTelegraphChance: number;
+  adaptChance: number;
   armorColor: string;
   trimColor: string;
 }
@@ -44,34 +46,46 @@ const TELEGRAPHS: Record<Move, string> = {
   hamle: 'Rakip kılıç ucunu doğrudan göğsüne doğrulttu, ileri atılmaya hazırlanıyor!',
 };
 
+const HIDDEN_TELEGRAPHS: string[] = [
+  'Rakip gardını saklıyor — omuzlarından hangi hamleyi yapacağı kestirilemiyor!',
+  'Rakip kılıcını merkezde sabit tutuyor; ani bir karşı hamleye ya da aldatmaya hazır!',
+  'Rakip soğukkanlı adımlarla etrafında dönüyor — niyetini gizliyor!',
+];
+
 function buildTournamentLadder(rankTierIdx: number): TournamentOpponent[] {
-  const baseHp = 84 + rankTierIdx * 12;
-  const baseDmg = rankTierIdx * 2;
+  const baseHp = 96 + rankTierIdx * 15;
+  const baseDmg = 3 + rankTierIdx * 2;
   return [
     {
       stageLabel: '1. TUR • ELEME',
       name: rankTierIdx >= 3 ? 'Subaşı Talim Çavuşu' : 'Söğütlü Demirci Kalfa',
       hp: baseHp,
       dmgBonus: baseDmg,
-      feintChance: 0.16,
+      feintChance: 0.28,
+      hideTelegraphChance: 0.2,
+      adaptChance: 0.25,
       armorColor: '#1e3a8a',
       trimColor: '#cbd5e1',
     },
     {
       stageLabel: '2. TUR • YARI FİNAL',
       name: rankTierIdx >= 3 ? 'Tekfur Kılıç Ustası' : 'Karahisar Kılıç Çavuşu',
-      hp: Math.round(baseHp * 1.22),
-      dmgBonus: baseDmg + 4,
-      feintChance: 0.25,
+      hp: Math.round(baseHp * 1.28),
+      dmgBonus: baseDmg + 5,
+      feintChance: 0.4,
+      hideTelegraphChance: 0.3,
+      adaptChance: 0.35,
       armorColor: '#581c87',
       trimColor: '#e9d5ff',
     },
     {
       stageLabel: '3. TUR • BÜYÜK FİNAL',
       name: rankTierIdx >= 4 ? 'İmparatorluk Hassa Şampiyonu' : 'Bozkır Başpehlivanı Sungur',
-      hp: Math.round(baseHp * 1.46),
-      dmgBonus: baseDmg + 8,
-      feintChance: 0.34,
+      hp: Math.round(baseHp * 1.56),
+      dmgBonus: baseDmg + 10,
+      feintChance: 0.5,
+      hideTelegraphChance: 0.38,
+      adaptChance: 0.46,
       armorColor: '#7f1d1d',
       trimColor: '#fde047',
     },
@@ -80,6 +94,10 @@ function buildTournamentLadder(rankTierIdx: number): TournamentOpponent[] {
 
 function pickMove(): Move {
   return ALL_MOVES[Math.floor(Math.random() * ALL_MOVES.length)];
+}
+
+function pickCountersTo(targetMove: Move): Move[] {
+  return ALL_MOVES.filter((m) => MOVE_META[m].beats.includes(targetMove));
 }
 
 export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
@@ -93,18 +111,26 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
   const [roundIdx, setRoundIdx] = useState(0);
   const currentOpp = ladder[Math.min(roundIdx, ladder.length - 1)];
 
-  const heroMaxHp = 112 + rankTierIdx * 14 + (state.equipped.armor?.defBonus || 0) * 2;
+  const heroMaxHp = 110 + rankTierIdx * 13 + (state.equipped.armor?.defBonus || 0) * 2;
+  const maxWager =
+    state.akce <= 0
+      ? 0
+      : Math.min(state.akce, Math.max(Math.min(state.akce, 60), Math.floor((state.akce * 0.6) / 5) * 5));
+  const defaultWager = Math.min(maxWager, Math.floor((state.akce * 0.2) / 5) * 5);
+
   const [phase, setPhase] = useState<'wager' | 'duel' | 'round_win' | 'done'>('wager');
-  const [wager, setWager] = useState<number>(0);
+  const [wager, setWager] = useState<number>(defaultWager);
   const [playerHp, setPlayerHp] = useState(heroMaxHp);
   const [enemyHp, setEnemyHp] = useState(currentOpp.hp);
   const [nextEnemyMove, setNextEnemyMove] = useState<Move>(() => pickMove());
-  const [shownHintMove, setShownHintMove] = useState<Move>(() => pickMove());
+  const [telegraphText, setTelegraphText] = useState<string>(() => TELEGRAPHS[pickMove()]);
   const [roundLog, setRoundLog] = useState<string>('Meydan suskun... İlk hamleni seç!');
   const [locked, setLocked] = useState(false);
   const [roundsCleared, setRoundsCleared] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const recentPlayerMovesRef = useRef<Move[]>([]);
+  const lastEnemyMoveRef = useRef<Move | null>(null);
   const pSwingRef = useRef(0);
   const eSwingRef = useRef(0);
   const pHitRef = useRef(0);
@@ -117,22 +143,52 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
   const heroAtkBonus =
     (state.equipped.weapon?.atkBonus || 0) + (state.companions?.includes('turgut') ? 3 : 0);
 
-  const rollNextRound = (feintChance: number) => {
-    const actual = pickMove();
-    const truthful = Math.random() >= feintChance;
+  const rollNextRound = (opp: TournamentOpponent) => {
+    const history = recentPlayerMovesRef.current;
+    let actual: Move;
+    // Unpredictable adaptive AI: reads repeated player habits & mixes sudden unexpected counters!
+    if (history.length > 0 && Math.random() < opp.adaptChance) {
+      const targetRead =
+        history.length >= 2 && history[history.length - 1] === history[history.length - 2]
+          ? history[history.length - 1]
+          : history[Math.floor(Math.random() * history.length)];
+      const counters = pickCountersTo(targetRead);
+      actual = counters[Math.floor(Math.random() * counters.length)] || pickMove();
+    } else {
+      // Avoid monotonous repeats while keeping true unpredictability
+      let candidate = pickMove();
+      if (candidate === lastEnemyMoveRef.current && Math.random() < 0.65) {
+        const others = ALL_MOVES.filter((m) => m !== lastEnemyMoveRef.current);
+        candidate = others[Math.floor(Math.random() * others.length)];
+      }
+      actual = candidate;
+    }
+    lastEnemyMoveRef.current = actual;
     setNextEnemyMove(actual);
-    setShownHintMove(truthful ? actual : pickMove());
+
+    if (Math.random() < opp.hideTelegraphChance) {
+      setTelegraphText(HIDDEN_TELEGRAPHS[Math.floor(Math.random() * HIDDEN_TELEGRAPHS.length)]);
+    } else if (Math.random() < opp.feintChance) {
+      const fakeChoices = ALL_MOVES.filter((m) => m !== actual);
+      const fake = fakeChoices[Math.floor(Math.random() * fakeChoices.length)];
+      setTelegraphText(TELEGRAPHS[fake]);
+    } else {
+      setTelegraphText(TELEGRAPHS[actual]);
+    }
   };
 
   const beginTournament = (chosenWager: number) => {
+    const safeWager = Math.max(0, Math.min(maxWager, Math.round(chosenWager)));
     sound.playHorn();
-    setWager(chosenWager);
+    recentPlayerMovesRef.current = [];
+    lastEnemyMoveRef.current = null;
+    setWager(safeWager);
     setRoundIdx(0);
     setRoundsCleared(0);
     setPlayerHp(heroMaxHp);
     setEnemyHp(ladder[0].hp);
-    rollNextRound(ladder[0].feintChance);
-    setRoundLog(`1. Tur başladı! Rakibin ${ladder[0].name} — duruşunu okuyup hamleni seç!`);
+    rollNextRound(ladder[0]);
+    setRoundLog(`1. Tur başladı! Rakibin ${ladder[0].name} — sert ve öngörülemez bir dövüş seni bekliyor!`);
     setPhase('duel');
   };
 
@@ -141,11 +197,11 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
     const nextOpp = ladder[nextIdx];
     if (!nextOpp) return;
     sound.playHorn();
-    const recoveredHp = Math.min(heroMaxHp, playerHp + Math.round(heroMaxHp * 0.38));
+    const recoveredHp = Math.min(heroMaxHp, playerHp + Math.round(heroMaxHp * 0.3));
     setRoundIdx(nextIdx);
     setPlayerHp(recoveredHp);
     setEnemyHp(nextOpp.hp);
-    rollNextRound(nextOpp.feintChance);
+    rollNextRound(nextOpp);
     setRoundLog(`${nextOpp.stageLabel}: ${nextOpp.name} meydana çıktı!`);
     setPhase('duel');
   };
@@ -153,6 +209,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
   const playMove = (playerMove: Move) => {
     if (locked || phase !== 'duel') return;
     setLocked(true);
+    recentPlayerMovesRef.current = [...recentPlayerMovesRef.current.slice(-4), playerMove];
 
     const enemyMove = nextEnemyMove;
     pSwingRef.current = 1;
@@ -167,22 +224,22 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
     const enemyWins = MOVE_META[enemyMove].beats.includes(playerMove);
 
     if (playerWins) {
-      const dmg = Math.round((24 + heroAtkBonus * 0.72) * MOVE_META[playerMove].dmgMult);
+      const dmg = Math.round((22 + heroAtkBonus * 0.65) * MOVE_META[playerMove].dmgMult);
       newEHp = Math.max(0, enemyHp - dmg);
       eHitRef.current = 1;
       if (playerMove === 'kalkan') sound.playShieldBlock();
       else sound.playSword();
       setRoundLog(`🔥 MÜTHİŞ! ${MOVE_META[playerMove].label} ile rakibin ${MOVE_META[enemyMove].label} hamlesini kırdın (-${dmg} Can)!`);
     } else if (enemyWins) {
-      const rawDmg = Math.round((20 + currentOpp.dmgBonus) * MOVE_META[enemyMove].dmgMult);
-      const dmg = playerMove === 'kalkan' ? Math.round(rawDmg * 0.8) : rawDmg;
+      const rawDmg = Math.round((23 + currentOpp.dmgBonus) * MOVE_META[enemyMove].dmgMult);
+      const dmg = playerMove === 'kalkan' ? Math.round(rawDmg * 0.82) : rawDmg;
       newPHp = Math.max(0, playerHp - dmg);
       pHitRef.current = 1;
       sound.playSword();
       setRoundLog(`💥 Rakip ${MOVE_META[enemyMove].label} ile açık buldu (-${dmg} Can)!`);
     } else {
-      const pDmg = 10 + Math.round(heroAtkBonus * 0.3);
-      const eDmg = playerMove === 'kalkan' ? Math.max(4, Math.round((9 + currentOpp.dmgBonus * 0.35) * 0.6)) : 9 + Math.round(currentOpp.dmgBonus * 0.35);
+      const pDmg = 9 + Math.round(heroAtkBonus * 0.28);
+      const eDmg = playerMove === 'kalkan' ? Math.max(5, Math.round((11 + currentOpp.dmgBonus * 0.4) * 0.65)) : 11 + Math.round(currentOpp.dmgBonus * 0.4);
       newEHp = Math.max(0, enemyHp - pDmg);
       newPHp = Math.max(0, playerHp - eDmg);
       pHitRef.current = 0.6;
@@ -214,7 +271,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
         }
         setLocked(false);
       } else {
-        rollNextRound(currentOpp.feintChance);
+        rollNextRound(currentOpp);
         setLocked(false);
       }
     }, 520);
@@ -319,51 +376,120 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
           )}
         </div>
 
-        {phase === 'wager' && (
-          <>
-            <p className="item-desc">
-              Şehir meydanında <strong>3 aşamalı eleme turnuvası</strong>! Eleme, Yarı Final ve Büyük Final rakiplerini arka arkaya devirip şampiyon ol.
-            </p>
-            <div className="siege-stages-preview">
-              {ladder.map((opp, idx) => (
-                <span key={opp.name} className="siege-stage-pill">
-                  {idx + 1}. {opp.name} ({opp.hp} Can)
-                </span>
-              ))}
-            </div>
-            <div className="info-note" style={{ fontSize: 11 }}>
-              <strong>5 Taktik Hamlesi:</strong> Hızlı Kesik, Kalkan Siperi, Ağır Yatağan, Aldatma ve Karşı Hamle. Dövüşte rakibin duruşunu okuyup sezginle karşılık ver!
-            </div>
-            <div className="camp-grid">
-              <button className="camp-card" onClick={() => beginTournament(0)}>
-                <strong>Ücretsiz Meydan Okuma</strong>
-                <small>Şampiyon Ödülü: +40 Akçe & +12 Nam (Kayıp riski yok)</small>
+        {phase === 'wager' && (() => {
+          const p10 = Math.min(maxWager, Math.max(5, Math.floor((state.akce * 0.1) / 5) * 5));
+          const p25 = Math.min(maxWager, Math.max(10, Math.floor((state.akce * 0.25) / 5) * 5));
+          const p50 = Math.min(maxWager, Math.max(15, Math.floor((state.akce * 0.5) / 5) * 5));
+          const previewNet = wager <= 0 ? 40 : Math.round(40 + wager * 1.85);
+          const previewNam = wager <= 0 ? 6 : Math.min(22, 8 + Math.round(wager / 30));
+          const stepSize = maxWager >= 100 ? 10 : 5;
+          return (
+            <>
+              <p className="item-desc">
+                Şehir meydanında <strong>3 aşamalı çetin eleme turnuvası</strong>! Rakipler alışkanlıklarını okur, gardını gizler ve sert aldatmalar yapar.
+              </p>
+              <div className="siege-stages-preview">
+                {ladder.map((opp, idx) => (
+                  <span key={opp.name} className="siege-stage-pill">
+                    {idx + 1}. {opp.name} ({opp.hp} Can)
+                  </span>
+                ))}
+              </div>
+              <div className="info-note" style={{ fontSize: 11 }}>
+                <strong>5 Taktik Hamlesi:</strong> Hızlı Kesik, Kalkan Siperi, Ağır Yatağan, Aldatma ve Karşı Hamle. Rakipler her tur tahmin edilmesi güç hamleler seçer!
+              </div>
+
+              {/* Adjustable & Wealth-Proportional Wager Picker */}
+              <div className="wager-box">
+                <div className="wager-head">
+                  <span>🪙 Turnuva Bahsi (Hazine: {state.akce}🪙)</span>
+                  <strong className="pos">{wager === 0 ? 'Ücretsiz (0🪙)' : `${wager} Akçe`}</strong>
+                </div>
+
+                <div className="wager-presets">
+                  <button
+                    type="button"
+                    className={`wager-chip ${wager === 0 ? 'active' : ''}`}
+                    onClick={() => setWager(0)}
+                  >
+                    Ücretsiz
+                  </button>
+                  {state.akce >= 10 && (
+                    <>
+                      <button
+                        type="button"
+                        className={`wager-chip ${wager === p10 ? 'active' : ''}`}
+                        onClick={() => setWager(p10)}
+                      >
+                        %10 ({p10}🪙)
+                      </button>
+                      <button
+                        type="button"
+                        className={`wager-chip ${wager === p25 ? 'active' : ''}`}
+                        onClick={() => setWager(p25)}
+                      >
+                        %25 ({p25}🪙)
+                      </button>
+                      <button
+                        type="button"
+                        className={`wager-chip ${wager === p50 ? 'active' : ''}`}
+                        onClick={() => setWager(p50)}
+                      >
+                        %50 ({p50}🪙)
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {maxWager >= 5 && (
+                  <div className="wager-slider-row">
+                    <button
+                      type="button"
+                      className="btn-sm secondary"
+                      disabled={wager <= 0}
+                      onClick={() => setWager((w) => Math.max(0, w - stepSize))}
+                    >
+                      -{stepSize}
+                    </button>
+                    <input
+                      type="range"
+                      min={0}
+                      max={maxWager}
+                      step={5}
+                      value={wager}
+                      onChange={(e) => setWager(Number(e.target.value))}
+                      className="wager-range"
+                    />
+                    <button
+                      type="button"
+                      className="btn-sm secondary"
+                      disabled={wager >= maxWager}
+                      onClick={() => setWager((w) => Math.min(maxWager, w + stepSize))}
+                    >
+                      +{stepSize}
+                    </button>
+                  </div>
+                )}
+
+                <div className="wager-reward-preview">
+                  <span>🏆 Şampiyon Ödülü:</span>
+                  <strong>+{previewNet} net Akçe • +{previewNam} Nam</strong>
+                </div>
+              </div>
+
+              <button className="btn-primary full" onClick={() => beginTournament(wager)}>
+                <Swords size={16} />{' '}
+                {wager === 0 ? 'Ücretsiz Meydan Okumaya Çık!' : `${wager}🪙 Bahisle Turnuvaya Gir!`}
               </button>
-              <button
-                className="camp-card"
-                disabled={state.akce < 40}
-                onClick={() => beginTournament(40)}
-              >
-                <strong>Orta Bahis (40 Akçe)</strong>
-                <small>Şampiyon Ödülü: +75 net Akçe & +20 Nam</small>
-              </button>
-              <button
-                className="camp-card"
-                disabled={state.akce < 80}
-                onClick={() => beginTournament(80)}
-              >
-                <strong>Büyük Bey Bahsi (80 Akçe)</strong>
-                <small>Şampiyon Ödülü: +150 net Akçe & +32 Nam!</small>
-              </button>
-            </div>
-          </>
-        )}
+            </>
+          );
+        })()}
 
         {phase === 'round_win' && (
           <div className="chronicle-section" style={{ marginTop: 6 }}>
             <div className="chronicle-title pos">🏆 {currentOpp.stageLabel} GEÇİLDİ!</div>
             <p className="item-desc" style={{ margin: 0 }}>
-              <strong>{currentOpp.name}</strong> diz çöktü! Meydan senin adını haykırıyor. Soluklanıp (<strong>+%38 Can</strong>) sıradaki daha zorlu rakibin karşısına çık!
+              <strong>{currentOpp.name}</strong> diz çöktü! Meydan senin adını haykırıyor. Soluklanıp (<strong>+%30 Can</strong>) sıradaki daha zorlu rakibin karşısına çık!
             </p>
             <div className="res-highlight info">
               ⚔️ Sıradaki Rakip: <strong>{ladder[roundIdx + 1]?.name}</strong> ({ladder[roundIdx + 1]?.hp} Can)
@@ -400,7 +526,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
 
             {phase === 'duel' ? (
               <>
-                <div className="arena-telegraph">👁️ {TELEGRAPHS[shownHintMove]}</div>
+                <div className="arena-telegraph">👁️ {telegraphText}</div>
                 {/* 5 pure tactical moves — NO counter-hints printed underneath during combat! */}
                 <div className="arena-moves arena-moves-5">
                   <button className="order-btn" disabled={locked} onClick={() => playMove('hizli')}>

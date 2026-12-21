@@ -225,7 +225,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     if (s.isHero || s.role === 'bey') {
       return { unitClass: heroIsMounted ? 'cavalry' : 'infantry', mounted: heroIsMounted, ranged: false };
     }
-    if (s.role === 'kemankes') {
+    if (s.role === 'kemankes' || s.role === 'usta_kemankes') {
       return { unitClass: 'archer', mounted: false, ranged: true };
     }
     if (s.role === 'akinci' || s.role === 'sipahi') {

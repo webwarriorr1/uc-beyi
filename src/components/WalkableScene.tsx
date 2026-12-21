@@ -81,6 +81,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
   const lordQuestIcon = useMemo<'!' | '?' | null>(() => {
     const turnIn = state.quests.find(
       (q) =>
+        q.category === 'npc' &&
         q.accepted &&
         !q.claimed &&
         q.completed &&
@@ -142,7 +143,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         {
           id: 'forge',
           x: 0.62,
-          label: 'Asker Ocağı & Çarşı',
+          label: (state.buildings.kisla || 0) > 0 ? `Oba Kışlası (Sv.${state.buildings.kisla})` : 'Oba Kışlası & Asker Ocağı',
           actionLabel: 'Asker Topla (Sadık Er)',
           action: 'open_recruit',
           npc: { robeColor: '#44403c', trimColor: '#d97706' },
@@ -273,7 +274,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       }
     );
     return citySpots;
-  }, [node, state.tribes, state.buildings.otag, lordQuestIcon, bilgeQuestIcon, unrecruitedCompanion]);
+  }, [node, state.tribes, state.buildings.otag, state.buildings.kisla, lordQuestIcon, bilgeQuestIcon, unrecruitedCompanion]);
 
   const hotspotsRef = useRef(hotspots);
   hotspotsRef.current = hotspots;
