@@ -14,6 +14,7 @@ export type InteriorAction =
   | 'talk_crier'
   | 'open_oba'
   | 'open_market'
+  | 'open_recruit'
   | 'open_camp'
   | 'open_diplomacy'
   | 'open_squad';
@@ -126,9 +127,9 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         {
           id: 'forge',
           x: 0.62,
-          label: 'Asker Ocağı & Demirci',
-          actionLabel: 'Asker Topla & Çarşı',
-          action: 'open_market',
+          label: 'Asker Ocağı & Çarşı',
+          actionLabel: 'Asker Topla (Sadık Er)',
+          action: 'open_recruit',
           npc: { robeColor: '#44403c', trimColor: '#d97706' },
         },
         {
@@ -202,7 +203,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         x: 0.72,
         label: 'Asker Ocağı & Demirci',
         actionLabel: 'Asker Al & Silah',
-        action: 'open_market',
+        action: 'open_recruit',
         npc: { robeColor: '#44403c', trimColor: '#f59e0b' },
       },
       {

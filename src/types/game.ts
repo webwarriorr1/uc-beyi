@@ -35,6 +35,8 @@ export interface Soldier {
   upkeepAkce: number;
   kills: number;
   isHero?: boolean;
+  isCompanion?: boolean;
+  fromOwnOba?: boolean;
 }
 
 export type TradeGoodId = 'tuz' | 'kurk' | 'hali' | 'baharat' | 'demir_kulce';

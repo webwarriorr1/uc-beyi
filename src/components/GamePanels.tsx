@@ -21,6 +21,8 @@ import {
   getDailyUpkeep,
   getForgeCost,
   getObaStageName,
+  getPromotableSoldiersCount,
+  getRecruitCost,
   getRelationLabel,
   getSquadCap,
   isQuestUnlocked,
@@ -38,7 +40,7 @@ import {
   TradeGoodId,
   TribeId,
 } from '../types/game';
-import { X, Check, Shield, Swords, Coins, Sparkles, Handshake, ArrowUpCircle } from 'lucide-react';
+import { X, Check, Swords, Coins, Sparkles, Handshake, ArrowUpCircle } from 'lucide-react';
 
 /* ---------- 1. CHARACTER DIALOGUE MODAL ---------- */
 export const DialogueModal: React.FC<{
@@ -527,33 +529,42 @@ function getUnitTypeMeta(
   return { icon: '⚔', label: 'Piyade' };
 }
 
-/* ---------- 4. SQUAD, 1-TAP RECRUIT & COMPANIONS SHEET ---------- */
+/* ---------- 4. SQUAD & COMPANIONS SHEET (Recruiting strictly via Settlements!) ---------- */
 export const SquadSheet: React.FC<{
   state: GameState;
-  canRecruitHere: boolean;
-  locationName: string;
-  initialTab?: 'troops' | 'recruit' | 'companions' | 'ascension';
-  onRecruit: (role: SoldierRole) => void;
+  initialTab?: 'troops' | 'companions' | 'ascension';
   onPromote: (soldierId: string, role: SoldierRole) => void;
   onRecruitCompanion: (id: CompanionId) => void;
   onClose: () => void;
 }> = ({
   state,
-  canRecruitHere,
-  locationName,
   initialTab = 'troops',
-  onRecruit,
   onPromote,
   onRecruitCompanion,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'troops' | 'recruit' | 'companions' | 'ascension'>(initialTab);
+  const [tab, setTab] = useState<'troops' | 'companions' | 'ascension'>(initialTab);
+  const [promoToast, setPromoToast] = useState<string | null>(null);
+  const [lastPromotedId, setLastPromotedId] = useState<string | null>(null);
   const cap = getSquadCap(state);
   const rankIdx = getRankIndex(state.rank);
   const curRank = RANKS[rankIdx] || RANKS[0];
   const nextRank = RANKS[rankIdx + 1];
   const myCompanions = state.companions || ['turgut'];
-  const recruitRoles: SoldierRole[] = ['acemi', 'alp', 'kemankes', 'akinci', 'sipahi', 'bolukbasi'];
+  const promotableCount = getPromotableSoldiersCount(state);
+
+  const handleQuickPromote = (soldierId: string, targetRole: SoldierRole) => {
+    const td = SOLDIER_ROLES[targetRole];
+    onPromote(soldierId, targetRole);
+    setLastPromotedId(soldierId);
+    setPromoToast(`🎖️ ${td.name} rütbesine terfi etti! (+6 Nam)`);
+    window.setTimeout(() => {
+      setLastPromotedId((cur) => (cur === soldierId ? null : cur));
+    }, 900);
+    window.setTimeout(() => {
+      setPromoToast((cur) => (cur === `🎖️ ${td.name} rütbesine terfi etti! (+6 Nam)` ? null : cur));
+    }, 2200);
+  };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -594,9 +605,7 @@ export const SquadSheet: React.FC<{
         <div className="tab-strip">
           <button className={tab === 'troops' ? 'active' : ''} onClick={() => setTab('troops')}>
             <Swords size={12} /> Bölük ({state.soldiers.length})
-          </button>
-          <button className={tab === 'recruit' ? 'active' : ''} onClick={() => setTab('recruit')}>
-            <Shield size={12} /> + Asker
+            {promotableCount > 0 && <span className="inline-promo-pill">↑{promotableCount}</span>}
           </button>
           <button className={tab === 'companions' ? 'active' : ''} onClick={() => setTab('companions')}>
             <Handshake size={12} /> Yoldaş ({myCompanions.length})
@@ -637,60 +646,6 @@ export const SquadSheet: React.FC<{
                       <li key={uIdx}>{u}</li>
                     ))}
                   </ul>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {tab === 'recruit' && (
-          <div className="scroll-list">
-            {canRecruitHere ? (
-              <div className="info-note">
-                📍 <strong>{locationName}</strong> konumundasın — hemen gönüllü toplayıp bölüğünü büyütebilirsin! Kapasite: <strong>{state.soldiers.length}/{cap}</strong>
-              </div>
-            ) : (
-              <div className="info-note" style={{ borderColor: 'rgba(248,113,113,0.45)', color: '#fecaca' }}>
-                ⚠️ Şu an <strong>{locationName}</strong> dış arazisindesin. Yeni asker toplamak için <strong>Senin Oban, Söğüt Şehri, Karahisar</strong> veya herhangi bir oba/hana uğra!
-              </div>
-            )}
-            {recruitRoles.map((rid) => {
-              const def = SOLDIER_ROLES[rid];
-              const unitMeta = getUnitTypeMeta(rid);
-              const rankLocked = !hasReachedRank(state.rank, def.minRank);
-              const reqRankDef = def.minRank ? getRankDef(def.minRank) : null;
-              const bldLocked =
-                !!def.requiresBuilding && state.buildings[def.requiresBuilding.id] < def.requiresBuilding.level;
-              const full = state.soldiers.length >= cap;
-              return (
-                <div key={rid} className="item-card" style={rankLocked ? { opacity: 0.72 } : undefined}>
-                  <div className="item-head">
-                    <div>
-                      <strong>{def.name}</strong>
-                      <small>{unitMeta.icon} {def.atk} • 🛡 {def.def} • ❤️ {def.maxHp} • {def.upkeepAkce}🪙/gün</small>
-                    </div>
-                    <button
-                      className="btn-sm primary"
-                      disabled={!canRecruitHere || full || rankLocked || bldLocked || state.akce < def.recruitCost}
-                      onClick={() => onRecruit(rid)}
-                    >
-                      {rankLocked && reqRankDef
-                        ? `🔒 ${reqRankDef.title}`
-                        : !canRecruitHere
-                          ? 'Şehir/Oba Gerek'
-                          : bldLocked
-                            ? `${BUILDINGS[def.requiresBuilding!.id].name} gerek`
-                            : full
-                              ? 'Bölük Dolu'
-                              : `Al ${def.recruitCost}🪙`}
-                    </button>
-                  </div>
-                  <p className="item-desc">
-                    {rankLocked && reqRankDef
-                      ? `🔒 ${reqRankDef.icon} ${reqRankDef.title} (${reqRankDef.minNam} Nam) rütbesine yükselince açılır. `
-                      : ''}
-                    {def.description}
-                  </p>
                 </div>
               );
             })}
@@ -742,17 +697,38 @@ export const SquadSheet: React.FC<{
 
         {tab === 'troops' && (
           <div className="scroll-list">
+            {promoToast && (
+              <div className="res-highlight good feedback-pop">
+                {promoToast}
+              </div>
+            )}
+            {promotableCount > 0 && !promoToast && (
+              <div className="res-highlight info" style={{ fontSize: 11.5 }}>
+                🎖️ <strong>{promotableCount} asker</strong> rütbe atlamaya hazır! Aşağıdan tek dokunuşla terfi ettirebilirsin.
+              </div>
+            )}
             {state.soldiers.map((s) => {
               const roleDef = SOLDIER_ROLES[s.role];
               const heroMounted = getRankDef(state.rank).mapMounted || !!state.equipped.mount;
               const unitMeta = getUnitTypeMeta(s.role, s.isHero, heroMounted);
-              const canPromo = s.xp >= s.maxXp && roleDef.promotesTo.length > 0;
+              const canPromo = !s.isHero && s.xp >= s.maxXp && roleDef.promotesTo.length > 0;
+              const isNamedMember = s.isHero || s.isCompanion || s.name === 'Turgut';
+              const displayName = isNamedMember ? s.name : roleDef.name;
+              const displaySub = isNamedMember
+                ? `${roleDef.name} • Ulufe: ${s.upkeepAkce} Akçe/gün`
+                : `${unitMeta.label} • Ulufe: ${s.upkeepAkce} Akçe/gün`;
               return (
-                <div key={s.id} className={`item-card ${s.isHero ? 'hero-card' : ''}`}>
+                <div
+                  key={s.id}
+                  className={`item-card ${s.isHero ? 'hero-card' : ''} ${canPromo ? 'promo-ready-card' : ''} ${lastPromotedId === s.id ? 'promoted-flash' : ''}`}
+                >
                   <div className="item-head">
                     <div>
-                      <strong>{s.name}</strong>
-                      <small>{roleDef.name} • Ulufe: {s.upkeepAkce} Akçe/gün</small>
+                      <strong>
+                        {displayName}
+                        {s.fromOwnOba && !s.isHero && <span className="loyal-tag">⛺ Sadık</span>}
+                      </strong>
+                      <small>{displaySub}</small>
                     </div>
                     <div className="stat-chips">
                       <span title={unitMeta.label}>{unitMeta.icon} {s.atk}</span>
@@ -785,7 +761,7 @@ export const SquadSheet: React.FC<{
                             key={targetRole}
                             className="btn-sm primary"
                             disabled={locked || state.akce < cost}
-                            onClick={() => onPromote(s.id, targetRole)}
+                            onClick={() => handleQuickPromote(s.id, targetRole)}
                           >
                             <ArrowUpCircle size={13} />{' '}
                             {locked
@@ -800,9 +776,9 @@ export const SquadSheet: React.FC<{
               );
             })}
             {state.soldiers.length < cap && (
-              <button className="btn-primary full" onClick={() => setTab('recruit')}>
-                + Yeni Asker Topla ({state.soldiers.length}/{cap})
-              </button>
+              <div className="info-note" style={{ fontSize: 11.5 }}>
+                ⛺ Yeni asker toplamak için <strong>kendi obana</strong> veya şehir/komşu oba yerleşkelerine gir. En sadık ve en uyumlu erler kendi obandan yetişir!
+              </div>
             )}
           </div>
         )}
@@ -815,16 +791,18 @@ export const SquadSheet: React.FC<{
 export const MarketSheet: React.FC<{
   state: GameState;
   node: MapNode;
+  initialTab?: 'trade' | 'recruit' | 'gear';
   onBuySupply: (kind: 'azik' | 'demir' | 'kereste', amount: number, cost: number) => void;
   onBuyGood: (id: TradeGoodId, price: number) => void;
   onSellGood: (id: TradeGoodId, price: number) => void;
   onBuyConsumable: (id: ConsumableId, discount: number) => void;
-  onRecruit: (role: SoldierRole) => void;
+  onRecruit: (role: SoldierRole, fromOwnOba: boolean) => void;
   onBuyEquip: (item: EquipmentItem, discount: number) => void;
   onClose: () => void;
 }> = ({
   state,
   node,
+  initialTab = 'trade',
   onBuySupply,
   onBuyGood,
   onSellGood,
@@ -833,8 +811,11 @@ export const MarketSheet: React.FC<{
   onBuyEquip,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'trade' | 'recruit' | 'gear'>('trade');
+  const [tab, setTab] = useState<'trade' | 'recruit' | 'gear'>(initialTab);
+  const [recruitFeedback, setRecruitFeedback] = useState<{ msg: string; key: number } | null>(null);
+  const [lastRecruitedRole, setLastRecruitedRole] = useState<SoldierRole | null>(null);
   const tribe = node.tribeId ? state.tribes[node.tribeId] : null;
+  const isOwnOba = node.id === 'player_oba' || node.type === 'oba';
   const yunusActive = state.companions?.includes('yunus');
   const rankDef = getRankDef(state.rank);
   const discount =
@@ -846,12 +827,37 @@ export const MarketSheet: React.FC<{
   const { used: cargoUsed, cap: cargoCap } = getCargoWeightAndCap(state);
   const cargoFull = cargoUsed + 2 > cargoCap;
 
-  const recruitableRoles: SoldierRole[] =
-    node.type === 'oba'
-      ? ['acemi', 'alp', 'kemankes']
-      : node.tribeId === 'bozok'
-        ? ['acemi', 'alp', 'akinci', 'sipahi']
-        : ['acemi', 'alp', 'kemankes', 'bolukbasi'];
+  // Own Oba offers ALL 6 unit classes (most loyal & harmonious!); other settlements offer limited regional pools
+  const recruitableRoles: SoldierRole[] = isOwnOba
+    ? ['acemi', 'alp', 'kemankes', 'akinci', 'sipahi', 'bolukbasi']
+    : node.tribeId === 'bozok'
+      ? ['acemi', 'akinci']
+      : node.tribeId === 'kizilkaya'
+        ? ['acemi', 'alp']
+        : node.tribeId === 'yaylaci'
+          ? ['acemi', 'kemankes']
+          : node.type === 'city'
+            ? ['acemi', 'alp', 'kemankes']
+            : ['acemi', 'alp'];
+
+  const handleRecruitClick = (rid: SoldierRole) => {
+    const def = SOLDIER_ROLES[rid];
+    onRecruit(rid, isOwnOba);
+    setLastRecruitedRole(rid);
+    const key = Date.now();
+    setRecruitFeedback({
+      key,
+      msg: isOwnOba
+        ? `✓ +1 ${def.name} kendi obandan birliğe katıldı! (⛺ Sadık Er: +10 Can, +2 Saldırı, +2 Dirlik)`
+        : `✓ +1 ${def.name} birliğe katıldı!`,
+    });
+    window.setTimeout(() => {
+      setLastRecruitedRole((cur) => (cur === rid ? null : cur));
+    }, 650);
+    window.setTimeout(() => {
+      setRecruitFeedback((cur) => (cur?.key === key ? null : cur));
+    }, 2400);
+  };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -974,26 +980,57 @@ export const MarketSheet: React.FC<{
 
         {tab === 'recruit' && (
           <div className="scroll-list">
-            <div className="info-note">Bölük Kapasitesi: <strong>{state.soldiers.length} / {cap}</strong></div>
+            <div className={`info-note ${recruitFeedback ? 'cap-pulse' : ''}`}>
+              Bölük Kapasitesi: <strong>{state.soldiers.length} / {cap}</strong>
+              {isOwnOba ? (
+                <div className="oba-recruit-bonus">
+                  ⛺ <strong>KENDİ OBANIN ASKER OCAĞI:</strong> Tüm birlik türleri açık • <strong>-%15 Maliyet</strong> • <strong>+10 Can, +2 Saldırı, +1 Zırh, +15 XP & +2 Dirlik</strong> (En sadık ve uyumlu erler!)
+                </div>
+              ) : (
+                <div className="other-recruit-note">
+                  Yöresel gönüllü listesi ({recruitableRoles.length} tür). En geniş kadro, en sadık ve uyumlu erler <strong>kendi obandan</strong> toplanır.
+                </div>
+              )}
+            </div>
+
+            {recruitFeedback && (
+              <div key={recruitFeedback.key} className="res-highlight good feedback-pop">
+                {recruitFeedback.msg}
+              </div>
+            )}
+
             {recruitableRoles.map((rid) => {
               const def = SOLDIER_ROLES[rid];
               const unitMeta = getUnitTypeMeta(rid);
+              const cost = getRecruitCost(rid, isOwnOba);
               const rankLocked = !hasReachedRank(state.rank, def.minRank);
               const reqRankDef = def.minRank ? getRankDef(def.minRank) : null;
               const bldLocked =
                 !!def.requiresBuilding && state.buildings[def.requiresBuilding.id] < def.requiresBuilding.level;
               const full = state.soldiers.length >= cap;
+              const bonusAtk = isOwnOba ? def.atk + 2 : def.atk;
+              const bonusDef = isOwnOba ? def.def + 1 : def.def;
+              const bonusHp = isOwnOba ? def.maxHp + 10 : def.maxHp;
               return (
-                <div key={rid} className="item-card" style={rankLocked ? { opacity: 0.72 } : undefined}>
+                <div
+                  key={rid}
+                  className={`item-card ${lastRecruitedRole === rid ? 'recruited-flash' : ''}`}
+                  style={rankLocked ? { opacity: 0.72 } : undefined}
+                >
                   <div className="item-head">
                     <div>
-                      <strong>{def.name}</strong>
-                      <small>{unitMeta.icon} {def.atk} • 🛡 {def.def} • ❤️ {def.maxHp} • {def.upkeepAkce}🪙/gün</small>
+                      <strong>
+                        {def.name}
+                        {isOwnOba && <span className="loyal-tag">⛺ Sadık</span>}
+                      </strong>
+                      <small>
+                        {unitMeta.icon} {bonusAtk} • 🛡 {bonusDef} • ❤️ {bonusHp} • {def.upkeepAkce}🪙/gün
+                      </small>
                     </div>
                     <button
                       className="btn-sm primary"
-                      disabled={full || rankLocked || bldLocked || state.akce < def.recruitCost}
-                      onClick={() => onRecruit(rid)}
+                      disabled={full || rankLocked || bldLocked || state.akce < cost}
+                      onClick={() => handleRecruitClick(rid)}
                     >
                       {rankLocked && reqRankDef
                         ? `🔒 ${reqRankDef.title}`
@@ -1001,7 +1038,9 @@ export const MarketSheet: React.FC<{
                           ? `${BUILDINGS[def.requiresBuilding!.id].name} gerek`
                           : full
                             ? 'Dolu'
-                            : `${def.recruitCost} 🪙`}
+                            : lastRecruitedRole === rid
+                              ? '✓ Alındı!'
+                              : `Al ${cost} 🪙`}
                     </button>
                   </div>
                   <p className="item-desc">

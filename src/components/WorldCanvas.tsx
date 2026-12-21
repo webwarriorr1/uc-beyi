@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { GameState, MapNode, RegionId, RoamingEntity } from '../types/game';
 import { getEnemyFactionVisuals, getRankDef, REGION_MAP_ASSETS, REGIONS, SCENE_ASSETS } from '../data/worldData';
-import { getActiveMainQuest, getTotalObaLevel, isQuestUnlocked } from '../engine/gameLogic';
+import { computeQuickSquadPower, getActiveMainQuest, getTotalObaLevel, isQuestUnlocked } from '../engine/gameLogic';
 import { drawAnimatedWarrior } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
 
@@ -15,6 +15,8 @@ export interface ActiveMarch {
   durationMs: number;
   subLabel?: string;
   frozenProgress?: number; // Halts horses mid-road while a 1300s Road Encounter plays!
+  targetEntityId?: string; // Dynamic pursuit / approach toward a moving roaming unit!
+  speedMult?: number;      // Relative player travel speed (mounts, scout, weather) to scale world proportionally
 }
 
 interface WorldCanvasProps {
@@ -24,7 +26,18 @@ interface WorldCanvasProps {
   activeMarch: ActiveMarch | null;
   onSelectNode: (node: MapNode) => void;
   onSelectRegion: (regionId: RegionId) => void;
-  onTapRoaming?: (entity: RoamingEntity) => void;
+  onTapRoaming?: (entity: RoamingEntity, normX: number, normY: number) => void;
+  onReachRoaming?: (entity: RoamingEntity) => void;
+  onInterceptedByEnemy?: (entity: RoamingEntity) => void;
+  onPursuitLost?: (entityName: string) => void;
+}
+
+interface RoamerSim {
+  x: number;
+  y: number;
+  dir: 1 | -1;
+  goingToB: boolean;
+  behavior: 'patrol' | 'chase' | 'flee';
 }
 
 interface WeatherParticle {
@@ -52,24 +65,41 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   onSelectNode,
   onSelectRegion,
   onTapRoaming,
+  onReachRoaming,
+  onInterceptedByEnemy,
+  onPursuitLost,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const anatoliaImgRef = useRef<HTMLImageElement | null>(null);
   const regionImgsRef = useRef<Partial<Record<RegionId, HTMLImageElement>>>({});
   const particlesRef = useRef<WeatherParticle[]>([]);
   const dustRef = useRef<DustPuff[]>([]);
-  const roamingHitsRef = useRef<{ entity: RoamingEntity; x: number; y: number }[]>([]);
-  const roamingAnimRef = useRef<Record<string, number>>({});
+  const roamingHitsRef = useRef<{ entity: RoamingEntity; x: number; y: number; normX: number; normY: number }[]>([]);
+  const roamerSimRef = useRef<Record<string, RoamerSim>>({});
+  const playerPosRef = useRef<{ x: number; y: number; initialized: boolean; lastMarchStart: number }>({
+    x: 0.48,
+    y: 0.78,
+    initialized: false,
+    lastMarchStart: 0,
+  });
+  const encounterGraceUntilRef = useRef<number>(0);
+  const lastFrameTimeRef = useRef<number>(0);
 
   const stateRef = useRef(state);
   const viewRef = useRef(mapView);
   const selRef = useRef(selectedNodeId);
   const marchRef = useRef(activeMarch);
+  const onReachRef = useRef(onReachRoaming);
+  const onInterceptRef = useRef(onInterceptedByEnemy);
+  const onPursuitLostRef = useRef(onPursuitLost);
 
   stateRef.current = state;
   viewRef.current = mapView;
   selRef.current = selectedNodeId;
   marchRef.current = activeMarch;
+  onReachRef.current = onReachRoaming;
+  onInterceptRef.current = onInterceptedByEnemy;
+  onPursuitLostRef.current = onPursuitLost;
 
   useEffect(() => {
     const aImg = new Image();
@@ -331,6 +361,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     let raf = 0;
 
     const render = (now: number) => {
+      const dt = lastFrameTimeRef.current > 0 ? Math.min(0.05, (now - lastFrameTimeRef.current) / 1000) : 0.016;
+      lastFrameTimeRef.current = now;
       const t = now * 0.001;
       const st = stateRef.current;
       const view = viewRef.current;
@@ -502,11 +534,91 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       const regionNodes = st.nodes.filter((n) => n.regionId === st.activeRegionId);
       const curNode = regionNodes.find((n) => n.id === st.currentNodeId);
 
-      // Draw ONLY a single clean curved route when a destination is selected OR actively marching!
-      if (march) {
+      // Keep live normalized player position updated (supports node-to-node travel AND live pursuit of moving units!)
+      const worldPaused =
+        !!st.activeDialogue ||
+        !!st.activeBattleNodeId ||
+        !!st.activeSkirmish ||
+        !!st.lastBattleResult ||
+        march?.frozenProgress !== undefined;
+      const isPlayerMoving = !!march && !worldPaused;
+      const playerSpeedMult = march?.speedMult || 1.0;
+
+      // Sync player normalized coords
+      let playerNormX = curNode?.x ?? 0.5;
+      let playerNormY = curNode?.y ?? 0.5;
+      let marchFacing: 1 | -1 = 1;
+      let pursuitTargetPos: { x: number; y: number } | null = null;
+
+      if (march?.targetEntityId) {
+        if (playerPosRef.current.lastMarchStart !== march.startTime) {
+          playerPosRef.current = {
+            x: march.fromX,
+            y: march.fromY,
+            initialized: true,
+            lastMarchStart: march.startTime,
+          };
+        }
+        const targetEntity = (st.roamingEntities || []).find((re) => re.id === march.targetEntityId);
+        const targetSim = targetEntity ? roamerSimRef.current[targetEntity.id] : null;
+        if (targetEntity && targetSim) {
+          pursuitTargetPos = { x: targetSim.x, y: targetSim.y };
+          const dx = targetSim.x - playerPosRef.current.x;
+          const dy = targetSim.y - playerPosRef.current.y;
+          const dist = Math.hypot(dx, dy);
+          marchFacing = dx >= 0 ? 1 : -1;
+
+          if (!worldPaused) {
+            const heroStep = 0.195 * playerSpeedMult * dt;
+            if (dist <= Math.max(0.042, heroStep)) {
+              playerPosRef.current.x = targetSim.x;
+              playerPosRef.current.y = targetSim.y;
+              encounterGraceUntilRef.current = now + 4500;
+              onReachRef.current?.(targetEntity);
+            } else {
+              playerPosRef.current.x += (dx / dist) * heroStep;
+              playerPosRef.current.y += (dy / dist) * heroStep;
+              if (now - march.startTime > 7600) {
+                encounterGraceUntilRef.current = now + 2200;
+                onPursuitLostRef.current?.(targetEntity.name);
+              }
+            }
+          }
+          playerNormX = playerPosRef.current.x;
+          playerNormY = playerPosRef.current.y;
+        } else if (!worldPaused) {
+          onPursuitLostRef.current?.(march.targetName);
+        }
+      } else if (march) {
+        const prog =
+          march.frozenProgress !== undefined
+            ? march.frozenProgress
+            : Math.min(1, (performance.now() - march.startTime) / march.durationMs);
+        const mx = (march.fromX + march.toX) * 0.5;
+        const my = (march.fromY + march.toY) * 0.5 - Math.min(0.07, Math.hypot(march.toX - march.fromX, march.toY - march.fromY) * 0.14);
+        playerNormX = (1 - prog) * (1 - prog) * march.fromX + 2 * (1 - prog) * prog * mx + prog * prog * march.toX;
+        playerNormY = (1 - prog) * (1 - prog) * march.fromY + 2 * (1 - prog) * prog * my + prog * prog * march.toY;
+        playerPosRef.current.x = playerNormX;
+        playerPosRef.current.y = playerNormY;
+        marchFacing = march.toX >= march.fromX ? 1 : -1;
+      } else if (curNode) {
+        playerPosRef.current.x = curNode.x;
+        playerPosRef.current.y = curNode.y;
+        playerPosRef.current.initialized = true;
+      }
+
+      // Draw ONLY a single clean curved route when a destination is selected OR actively marching/pursuing!
+      if (march?.targetEntityId && pursuitTargetPos) {
+        const p1 = toScreen(playerNormX, playerNormY);
+        const p2 = toScreen(pursuitTargetPos.x, pursuitTargetPos.y);
+        drawSmoothRoute(p1.sx, p1.sy, p2.sx, p2.sy, 1, true);
+      } else if (march) {
         const p1 = toScreen(march.fromX, march.fromY);
         const p2 = toScreen(march.toX, march.toY);
-        const prog = Math.min(1, (performance.now() - march.startTime) / march.durationMs);
+        const prog =
+          march.frozenProgress !== undefined
+            ? march.frozenProgress
+            : Math.min(1, (performance.now() - march.startTime) / march.durationMs);
         drawSmoothRoute(p1.sx, p1.sy, p2.sx, p2.sy, prog, false);
       } else if (selId && curNode && selId !== curNode.id) {
         const targetNode = regionNodes.find((n) => n.id === selId);
@@ -700,14 +812,20 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       const escortCount = Math.min(heroRank.mapEscorts, Math.max(0, st.soldiers.length - 1));
 
       if (march) {
+        const isPursuit = !!march.targetEntityId;
         const p1 = toScreen(march.fromX, march.fromY);
         const p2 = toScreen(march.toX, march.toY);
         const prog =
           march.frozenProgress !== undefined
             ? march.frozenProgress
             : Math.min(1, (performance.now() - march.startTime) / march.durationMs);
-        const pos = evalQuad(p1.sx, p1.sy, p2.sx, p2.sy, prog);
-        const facing: 1 | -1 = p2.sx >= p1.sx ? 1 : -1;
+        const pos = isPursuit
+          ? (() => {
+              const s = toScreen(playerNormX, playerNormY);
+              return { x: s.sx, y: s.sy };
+            })()
+          : evalQuad(p1.sx, p1.sy, p2.sx, p2.sy, prog);
+        const facing: 1 | -1 = isPursuit ? marchFacing : p2.sx >= p1.sx ? 1 : -1;
         const isHalted = march.frozenProgress !== undefined;
 
         // Kick up hoof/boot dust clouds only while moving!
@@ -722,8 +840,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
         // Draw rank-scaled escorts trailing behind hero (0 as Footman -> up to 4 Hassa Guards as Sultan!)
         for (let eIdx = escortCount; eIdx >= 1; eIdx--) {
-          const trailProg = Math.max(0, prog - 0.065 * eIdx);
-          const trailPos = evalQuad(p1.sx, p1.sy, p2.sx, p2.sy, trailProg);
+          const trailPos = isPursuit
+            ? { x: pos.x - facing * (12 * eIdx), y: pos.y }
+            : evalQuad(p1.sx, p1.sy, p2.sx, p2.sy, Math.max(0, prog - 0.065 * eIdx));
           const ySpread = (eIdx % 2 === 0 ? -1 : 1) * (4 + Math.floor(eIdx / 2) * 3);
           drawAnimatedWarrior(ctx, {
             x: trailPos.x,
@@ -819,17 +938,27 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         return true;
       });
 
-      // Calm, Slow-Moving Roaming Warbands & Caravans — ONLY revealed when near your warband or strongholds!
+      // Living Mount & Blade-style Roaming Warbands & Caravans:
+      // - Speed scales proportionally with player movement speed!
+      // - Weaker enemies flee when player approaches; stronger enemies actively chase player!
       const activeRoamers = (st.roamingEntities || []).filter((r) => r.regionId === st.activeRegionId);
-      const hitList: { entity: RoamingEntity; x: number; y: number }[] = [];
+      const hitList: { entity: RoamingEntity; x: number; y: number; normX: number; normY: number }[] = [];
       const hasScoutBonus = st.companions?.includes('kaya') || st.buildings.sur >= 2;
-      const sightRadius = hasScoutBonus ? 0.56 : 0.43; // normalized map distance
+      const sightRadius = hasScoutBonus ? 0.72 : 0.58;
+      const playerPower = computeQuickSquadPower(st);
+      const isPlayerSafeInSettlement =
+        !march &&
+        !!curNode &&
+        (curNode.type === 'oba' ||
+          curNode.type === 'city' ||
+          curNode.type === 'tribe' ||
+          curNode.type === 'caravanserai');
 
-      // Sight anchors: hero's current position + any player-owned settlement in this region
-      const sightAnchors: { x: number; y: number }[] = [];
-      if (curNode && curNode.regionId === st.activeRegionId) {
-        sightAnchors.push({ x: curNode.x, y: curNode.y });
-      }
+      // Time-scale synchronization: moving faster speeds up surrounding units proportionally!
+      const worldTimeScale = worldPaused ? 0 : isPlayerMoving ? 3.5 * playerSpeedMult : 0.72;
+
+      // Sight anchors: hero's live position + any player-owned settlement in this region
+      const sightAnchors: { x: number; y: number }[] = [{ x: playerNormX, y: playerNormY }];
       for (const pn of regionNodes) {
         if (pn.controlledBy === 'player') {
           sightAnchors.push({ x: pn.x, y: pn.y });
@@ -841,36 +970,104 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         const nTo = regionNodes.find((n) => n.id === r.toNodeId);
         if (!nFrom || !nTo) continue;
 
-        if (roamingAnimRef.current[r.id] === undefined) {
-          roamingAnimRef.current[r.id] = r.progress;
-        } else {
-          // Gentle, dignified medieval travel pace across the map!
-          roamingAnimRef.current[r.id] += Math.min(0.014, r.speed) * 0.0045;
+        let sim = roamerSimRef.current[r.id];
+        if (!sim) {
+          const uInit = Math.max(0.05, Math.min(0.95, r.progress));
+          sim = {
+            x: nFrom.x + (nTo.x - nFrom.x) * uInit,
+            y: nFrom.y + (nTo.y - nFrom.y) * uInit,
+            dir: nTo.x >= nFrom.x ? 1 : -1,
+            goingToB: true,
+            behavior: 'patrol',
+          };
+          roamerSimRef.current[r.id] = sim;
         }
-        const raw = roamingAnimRef.current[r.id] % 2;
-        const u = raw <= 1 ? raw : 2 - raw;
-        const goingForward = raw <= 1;
 
-        // Compute normalized position to check scout visibility radius
-        const normX = nFrom.x + (nTo.x - nFrom.x) * u;
-        const normY = nFrom.y + (nTo.y - nFrom.y) * u;
+        const dxP = playerNormX - sim.x;
+        const dyP = playerNormY - sim.y;
+        const distToPlayer = Math.hypot(dxP, dyP) || 0.0001;
+
+        if (worldTimeScale > 0) {
+          const baseSpeed = (r.kind === 'caravan' ? 0.017 : 0.023 + Math.min(0.012, r.speed * 0.7)) * worldTimeScale;
+          let moveX = 0;
+          let moveY = 0;
+
+          if (r.kind === 'patrol' && playerPower >= r.power * 1.22 && distToPlayer < 0.29) {
+            // Weaker enemy warband flees away from the stronger player!
+            sim.behavior = 'flee';
+            const fleeSpeed = baseSpeed * 1.28;
+            let fx = -dxP / distToPlayer;
+            let fy = -dyP / distToPlayer;
+            // Gentle push away from map borders so fleeing warbands curve naturally
+            if (sim.x < 0.14) fx += 0.7;
+            if (sim.x > 0.86) fx -= 0.7;
+            if (sim.y < 0.16) fy += 0.7;
+            if (sim.y > 0.86) fy -= 0.7;
+            const fLen = Math.hypot(fx, fy) || 1;
+            moveX = (fx / fLen) * fleeSpeed * dt;
+            moveY = (fy / fLen) * fleeSpeed * dt;
+          } else if (
+            r.kind === 'patrol' &&
+            r.power >= playerPower * 1.15 &&
+            distToPlayer < 0.25 &&
+            !isPlayerSafeInSettlement &&
+            now > encounterGraceUntilRef.current
+          ) {
+            // Stronger enemy warband actively hunts & chases the player!
+            sim.behavior = 'chase';
+            const chaseSpeed = baseSpeed * 1.52;
+            moveX = (dxP / distToPlayer) * chaseSpeed * dt;
+            moveY = (dyP / distToPlayer) * chaseSpeed * dt;
+          } else {
+            // Calm route patrol between nodes
+            sim.behavior = 'patrol';
+            const dest = sim.goingToB ? nTo : nFrom;
+            const dtx = dest.x - sim.x;
+            const dty = dest.y - sim.y;
+            const dDest = Math.hypot(dtx, dty);
+            if (dDest < 0.035) {
+              sim.goingToB = !sim.goingToB;
+            } else {
+              moveX = (dtx / dDest) * baseSpeed * dt;
+              moveY = (dty / dDest) * baseSpeed * dt;
+            }
+          }
+
+          sim.x = Math.max(0.07, Math.min(0.93, sim.x + moveX));
+          sim.y = Math.max(0.11, Math.min(0.9, sim.y + moveY));
+          if (Math.abs(moveX) > 0.0001) {
+            sim.dir = moveX >= 0 ? 1 : -1;
+          }
+
+          // Check if a chasing stronger enemy caught the player on the road!
+          if (
+            sim.behavior === 'chase' &&
+            march?.targetEntityId !== r.id &&
+            now > encounterGraceUntilRef.current &&
+            Math.hypot(playerNormX - sim.x, playerNormY - sim.y) < 0.044
+          ) {
+            encounterGraceUntilRef.current = now + 5200;
+            onInterceptRef.current?.(r);
+          }
+        }
+
         let minDist = Infinity;
         for (const anc of sightAnchors) {
-          const d = Math.hypot(normX - anc.x, normY - anc.y);
+          const d = Math.hypot(sim.x - anc.x, sim.y - anc.y);
           if (d < minDist) minDist = d;
         }
-        if (minDist > sightRadius) continue; // Outside scout sight — hidden in frontier distance!
+        if (minDist > sightRadius && march?.targetEntityId !== r.id) continue;
 
-        const visAlpha = Math.max(0.25, Math.min(1, (sightRadius - minDist) / 0.12));
-        const pA = toScreen(nFrom.x, nFrom.y);
-        const pB = toScreen(nTo.x, nTo.y);
-        const pt = evalQuad(pA.sx, pA.sy, pB.sx, pB.sy, u);
-        hitList.push({ entity: r, x: pt.x, y: pt.y });
+        const visAlpha =
+          march?.targetEntityId === r.id ? 1 : Math.max(0.28, Math.min(1, (sightRadius - minDist) / 0.12));
+        const sc = toScreen(sim.x, sim.y);
+        const pt = { x: sc.sx, y: sc.sy };
+        hitList.push({ entity: r, x: pt.x, y: pt.y, normX: sim.x, normY: sim.y });
 
         ctx.save();
         ctx.globalAlpha = visAlpha;
         const isCaravan = r.kind === 'caravan';
-        const dir: 1 | -1 = (goingForward ? pB.sx >= pA.sx : pA.sx >= pB.sx) ? 1 : -1;
+        const dir: 1 | -1 = sim.dir;
         if (isCaravan) {
           // Pulsing golden Silk Road beacon so caravans are immediately unmistakable on the map!
           const pulse = 0.5 + 0.5 * Math.sin(t * 4.2 + pt.x);
@@ -1069,10 +1266,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           ctx.fillText(cTag, pt.x, pt.y + 23.5);
         } else {
           const fv = getEnemyFactionVisuals(r.name);
-          if (r.isElite || fv.faction === 'mongol') {
-            ctx.fillStyle = fv.aura;
+          const isChasing = sim.behavior === 'chase';
+          const isFleeing = sim.behavior === 'flee';
+          if (r.isElite || fv.faction === 'mongol' || isChasing) {
+            ctx.fillStyle = isChasing ? 'rgba(239, 68, 68, 0.32)' : fv.aura;
             ctx.beginPath();
-            ctx.arc(pt.x, pt.y - 2, 18 + Math.sin(t * 4.5) * 2.5, 0, Math.PI * 2);
+            ctx.arc(pt.x, pt.y - 2, 18 + Math.sin(t * (isChasing ? 9 : 4.5)) * 3, 0, Math.PI * 2);
             ctx.fill();
           }
           drawAnimatedWarrior(ctx, {
@@ -1084,23 +1283,27 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             isEnemy: true,
             primaryColor: fv.primary,
             trimColor: fv.trim,
-            walkPhase: t * 6.5,
+            walkPhase: worldPaused ? 0 : t * (isPlayerMoving ? 15 : isChasing || isFleeing ? 11 : 6.5),
             bannerPhase: t * 2.4,
             attackSwing: 0,
             hitFlash: 0,
             hasBanner: Boolean(r.isElite) || fv.faction === 'byzantine' || fv.faction === 'mongol',
           });
-          const tag = `${fv.icon} ${r.power}`;
+          const tag = isChasing
+            ? `⚔️ ${r.power} !`
+            : isFleeing
+              ? `💨 ${r.power}`
+              : `${fv.icon} ${r.power}`;
           ctx.font = '800 9.5px Inter, sans-serif';
           const tw = ctx.measureText(tag).width + 12;
-          ctx.fillStyle = fv.badgeBg;
+          ctx.fillStyle = isChasing ? 'rgba(153, 27, 27, 0.96)' : isFleeing ? 'rgba(30, 41, 59, 0.9)' : fv.badgeBg;
           ctx.beginPath();
           ctx.roundRect(pt.x - tw / 2, pt.y + 8, tw, 15, 6);
           ctx.fill();
-          ctx.strokeStyle = fv.badgeBorder;
-          ctx.lineWidth = r.isElite ? 1.5 : 1.2;
+          ctx.strokeStyle = isChasing ? '#fde047' : isFleeing ? '#94a3b8' : fv.badgeBorder;
+          ctx.lineWidth = r.isElite || isChasing ? 1.5 : 1.2;
           ctx.stroke();
-          ctx.fillStyle = fv.badgeText;
+          ctx.fillStyle = isFleeing ? '#e2e8f0' : fv.badgeText;
           ctx.textAlign = 'center';
           ctx.fillText(tag, pt.x, pt.y + 18.5);
         }
@@ -1171,8 +1374,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     // Check tap on dynamic roaming Merchant Caravan or Bandit Patrol!
     if (onTapRoaming) {
       for (const hit of roamingHitsRef.current) {
-        if (Math.hypot(cx - hit.x, cy - hit.y) < 30) {
-          onTapRoaming(hit.entity);
+        if (Math.hypot(cx - hit.x, cy - hit.y) < 32) {
+          onTapRoaming(hit.entity, hit.normX, hit.normY);
           return;
         }
       }

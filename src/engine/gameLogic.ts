@@ -20,7 +20,6 @@ import {
   SOLDIER_ROLES,
   TIME_INFO,
   TRADE_GOODS,
-  TURKMEN_NAMES,
   WAR_TACTICS,
   WEATHER_INFO,
 } from '../data/worldData';
@@ -54,25 +53,45 @@ const SAVE_KEY = 'uc_beyi_save_v2';
 const SEASONS: Season[] = ['ilkbahar', 'yaz', 'sonbahar', 'kis'];
 const TIMES: TimeOfDay[] = ['sabah', 'ogle', 'aksam', 'gece'];
 
-export function createSoldier(role: SoldierRole, customName?: string, isHero = false): Soldier {
+export function createSoldier(
+  role: SoldierRole,
+  customName?: string,
+  isHero = false,
+  opts?: { isCompanion?: boolean; fromOwnOba?: boolean }
+): Soldier {
   const def = SOLDIER_ROLES[role];
-  const name =
-    customName || TURKMEN_NAMES[Math.floor(Math.random() * TURKMEN_NAMES.length)];
+  const fromOwnOba = !!opts?.fromOwnOba;
+  // Regular soldiers use clean unit-type titles (no random personal names); only hero & companions carry personal names.
+  const name = customName || def.name;
+  const maxHp = def.maxHp + (fromOwnOba ? 10 : 0);
   return {
     id: `sol_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     name,
     role,
-    hp: def.maxHp,
-    maxHp: def.maxHp,
-    atk: def.atk,
-    def: def.def,
-    xp: 0,
+    hp: maxHp,
+    maxHp,
+    atk: def.atk + (fromOwnOba ? 2 : 0),
+    def: def.def + (fromOwnOba ? 1 : 0),
+    xp: fromOwnOba ? 15 : 0,
     maxXp: 50,
     woundedDays: 0,
     upkeepAkce: def.upkeepAkce,
     kills: 0,
     isHero,
+    isCompanion: opts?.isCompanion,
+    fromOwnOba,
   };
+}
+
+export function getRecruitCost(role: SoldierRole, fromOwnOba = false): number {
+  const base = SOLDIER_ROLES[role].recruitCost;
+  return fromOwnOba ? Math.max(15, Math.round(base * 0.85)) : base;
+}
+
+export function getPromotableSoldiersCount(state: GameState): number {
+  return state.soldiers.filter(
+    (s) => !s.isHero && s.xp >= s.maxXp && (SOLDIER_ROLES[s.role]?.promotesTo.length || 0) > 0
+  ).length;
 }
 
 export function rollWeatherForSeason(season: Season): WeatherType {
@@ -178,87 +197,117 @@ export function spawnRegionWarbands(
 
   const warbandTemplates: Record<RegionId, { names: string[]; minP: number; maxP: number }> = {
     bati_uc: {
-      names: ['Kızıl Dere Çapulcuları', 'Orman Haydutları', 'Sınır Yağmacıları'],
-      minP: 34,
-      maxP: 56,
+      names: [
+        'Kızıl Dere Çapulcuları',
+        'Orman Haydutları',
+        'Sınır Yağmacıları',
+        'Çamlıbel Eşkıyaları',
+        'Bozdağ Çetesi',
+        'Kaçak Harami Kolu',
+      ],
+      minP: 28,
+      maxP: 62,
     },
     ic_bozkir: {
-      names: ['Sarpkaya Haramiliri', 'Kervan Basan Çete', 'Demir Yolu Eşkıyası'],
-      minP: 68,
-      maxP: 104,
+      names: [
+        'Sarpkaya Haramileri',
+        'Kervan Basan Çete',
+        'Demir Yolu Eşkıyası',
+        'Bozkır Akıncı Çetesi',
+        'Karadağ Yağmacıları',
+        'Kervansaray Haydutları',
+      ],
+      minP: 62,
+      maxP: 118,
     },
     kuzey_sinir: {
-      names: ['Tekfur Keşif Müfrezesi', 'İznik Süvari Kolu', 'Kuzey Akıncı Haydutları'],
-      minP: 120,
-      maxP: 175,
+      names: [
+        'Tekfur Keşif Müfrezesi',
+        'İznik Süvari Kolu',
+        'Kuzey Akıncı Haydutları',
+        'Bizans Sınır Devriyesi',
+        'Moğol Öncü Müfrezesi',
+        'Hisar Kolcusu',
+      ],
+      minP: 112,
+      maxP: 190,
     },
   };
 
   // Rank-scaled Elite Challengers so higher-ranked Beys & Sultans ALWAYS face worthy, thrilling armies!
   const eliteByRank: { names: string[]; minP: number; maxP: number }[] = [
-    { names: ['Kızıl Dere Öncüleri', 'Çamlıbel Çetesi'], minP: 42, maxP: 64 },
-    { names: ['Tekfur Sınır Müfrezesi', 'Zırhlı Harami Kolu'], minP: 68, maxP: 102 },
-    { names: ['Tekfur Öncü Alayı', 'Kervan Avcıları'], minP: 98, maxP: 148 },
-    { names: ['Zırhlı Tekfur Alayı', 'Rakip Sancak Akıncıları'], minP: 158, maxP: 238 },
-    { names: ['Bizans Katafrakt Birliği', 'Moğol Noyan Öncüleri'], minP: 240, maxP: 340 },
-    { names: ['İmparatorluk Katafrakt Ordusu', 'Büyük Moğol Tümeni', 'İsyancı Uç Beyi Alayı'], minP: 330, maxP: 460 },
+    { names: ['Kızıl Dere Öncüleri', 'Çamlıbel Çetesi'], minP: 46, maxP: 74 },
+    { names: ['Tekfur Sınır Müfrezesi', 'Zırhlı Harami Kolu'], minP: 72, maxP: 112 },
+    { names: ['Tekfur Öncü Alayı', 'Kervan Avcıları'], minP: 105, maxP: 158 },
+    { names: ['Zırhlı Tekfur Alayı', 'Rakip Sancak Akıncıları'], minP: 168, maxP: 248 },
+    { names: ['Bizans Katafrakt Birliği', 'Moğol Noyan Öncüleri'], minP: 248, maxP: 350 },
+    { names: ['İmparatorluk Katafrakt Ordusu', 'Büyük Moğol Tümeni', 'İsyancı Uç Beyi Alayı'], minP: 340, maxP: 470 },
   ];
 
   const tmpl = warbandTemplates[regionId];
   const eliteTmpl = eliteByRank[Math.min(eliteByRank.length - 1, rIdx)];
-  const hasElite = patrolsHere.some((p) => p.isElite);
+  const eliteCount = patrolsHere.filter((p) => p.isElite).length;
 
-  // Keep 2 patrolling warbands per region: 1 regional local band + 1 Rank-Scaled Elite Challenger!
-  let needed = Math.max(0, 2 - patrolsHere.length);
-  let spawnEliteNext = !hasElite && rIdx >= 1;
+  // Higher living enemy density: 6 active enemy warbands per region (mix of weaker scouts that flee, matched bands, and stronger chasers/elites!)
+  const targetPatrols = 6;
+  const targetElites = rIdx >= 1 ? 2 : 1;
+  let needed = Math.max(0, targetPatrols - patrolsHere.length);
+  let elitesNeeded = Math.max(0, targetElites - eliteCount);
+
   while (needed > 0) {
     const a = regionNodes[Math.floor(Math.random() * regionNodes.length)];
     const others = regionNodes.filter((n) => n.id !== a.id);
     const b = others[Math.floor(Math.random() * others.length)];
-    const makeElite = spawnEliteNext;
-    spawnEliteNext = false;
+    const makeElite = elitesNeeded > 0;
+    if (makeElite) elitesNeeded--;
 
     const src = makeElite ? eliteTmpl : tmpl;
     let power = Math.round(src.minP + Math.random() * (src.maxP - src.minP));
     if (makeElite && playerPower > 0) {
-      // Gently align elite challengers near player's actual army strength (0.85x–1.18x)
-      const targetBand = Math.round(playerPower * (0.86 + Math.random() * 0.3));
-      power = Math.max(src.minP, Math.round(power * 0.45 + targetBand * 0.55));
+      // Stronger/matched challengers that actively hunt or test the player!
+      const targetBand = Math.round(playerPower * (1.08 + Math.random() * 0.36));
+      power = Math.max(src.minP, Math.round(power * 0.4 + targetBand * 0.6));
+    } else if (!makeElite && playerPower > 0 && needed % 2 === 0) {
+      // Weaker scout/bandit bands that will flee when the player approaches!
+      const scoutBand = Math.round(playerPower * (0.55 + Math.random() * 0.25));
+      power = Math.max(22, Math.round(power * 0.55 + scoutBand * 0.45));
     }
 
     list.push({
-      id: `roam_pat_${regionId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: `roam_pat_${regionId}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       kind: 'patrol',
       regionId,
       name: src.names[Math.floor(Math.random() * src.names.length)],
       power,
       fromNodeId: a.id,
       toNodeId: b.id,
-      progress: 0.1 + Math.random() * 0.45,
-      speed: 0.008 + Math.random() * 0.005,
+      progress: 0.08 + Math.random() * 0.84,
+      speed: makeElite ? 0.011 + Math.random() * 0.004 : 0.0085 + Math.random() * 0.0055,
       isElite: makeElite,
     });
     needed--;
   }
 
-  // Keep 1 passing merchant caravan ~60% of the time
+  // Keep up to 2 passing merchant caravans per region
   const safeNodes = regionNodes.filter((n) => n.controlledBy !== 'enemy');
-  if (caravansHere.length === 0 && safeNodes.length >= 2 && Math.random() < 0.65) {
+  let caravansNeeded = Math.max(0, 2 - caravansHere.length);
+  while (caravansNeeded > 0 && safeNodes.length >= 2) {
     const a = safeNodes[Math.floor(Math.random() * safeNodes.length)];
     const others = safeNodes.filter((n) => n.id !== a.id);
     const b = others[Math.floor(Math.random() * others.length)];
     const names = ['İpek Kervanı', 'Tuz & Baharat Kervanı', 'Halı Tüccarları', 'Kervansaray Kolu'];
     list.push({
-      id: `roam_car_${regionId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: `roam_car_${regionId}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       kind: 'caravan',
       regionId,
       name: names[Math.floor(Math.random() * names.length)],
       power: 25,
       fromNodeId: a.id,
       toNodeId: b.id,
-      progress: 0.08 + Math.random() * 0.35,
-      speed: 0.007 + Math.random() * 0.004,
+      progress: 0.1 + Math.random() * 0.78,
+      speed: 0.007 + Math.random() * 0.0035,
     });
+    caravansNeeded--;
   }
 
   return list;
@@ -302,8 +351,8 @@ export function createInitialState(): GameState {
     nodes: initNodes,
     soldiers: [
       createSoldier('bey', 'Alptekin (Sen)', true),
-      createSoldier('alp', 'Turgut', false),
-      createSoldier('kemankes', 'Gökhan', false),
+      createSoldier('alp', 'Turgut', false, { isCompanion: true, fromOwnOba: true }),
+      createSoldier('kemankes', undefined, false, { fromOwnOba: true }),
     ],
     buildings: { otag: 0, demirci: 0, ahir: 0, sifahane: 0, ambar: 0, sur: 0 },
     tribes: JSON.parse(JSON.stringify(INITIAL_TRIBES)),
@@ -1493,20 +1542,38 @@ export function removeRoamingEntity(state: GameState, entityId: string): GameSta
   };
 }
 
-export function recruitSoldier(state: GameState, role: SoldierRole): GameState {
+export function recruitSoldier(
+  state: GameState,
+  role: SoldierRole,
+  sourceNodeId?: string
+): GameState {
   const def = SOLDIER_ROLES[role];
   if (state.soldiers.length >= getSquadCap(state)) return state;
   if (!hasReachedRank(state.rank, def.minRank)) return state;
-  if (state.akce < def.recruitCost) return state;
+
+  const activeNode =
+    state.nodes.find((n) => n.id === (sourceNodeId || state.insideNodeId || state.currentNodeId)) || null;
+  const fromOwnOba = activeNode?.id === 'player_oba' || activeNode?.type === 'oba';
+  const cost = getRecruitCost(role, fromOwnOba);
+  if (state.akce < cost) return state;
   if (def.requiresBuilding && state.buildings[def.requiresBuilding.id] < def.requiresBuilding.level) {
     return state;
   }
-  const sol = createSoldier(role);
+
+  const sol = createSoldier(role, undefined, false, { fromOwnOba });
+  const moralBonus = fromOwnOba ? 2 : 0;
   return syncRankAndQuests({
     ...state,
-    akce: state.akce - def.recruitCost,
+    akce: state.akce - cost,
+    moral: Math.min(100, state.moral + moralBonus),
     soldiers: [...state.soldiers, sol],
-    logs: addLog(state, `${sol.name} (${def.name}) bölüğüne katıldı (-${def.recruitCost} Akçe).`, 'good'),
+    logs: addLog(
+      state,
+      fromOwnOba
+        ? `⛺ Kendi obandan sadık 1 ${def.name} bölüğüne katıldı (-${cost} Akçe, +2 Dirlik, +10 Can, +2 Saldırı)!`
+        : `1 ${def.name} bölüğüne katıldı (-${cost} Akçe).`,
+      'good'
+    ),
   });
 }
 
@@ -1521,30 +1588,35 @@ export function promoteSoldier(state: GameState, soldierId: string, targetRole: 
     return state;
   }
 
-  let promotedName = '';
+  let promotedLabel = '';
   const soldiers = state.soldiers.map((s) => {
     if (s.id !== soldierId || s.xp < s.maxXp) return s;
-    promotedName = s.name;
+    const keepPersonalName = s.isHero || s.isCompanion || s.name === 'Turgut';
+    const obaHp = s.fromOwnOba ? 10 : 0;
+    const obaAtk = s.fromOwnOba ? 2 : 0;
+    const obaDef = s.fromOwnOba ? 1 : 0;
+    promotedLabel = keepPersonalName ? s.name : SOLDIER_ROLES[s.role].name;
     return {
       ...s,
+      name: keepPersonalName ? s.name : targetDef.name,
       role: targetRole,
-      maxHp: targetDef.maxHp,
-      hp: targetDef.maxHp,
-      atk: targetDef.atk,
-      def: targetDef.def,
+      maxHp: targetDef.maxHp + obaHp,
+      hp: targetDef.maxHp + obaHp,
+      atk: targetDef.atk + obaAtk,
+      def: targetDef.def + obaDef,
       upkeepAkce: targetDef.upkeepAkce,
       xp: 0,
       maxXp: 90,
     };
   });
-  if (!promotedName) return state;
+  if (!promotedLabel) return state;
 
   return {
     ...state,
     akce: state.akce - promoCost,
     soldiers,
     nam: state.nam + 6,
-    logs: addLog(state, `${promotedName}, ${targetDef.name} rütbesine terfi etti!`, 'good'),
+    logs: addLog(state, `${promotedLabel} → ${targetDef.name} rütbesine terfi etti! (+6 Nam)`, 'good'),
   };
 }
 
@@ -2330,13 +2402,26 @@ export function getTacticalGuidance(state: GameState): {
       }
     }
 
-    // Recruit squad size (Bölüm II: İlk Bölüğünü Kur)
+    // Recruit squad size (Bölüm II: İlk Bölüğünü Kur) — always recruit inside settlements (best at own Oba!)
     if (activeMain.kind === 'reach_squad_size') {
+      const curNode = state.nodes.find((n) => n.id === state.currentNodeId);
+      const canEnterRecruit =
+        curNode && (curNode.type === 'oba' || curNode.type === 'city' || curNode.type === 'tribe');
+      if (canEnterRecruit) {
+        return {
+          headline: `${chapTag} ${activeMain.title} (${state.soldiers.length}/${activeMain.targetCount})`,
+          advice: `${curNode.name} içine girip Asker Ocağından yeni yiğitler topla!`,
+          ctaLabel: 'İçeri Gir',
+          actionType: 'enter_current',
+          targetNodeId: curNode.id,
+        };
+      }
       return {
         headline: `${chapTag} ${activeMain.title} (${state.soldiers.length}/${activeMain.targetCount})`,
-        advice: 'Buraya dokunup «Asker Topla» sekmesinden hemen yeni erler al!',
-        ctaLabel: 'Asker Al →',
-        actionType: 'recruit',
+        advice: 'En sadık erleri toplamak için kendi obana veya bir şehre gir!',
+        ctaLabel: 'Obaya Git',
+        actionType: 'focus_node',
+        targetNodeId: 'player_oba',
       };
     }
 
@@ -2415,11 +2500,14 @@ export function getTacticalGuidance(state: GameState): {
         const cap = getSquadCap(state);
         if (power < neededPower * 0.88) {
           if (state.soldiers.length < cap && state.akce >= 40) {
+            const curNode = state.nodes.find((n) => n.id === state.currentNodeId);
+            const atSettlement = curNode && (curNode.type === 'oba' || curNode.type === 'city' || curNode.type === 'tribe');
             return {
               headline: `${chapTag} Hazırlan: ${target.name} (Güç ${power}/${neededPower})`,
-              advice: 'Önce bölüğüne yeni asker al, sonra hedefe yürüyüp zafere ulaş!',
-              ctaLabel: 'Asker Al',
-              actionType: 'recruit',
+              advice: 'En sadık ve güçlü erleri kendi obandan veya şehirlerin asker ocağından topla!',
+              ctaLabel: atSettlement ? 'İçeri Gir' : 'Obaya Git',
+              actionType: atSettlement ? 'enter_current' : 'focus_node',
+              targetNodeId: atSettlement ? curNode.id : 'player_oba',
             };
           }
           if ((state.consumables?.sandik || 0) > 0) {

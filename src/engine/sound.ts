@@ -1247,6 +1247,33 @@ class SoundEngine {
     );
   }
 
+  /** Crisp, rewarding recruitment confirmation sound (war drum thump + rising kopuz/steel ready chime) */
+  playRecruit(fromOwnOba = false) {
+    if (this._muted) return;
+    const pcm = new Float32Array(Math.floor(0.75 * SR));
+    addFrameDrum(pcm, 0.0, 'dum', 0.46);
+    addFrameDrum(pcm, 0.14, 'tek', 0.24);
+    addPluck(pcm, 0.03, 196.0, 0.55, 0.34, 0.55, 0.9955);
+    addPluck(pcm, 0.13, 293.66, 0.55, 0.38, 0.58, 0.996);
+    if (fromOwnOba) {
+      addPluck(pcm, 0.24, 392.0, 0.5, 0.38, 0.62, 0.996);
+      addFrameDrum(pcm, 0.24, 'kos', 0.34);
+    }
+    this.playSnippet(pcm, 0.52);
+  }
+
+  /** Fast, uplifting promotion chime for instant in-tab soldier rank-up */
+  playPromote() {
+    if (this._muted) return;
+    const pcm = new Float32Array(Math.floor(0.65 * SR));
+    addFrameDrum(pcm, 0.0, 'dum', 0.38);
+    addPluck(pcm, 0.02, 220.0, 0.45, 0.34, 0.58, 0.9955);
+    addPluck(pcm, 0.11, 293.66, 0.45, 0.36, 0.62, 0.996);
+    addPluck(pcm, 0.2, 440.0, 0.45, 0.4, 0.66, 0.9965);
+    addMehterZil(pcm, 0.2, 0.35, 0.12);
+    this.playSnippet(pcm, 0.5);
+  }
+
   playCoin() {
     this.playModal(
       [
