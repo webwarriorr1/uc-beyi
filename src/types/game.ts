@@ -75,6 +75,10 @@ export interface SkirmishTarget {
   rewardAkce: number;
   rewardNam: number;
   roamingId?: string;
+  isEnemyCaravan?: boolean;
+  supplyDisruptNodeId?: string;
+  cargoGoodId?: TradeGoodId;
+  raidNodeId?: string;
 }
 
 export type BuildingId = 'otag' | 'demirci' | 'ahir' | 'sifahane' | 'ambar' | 'sur';
@@ -156,6 +160,9 @@ export interface RoamingEntity {
   progress: number; // 0..1
   speed: number;
   isElite?: boolean;
+  faction?: 'neutral' | 'enemy';
+  supplyTargetNodeId?: string;
+  cargoGoodId?: TradeGoodId;
 }
 
 export interface TribeState {
@@ -334,6 +341,9 @@ export interface DialogueChoice {
     addRecruit?: boolean;
     giveItemId?: string;
     giveConsumableId?: ConsumableId;
+    giveCargo?: { id: TradeGoodId; qty: number };
+    sellAllCargoBonusPct?: number;
+    disruptNodeId?: string;
     removeRoamingId?: string;
     unlockTacticId?: BattleFormation;
     damageSquad?: number;
@@ -406,6 +416,9 @@ export interface BattleResultSummary {
   lootedItem?: EquipmentItem;
   lootedConsumable?: ConsumableId;
   capturedNode: boolean;
+  savedSettlementName?: string;
+  lostSettlementName?: string;
+  disruptedStrongholdName?: string;
   allyHelped?: string;
   stats?: BattleCombatStats;
 }
@@ -453,6 +466,7 @@ export interface GameState {
   activeRegionId: RegionId;
   currentNodeId: string;
   previousNodeId: string;
+  playerMapPos?: { x: number; y: number; regionId: RegionId } | null;
   insideNodeId: string | null; // When walking inside a City, Your Oba, or Neighboring Oba!
   nodes: MapNode[];
   soldiers: Soldier[];

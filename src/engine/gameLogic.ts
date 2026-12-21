@@ -145,6 +145,77 @@ export function getTravelDetails(state: GameState): { phases: number; durationMs
   return { phases, durationMs, label };
 }
 
+/**
+ * Computes proportional in-game time (vakit / days) and real-time march duration
+ * from the normalized map distance (0..1) traveled between two points!
+ */
+export function getDistanceTravelDetails(
+  state: GameState,
+  distNorm: number
+): { phases: number; durationMs: number; label: string } {
+  const w = WEATHER_INFO[state.weather || 'acik'];
+  const t = TIME_INFO[state.timeOfDay || 'ogle'];
+  const ahirSpeed = state.buildings.ahir >= 2 ? 0.88 : 1.0;
+  const kayaSpeed = state.companions?.includes('kaya') ? 0.78 : 1.0;
+  const d = Math.max(0.04, distNorm);
+
+  let basePhases = 1;
+  if (d >= 0.72) basePhases = 5;
+  else if (d >= 0.52) basePhases = 4;
+  else if (d >= 0.34) basePhases = 3;
+  else if (d >= 0.17) basePhases = 2;
+  else basePhases = 1;
+
+  const weatherExtra = w.travelDays > 1 && d >= 0.12 ? 1 : 0;
+  const phases = Math.min(6, basePhases + weatherExtra);
+
+  const rawMs = (820 + d * 2650) / w.marchSpeedMult;
+  const durationMs = Math.max(1050, Math.min(3600, Math.round(rawMs * t.travelDelayMult * ahirSpeed * kayaSpeed)));
+
+  let baseLabel = '1 Vakit';
+  if (phases === 2) baseLabel = '2 Vakit (Yarım Gün)';
+  else if (phases === 3) baseLabel = '3 Vakit';
+  else if (phases === 4) baseLabel = '1 Gün (4 Vakit)';
+  else if (phases === 5) baseLabel = '1 Gün + 1 Vakit';
+  else if (phases >= 6) baseLabel = '1.5 Gün (6 Vakit)';
+
+  const label = weatherExtra > 0 ? `${baseLabel} • ${w.name}` : baseLabel;
+  return { phases, durationMs, label };
+}
+
+/**
+ * Persists the player's exact open-field map position (no teleporting back to previous settlement!)
+ * and advances in-game time proportionally to the distance marched.
+ */
+export function advanceMarchToFieldPos(
+  state: GameState,
+  x: number,
+  y: number,
+  distNorm: number,
+  targetLabel?: string
+): { state: GameState; phases: number; label: string } {
+  const clampedX = Math.max(0.06, Math.min(0.94, x));
+  const clampedY = Math.max(0.1, Math.min(0.9, y));
+  let next: GameState = {
+    ...state,
+    insideNodeId: null,
+    playerMapPos: { x: clampedX, y: clampedY, regionId: state.activeRegionId },
+  };
+  if (distNorm < 0.045) {
+    return { state: next, phases: 0, label: 'Yakın temas' };
+  }
+  const travel = getDistanceTravelDetails(next, distNorm);
+  next = advanceDay(next, travel.phases);
+  if (targetLabel && travel.phases >= 2) {
+    next.logs = addLog(
+      next,
+      `🐎 ${targetLabel} yönüne yürüyüş ${travel.label} sürdü (Gün ${next.day}).`,
+      'info'
+    );
+  }
+  return { state: next, phases: travel.phases, label: travel.label };
+}
+
 export function getRegionTravelDetails(
   state: GameState,
   fromRegionId: RegionId,
@@ -299,9 +370,12 @@ export function spawnRegionWarbands(
     needed--;
   }
 
-  // Keep up to 2 passing merchant caravans per region
+  // Keep up to 2 passing neutral merchant caravans per region (carrying tradeable goods!)
+  const neutralCaravansHere = caravansHere.filter((c) => c.faction !== 'enemy');
+  const enemyCaravansHere = caravansHere.filter((c) => c.faction === 'enemy');
   const safeNodes = regionNodes.filter((n) => n.controlledBy !== 'enemy');
-  let caravansNeeded = Math.max(0, 2 - caravansHere.length);
+  const cargoPool: TradeGoodId[] = ['tuz', 'kurk', 'hali', 'baharat', 'demir_kulce'];
+  let caravansNeeded = Math.max(0, 2 - neutralCaravansHere.length);
   while (caravansNeeded > 0 && safeNodes.length >= 2) {
     const a = safeNodes[Math.floor(Math.random() * safeNodes.length)];
     const others = safeNodes.filter((n) => n.id !== a.id);
@@ -310,6 +384,7 @@ export function spawnRegionWarbands(
     list.push({
       id: `roam_car_${regionId}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       kind: 'caravan',
+      faction: 'neutral',
       regionId,
       name: names[Math.floor(Math.random() * names.length)],
       power: 25,
@@ -317,8 +392,58 @@ export function spawnRegionWarbands(
       toNodeId: b.id,
       progress: 0.1 + Math.random() * 0.78,
       speed: 0.007 + Math.random() * 0.0035,
+      cargoGoodId: cargoPool[Math.floor(Math.random() * cargoPool.length)],
     });
     caravansNeeded--;
+  }
+
+  // Spawn Enemy Supply Caravans in regions with enemy strongholds!
+  // More enemy settlements => higher enemy caravan traffic (1 for 1 enemy node, 2 for 2+ enemy nodes)
+  const enemyNodes = regionNodes.filter((n) => n.controlledBy === 'enemy');
+  const targetEnemyCaravans = enemyNodes.length >= 2 ? 2 : enemyNodes.length === 1 ? 1 : 0;
+  let enemyCaravansNeeded = Math.max(0, targetEnemyCaravans - enemyCaravansHere.length);
+  const enemyCaravanTemplates: Record<RegionId, { names: string[]; minP: number; maxP: number; goods: TradeGoodId[] }> = {
+    bati_uc: {
+      names: ['Tekfur İkmal Kervanı', 'Harami Ganimet Kolu', 'Sınır Cephane Kervanı'],
+      minP: 38,
+      maxP: 64,
+      goods: ['demir_kulce', 'tuz', 'kurk'],
+    },
+    ic_bozkir: {
+      names: ['Tekfur Zırh Kervanı', 'Sarpkaya İkmal Kolu', 'Bozkır Vergi Kervanı'],
+      minP: 72,
+      maxP: 118,
+      goods: ['demir_kulce', 'baharat', 'hali'],
+    },
+    kuzey_sinir: {
+      names: ['Bizans Cephane Kervanı', 'Moğol Erzak Kervanı', 'İznik Hazine Kervanı'],
+      minP: 118,
+      maxP: 180,
+      goods: ['baharat', 'kurk', 'demir_kulce'],
+    },
+  };
+  const ecTmpl = enemyCaravanTemplates[regionId];
+  while (enemyCaravansNeeded > 0 && enemyNodes.length >= 1) {
+    const srcEnemy = enemyNodes[Math.floor(Math.random() * enemyNodes.length)];
+    const otherEnemies = enemyNodes.filter((n) => n.id !== srcEnemy.id);
+    const destPool = otherEnemies.length > 0 ? otherEnemies : regionNodes.filter((n) => n.id !== srcEnemy.id);
+    const destNode = destPool[Math.floor(Math.random() * destPool.length)];
+    const ecPower = Math.round(ecTmpl.minP + Math.random() * (ecTmpl.maxP - ecTmpl.minP));
+    list.push({
+      id: `roam_ecar_${regionId}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      kind: 'caravan',
+      faction: 'enemy',
+      regionId,
+      name: ecTmpl.names[Math.floor(Math.random() * ecTmpl.names.length)],
+      power: ecPower,
+      fromNodeId: srcEnemy.id,
+      toNodeId: destNode.id,
+      progress: 0.12 + Math.random() * 0.76,
+      speed: 0.0068 + Math.random() * 0.003,
+      supplyTargetNodeId: srcEnemy.id,
+      cargoGoodId: ecTmpl.goods[Math.floor(Math.random() * ecTmpl.goods.length)],
+    });
+    enemyCaravansNeeded--;
   }
 
   return list;
@@ -358,6 +483,7 @@ export function createInitialState(): GameState {
     activeRegionId: 'bati_uc',
     currentNodeId: 'player_oba',
     previousNodeId: 'player_oba',
+    playerMapPos: null,
     insideNodeId: null,
     nodes: initNodes,
     soldiers: [
@@ -979,22 +1105,41 @@ export function advanceDay(state: GameState, phases = 1): GameState {
 
     // Fortress Raid countdown or new Rank-Scaled Raid event on captured player strongholds!
     // Going solo without allies in late game (2+ strongholds) attracts stronger, more frequent enemy coalition raids!
+    // Main Oba ('player_oba') is NEVER lost, while conquered strongholds carry real risk of falling back to enemies!
     const activeAlliesForRaid = Object.values(next.tribes).filter((t) => t.relation >= 60).length;
     const playerHoldingsCount = next.nodes.filter((n) => n.controlledBy === 'player' && n.id !== 'player_oba').length;
     const soloCoalitionRaid = activeAlliesForRaid === 0 && playerHoldingsCount >= 2;
-    const raidRollChance = soloCoalitionRaid ? 0.22 : 0.14;
+    const raidRollChance = soloCoalitionRaid ? 0.24 : 0.16;
     if (next.activeRaid) {
       const left = next.activeRaid.daysLeft - 1;
       if (left <= 0) {
-        const lostAkce = Math.min(next.akce, 55);
-        next.akce -= lostAkce;
-        next.moral = Math.max(5, next.moral - 8);
-        next.logs = addLog(
-          next,
-          `⚠️ BASKIN YAĞMASI! ${next.activeRaid.nodeName} savunulamadığı için düşman -${lostAkce} Akçe yağmaladı!`,
-          'warn'
-        );
-        next.activeRaid = null;
+        const raidNode = next.nodes.find((n) => n.id === next.activeRaid!.nodeId);
+        if (raidNode && raidNode.id !== 'player_oba' && raidNode.controlledBy === 'player') {
+          const gLv = raidNode.garrisonLevel || 0;
+          // Level 2+ garrison has a fighting chance to hold on at heavy cost; undefended / Lv0-1 strongholds FALL!
+          if (gLv >= 2 && Math.random() < 0.55) {
+            const lostAkce = Math.min(next.akce, 45);
+            next.akce -= lostAkce;
+            next.moral = Math.max(5, next.moral - 6);
+            next.nodes = next.nodes.map((n) =>
+              n.id === raidNode.id ? { ...n, garrisonLevel: Math.max(0, gLv - 1) } : n
+            );
+            next.logs = addLog(
+              next,
+              `🛡️ SON ANDA DAYANDI! ${raidNode.name} garnizonu ağır kayıpla baskını kırdı (Garnizon Sv.${gLv - 1}'e düştü, -${lostAkce} Akçe)!`,
+              'warn'
+            );
+            next.activeRaid = null;
+          } else {
+            next = applySettlementLossToEnemy(
+              next,
+              raidNode.id,
+              `⚠️ YERLEŞKE KAYBEDİLDİ! ${raidNode.name} zamanında savunulamadığı için düşman eline geçti! (-12 Dirlik, -15 Nam)`
+            );
+          }
+        } else {
+          next.activeRaid = null;
+        }
       } else {
         next.activeRaid = { ...next.activeRaid, daysLeft: left };
       }
@@ -1036,8 +1181,8 @@ export function advanceDay(state: GameState, phases = 1): GameState {
           next.logs = addLog(
             next,
             soloCoalitionRaid
-              ? `🚨 KOALİSYON BASKINI! Müttefikin olmadığı için düşman ${target.name} üzerine ağır baskına yürüdü (${next.activeRaid.daysLeft} gün)!`
-              : `🚨 BASKIN HABERİ! Düşman ${target.name} üzerine yürüyor (${next.activeRaid.daysLeft} gün içinde savun veya garnizon öde)!`,
+              ? `🚨 KOALİSYON SALDIRISI! Düşman ${target.name} üzerine yürüdü — ${next.activeRaid.daysLeft} gün içinde savunulmazsa yerleşke DÜŞER!`
+              : `🚨 YERLEŞKE SALDIRISI! Düşman ${target.name} üzerine yürüyor — ${next.activeRaid.daysLeft} gün içinde savunulmazsa kaybedilir!`,
             'warn'
           );
         }
@@ -1108,6 +1253,7 @@ export function travelToRegion(state: GameState, regionId: RegionId): GameState 
     activeRegionId: regionId,
     previousNodeId: state.currentNodeId,
     currentNodeId: reg.entryNodeId,
+    playerMapPos: null,
     insideNodeId: null,
     lastBattleResult: null,
   };
@@ -1129,25 +1275,32 @@ export function travelToRegion(state: GameState, regionId: RegionId): GameState 
 }
 
 export function travelToNode(state: GameState, targetNodeId: string): GameState {
-  if (targetNodeId === state.currentNodeId) return state;
+  const inFieldHere = !!(state.playerMapPos && state.playerMapPos.regionId === state.activeRegionId);
+  if (targetNodeId === state.currentNodeId && !inFieldHere) return state;
   const target = state.nodes.find((n) => n.id === targetNodeId);
   if (!target) return state;
+
+  const curNode = state.nodes.find((n) => n.id === state.currentNodeId);
+  const startX = inFieldHere ? state.playerMapPos!.x : (curNode?.x ?? target.x);
+  const startY = inFieldHere ? state.playerMapPos!.y : (curNode?.y ?? target.y);
+  const distNorm = Math.hypot(target.x - startX, target.y - startY);
 
   let next: GameState = {
     ...state,
     activeRegionId: target.regionId,
     previousNodeId: state.currentNodeId,
     currentNodeId: targetNodeId,
+    playerMapPos: null,
     insideNodeId: null,
     lastBattleResult: null,
   };
 
-  const travel = getTravelDetails(next);
+  const travel = getDistanceTravelDetails(next, distNorm);
   next = advanceDay(next, travel.phases);
   next.logs = addLog(
     next,
-    `${target.name} konumuna ${travel.phases > 1 ? `karda ağır yürüyüşle (${travel.phases} vakit)` : 'ulaşıldı'}.`,
-    travel.phases > 1 ? 'warn' : 'info'
+    `${target.name} konumuna ulaşıldı (${travel.label}).`,
+    travel.phases >= 3 ? 'info' : 'info'
   );
 
   if (target.controlledBy === 'enemy') {
@@ -1163,6 +1316,7 @@ export function enterSettlement(state: GameState, nodeId: string): GameState {
   if (!node || !node.walkable) return state;
   let next: GameState = {
     ...state,
+    playerMapPos: null,
     insideNodeId: nodeId,
   };
   next = syncRankAndQuests(next);
@@ -1374,6 +1528,27 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
         if (rew.removeRoamingId) {
           next.roamingEntities = (next.roamingEntities || []).filter((r) => r.id !== rew.removeRoamingId);
         }
+        let extraNote = '';
+        if (choice.skirmish?.isEnemyCaravan) {
+          const goodId: TradeGoodId = choice.skirmish.cargoGoodId || 'demir_kulce';
+          next.cargo = { ...next.cargo, [goodId]: (next.cargo[goodId] || 0) + 2 };
+          next.azik += 5;
+          next.demir += 2;
+          extraNote += ` • +2 ${TRADE_GOODS[goodId].name} • +5🍞 Azık`;
+          if (choice.skirmish.supplyDisruptNodeId) {
+            const targetStronghold = next.nodes.find(
+              (n) => n.id === choice.skirmish!.supplyDisruptNodeId && n.controlledBy === 'enemy'
+            );
+            if (targetStronghold) {
+              next.nodes = next.nodes.map((n) =>
+                n.id === targetStronghold.id
+                  ? { ...n, enemyPower: Math.max(28, Math.round((n.enemyPower || 60) * 0.88)) }
+                  : n
+              );
+              extraNote += `\n🏴 ${targetStronghold.name} ikmal hattı kesildi (-%12 Düşman Gücü)!`;
+            }
+          }
+        }
         next.logs = addLog(
           next,
           `🏳️ DÜŞMAN TESLİM OLDU! ${bandName} silah bırakıp dağıldı (+${rew.akce}🪙 Akçe, +${rew.nam} Nam)!`,
@@ -1386,7 +1561,7 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
           speakerRole: `${bandName} — Silah Bıraktı`,
           portrait: 'komutan',
           eventVisual: 'envoy',
-          text: `"Aman Beyim! Gücün karşısında duracak halimiz yok. ${bandName} olarak silahlarımızı bırakıyor, kesemizi teslim edip bozkıra dağılıyoruz!"\n\n✨ Kazanç: +${rew.akce}🪙 Akçe • +${rew.nam}👑 Nam • +5🔥 Dirlik`,
+          text: `"Aman Beyim! Gücün karşısında duracak halimiz yok. ${bandName} olarak silahlarımızı bırakıyor, kesemizi teslim edip bozkıra dağılıyoruz!"\n\n✨ Kazanç: +${rew.akce}🪙 Akçe • +${rew.nam}👑 Nam • +5🔥 Dirlik${extraNote}`,
           choices: [
             {
               id: 'surrender_roam_ack',
@@ -1553,6 +1728,40 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
         ...curCons,
         [e.giveConsumableId]: (curCons[e.giveConsumableId] || 0) + 1,
       };
+    }
+
+    if (e.giveCargo) {
+      next.cargo = {
+        ...next.cargo,
+        [e.giveCargo.id]: (next.cargo[e.giveCargo.id] || 0) + e.giveCargo.qty,
+      };
+    }
+
+    if (e.sellAllCargoBonusPct && e.sellAllCargoBonusPct > 0) {
+      let earned = 0;
+      const cleared = { ...next.cargo };
+      (Object.keys(cleared) as TradeGoodId[]).forEach((gid) => {
+        const qty = cleared[gid] || 0;
+        if (qty > 0) {
+          const unitVal = Math.round(TRADE_GOODS[gid].basePrice * (1 + e.sellAllCargoBonusPct! / 100));
+          earned += qty * unitVal;
+          cleared[gid] = 0;
+        }
+      });
+      if (earned > 0) {
+        next.cargo = cleared;
+        next.akce += earned;
+        next.nam += 4;
+      }
+    }
+
+    if (e.disruptNodeId) {
+      const dn = next.nodes.find((n) => n.id === e.disruptNodeId && n.controlledBy === 'enemy');
+      if (dn) {
+        next.nodes = next.nodes.map((n) =>
+          n.id === dn.id ? { ...n, enemyPower: Math.max(28, Math.round((n.enemyPower || 60) * 0.88)) } : n
+        );
+      }
     }
 
     if (e.removeRoamingId) {
@@ -2250,15 +2459,63 @@ export function tavernFeast(state: GameState): GameState {
   };
 }
 
+/**
+ * Reverts a conquered settlement back to enemy control when an enemy raid succeeds or defense fails.
+ * The player's main home Oba ('player_oba') is ALWAYS protected and can NEVER be lost!
+ */
+export function applySettlementLossToEnemy(
+  state: GameState,
+  nodeId: string,
+  reasonText: string
+): GameState {
+  if (nodeId === 'player_oba') return { ...state, activeRaid: null };
+  const origNode = INITIAL_NODES.find((n) => n.id === nodeId);
+  const curTarget = state.nodes.find((n) => n.id === nodeId);
+  if (!curTarget || curTarget.controlledBy !== 'player') {
+    return { ...state, activeRaid: null };
+  }
+
+  const restoredPower = origNode?.enemyPower
+    ? Math.max(42, Math.round(origNode.enemyPower * 0.92))
+    : Math.max(45, curTarget.enemyPower || 60);
+
+  let next: GameState = {
+    ...state,
+    activeRaid: null,
+    moral: Math.max(5, state.moral - 12),
+    nam: Math.max(0, state.nam - 15),
+    nodes: state.nodes.map((n) =>
+      n.id === nodeId
+        ? {
+            ...n,
+            controlledBy: 'enemy',
+            garrisonLevel: 0,
+            governorId: null,
+            enemyPower: restoredPower,
+          }
+        : n
+    ),
+    logs: addLog(state, reasonText, 'warn'),
+  };
+
+  // If the player was standing inside that fallen settlement, push them back to safe Oba!
+  if (next.currentNodeId === nodeId && !next.playerMapPos) {
+    next.currentNodeId = 'player_oba';
+    next.insideNodeId = null;
+  }
+
+  return syncRankAndQuests(next);
+}
+
 export function resolveRaidByGarrison(state: GameState): GameState {
-  if (!state.activeRaid || state.akce < 40) return state;
+  if (!state.activeRaid || state.akce < 60) return state;
   const name = state.activeRaid.nodeName;
   return syncRankAndQuests({
     ...state,
-    akce: state.akce - 40,
+    akce: state.akce - 60,
     nam: state.nam + 8,
     activeRaid: null,
-    logs: addLog(state, `${name} garnizonu takviye edilip düşman baskını püskürtüldü (-40 Akçe, +8 Nam).`, 'good'),
+    logs: addLog(state, `🐎 ${name} için acil takviye gönderildi; düşman saldırısı püskürtüldü (-60 Akçe, +8 Nam).`, 'good'),
   });
 }
 
@@ -2434,9 +2691,13 @@ export function resolveSkirmishOutcome(
   let akceDelta = 0;
   let azikDelta = 0;
   let demirDelta = 0;
+  let keresteDelta = 0;
   let namDelta = 0;
   let lootedItem: EquipmentItem | undefined;
   let lootedConsumable: ConsumableId | undefined;
+  let savedSettlementName: string | undefined;
+  let lostSettlementName: string | undefined;
+  let disruptedStrongholdName: string | undefined;
 
   const deathReduction =
     (next.buildings.sifahane === 1 ? 0.08 : next.buildings.sifahane === 2 ? 0.15 : next.buildings.sifahane >= 3 ? 0.22 : 0) +
@@ -2488,15 +2749,58 @@ export function resolveSkirmishOutcome(
     const moralGain = resultTier === 'mutlak_zafer' ? 12 : resultTier === 'pirus_zaferi' ? 2 : 8;
 
     akceDelta = Math.round(sk.rewardAkce * akceMult);
-    azikDelta = 4 + Math.floor(Math.random() * 4);
-    demirDelta = 1 + Math.floor(Math.random() * 2);
+    azikDelta = (sk.isEnemyCaravan ? 8 : 4) + Math.floor(Math.random() * 4);
+    demirDelta = (sk.isEnemyCaravan ? 3 : 1) + Math.floor(Math.random() * 2);
+    keresteDelta = sk.isEnemyCaravan ? 3 : 0;
     namDelta = Math.round(sk.rewardNam * namMult);
 
     next.akce += akceDelta;
     next.azik += azikDelta;
     next.demir += demirDelta;
+    next.kereste += keresteDelta;
     next.nam += namDelta;
     next.moral = Math.min(100, next.moral + moralGain);
+
+    // Enemy Supply Caravan Ambush: Rich trade cargo + weakens target enemy stronghold (-12%)!
+    if (sk.isEnemyCaravan) {
+      const goodId: TradeGoodId = sk.cargoGoodId || 'demir_kulce';
+      const cargoQty = resultTier === 'mutlak_zafer' ? 3 : 2;
+      next.cargo = { ...next.cargo, [goodId]: (next.cargo[goodId] || 0) + cargoQty };
+      if (sk.supplyDisruptNodeId) {
+        const targetStronghold = next.nodes.find(
+          (n) => n.id === sk.supplyDisruptNodeId && n.controlledBy === 'enemy'
+        );
+        if (targetStronghold) {
+          disruptedStrongholdName = targetStronghold.name;
+          next.nodes = next.nodes.map((n) =>
+            n.id === targetStronghold.id
+              ? { ...n, enemyPower: Math.max(28, Math.round((n.enemyPower || 60) * 0.88)) }
+              : n
+          );
+          next.logs = addLog(
+            next,
+            `🏴 İKMAL HATTI KESİLDİ! ${targetStronghold.name} düşman gücü zayıfladı (-%12) ve +${cargoQty} ${TRADE_GOODS[goodId].name} ele geçirildi!`,
+            'good'
+          );
+        }
+      }
+    }
+
+    // Settlement Raid Defense Victory: Clears raid & saves the stronghold!
+    if (sk.raidNodeId) {
+      const raidNode = next.nodes.find((n) => n.id === sk.raidNodeId);
+      savedSettlementName = raidNode?.name || next.activeRaid?.nodeName || sk.name;
+      next.activeRaid = null;
+      next.akce += 35;
+      akceDelta += 35;
+      next.nam += 12;
+      namDelta += 12;
+      next.logs = addLog(
+        next,
+        `🏰 SAVUNMA ZAFERİ! ${savedSettlementName} düşman saldırısından kurtarıldı!`,
+        'good'
+      );
+    }
 
     // Guaranteed useful loot drop (Chest / Merhem / Bileme / Kımız / Boru) + equipment chance!
     const dropPool: ConsumableId[] = ['sandik', 'merhem', 'bileme', 'kimiz', 'boru'];
@@ -2530,7 +2834,17 @@ export function resolveSkirmishOutcome(
     next.azik += azikDelta;
     next.moral = Math.max(10, next.moral - 7);
     next.soldiers = next.soldiers.map((s) => ({ ...s, hp: Math.max(16, Math.round(s.hp * 0.85)) }));
-    next.logs = addLog(next, `${sk.name} karşısından düzenli çekildin.`, 'warn');
+    if (sk.raidNodeId && sk.raidNodeId !== 'player_oba') {
+      const raidNode = next.nodes.find((n) => n.id === sk.raidNodeId);
+      lostSettlementName = raidNode?.name || next.activeRaid?.nodeName || sk.name;
+      next = applySettlementLossToEnemy(
+        next,
+        sk.raidNodeId,
+        `⚠️ SAVUNMADAN ÇEKİLDİN! ${lostSettlementName} düşman eline geçti! (-12 Dirlik, -15 Nam)`
+      );
+    } else {
+      next.logs = addLog(next, `${sk.name} karşısından düzenli çekildin.`, 'warn');
+    }
   } else {
     next.battlesLost += 1;
     resultTier = computeBattleResultTier('defeat', playerHpRemainingRatio, 0, stats);
@@ -2573,11 +2887,21 @@ export function resolveSkirmishOutcome(
         : resultTier === 'agir_yenilgi'
           ? 'AĞIR YENİLGİ!'
           : 'BOZGUN!';
-    next.logs = addLog(
-      next,
-      `${logHead} ${sk.name} çatışmasında hat kırıldı (-${Math.abs(akceDelta)} Akçe, ${killedNames.length} şehit).`,
-      'warn'
-    );
+    if (sk.raidNodeId && sk.raidNodeId !== 'player_oba') {
+      const raidNode = next.nodes.find((n) => n.id === sk.raidNodeId);
+      lostSettlementName = raidNode?.name || next.activeRaid?.nodeName || sk.name;
+      next = applySettlementLossToEnemy(
+        next,
+        sk.raidNodeId,
+        `⚠️ ${logHead} Savunma hattı kırıldı — ${lostSettlementName} düşman eline geçti!`
+      );
+    } else {
+      next.logs = addLog(
+        next,
+        `${logHead} ${sk.name} çatışmasında hat kırıldı (-${Math.abs(akceDelta)} Akçe, ${killedNames.length} şehit).`,
+        'warn'
+      );
+    }
   }
 
   next.lastBattleResult = {
@@ -2590,12 +2914,15 @@ export function resolveSkirmishOutcome(
     akceDelta,
     azikDelta,
     demirDelta,
-    keresteDelta: 0,
+    keresteDelta,
     namDelta,
     lostCargoCount: 0,
     lootedItem,
     lootedConsumable,
     capturedNode: false,
+    savedSettlementName,
+    lostSettlementName,
+    disruptedStrongholdName,
     allyHelped,
     stats: buildTieredNarrative(resultTier, stats),
   };

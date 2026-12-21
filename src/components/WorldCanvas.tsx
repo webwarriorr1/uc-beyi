@@ -24,12 +24,13 @@ interface WorldCanvasProps {
   mapView: 'region' | 'anatolia';
   selectedNodeId: string | null;
   activeMarch: ActiveMarch | null;
+  livePlayerPosRef?: React.MutableRefObject<{ x: number; y: number }>;
   onSelectNode: (node: MapNode) => void;
   onSelectRegion: (regionId: RegionId) => void;
   onTapRoaming?: (entity: RoamingEntity, normX: number, normY: number) => void;
-  onReachRoaming?: (entity: RoamingEntity) => void;
-  onInterceptedByEnemy?: (entity: RoamingEntity) => void;
-  onPursuitLost?: (entityName: string) => void;
+  onReachRoaming?: (entity: RoamingEntity, endX: number, endY: number, startX: number, startY: number) => void;
+  onInterceptedByEnemy?: (entity: RoamingEntity, endX: number, endY: number, startX: number, startY: number) => void;
+  onPursuitLost?: (entityName: string, stopX: number, stopY: number, startX: number, startY: number) => void;
 }
 
 interface RoamerSim {
@@ -67,6 +68,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   mapView,
   selectedNodeId,
   activeMarch,
+  livePlayerPosRef,
   onSelectNode,
   onSelectRegion,
   onTapRoaming,
@@ -539,8 +541,14 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
       const regionNodes = st.nodes.filter((n) => n.regionId === st.activeRegionId);
       const curNode = regionNodes.find((n) => n.id === st.currentNodeId);
+      const inOpenField = !!(st.playerMapPos && st.playerMapPos.regionId === st.activeRegionId);
+      const stationaryAnchor = inOpenField
+        ? { x: st.playerMapPos!.x, y: st.playerMapPos!.y }
+        : curNode
+          ? { x: curNode.x, y: curNode.y }
+          : { x: 0.5, y: 0.5 };
 
-      // Keep live normalized player position updated (supports node-to-node travel AND live pursuit of moving units!)
+      // Keep live normalized player position updated (supports node-to-node travel, open-field camping, AND live pursuit of moving units!)
       const worldPaused =
         !!st.activeDialogue ||
         !!st.activeBattleNodeId ||
@@ -551,8 +559,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       const playerSpeedMult = march?.speedMult || 1.0;
 
       // Sync player normalized coords
-      let playerNormX = curNode?.x ?? 0.5;
-      let playerNormY = curNode?.y ?? 0.5;
+      let playerNormX = stationaryAnchor.x;
+      let playerNormY = stationaryAnchor.y;
       let marchFacing: 1 | -1 = 1;
       let pursuitTargetPos: { x: number; y: number } | null = null;
 
@@ -581,14 +589,20 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
               playerPosRef.current.y = targetSim.y;
               encounterGraceUntilRef.current = now + 4500;
               resolvedMarchStartRef.current = march.startTime;
-              onReachRef.current?.(targetEntity);
+              onReachRef.current?.(targetEntity, targetSim.x, targetSim.y, march.fromX, march.fromY);
             } else {
               playerPosRef.current.x += (dx / dist) * heroStep;
               playerPosRef.current.y += (dy / dist) * heroStep;
               if (now - march.startTime > 7600) {
                 encounterGraceUntilRef.current = now + 2200;
                 resolvedMarchStartRef.current = march.startTime;
-                onPursuitLostRef.current?.(targetEntity.name);
+                onPursuitLostRef.current?.(
+                  targetEntity.name,
+                  playerPosRef.current.x,
+                  playerPosRef.current.y,
+                  march.fromX,
+                  march.fromY
+                );
               }
             }
           }
@@ -596,7 +610,13 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           playerNormY = playerPosRef.current.y;
         } else if (!worldPaused && resolvedMarchStartRef.current !== march.startTime) {
           resolvedMarchStartRef.current = march.startTime;
-          onPursuitLostRef.current?.(march.targetName);
+          onPursuitLostRef.current?.(
+            march.targetName,
+            playerPosRef.current.x,
+            playerPosRef.current.y,
+            march.fromX,
+            march.fromY
+          );
         }
       } else if (march) {
         const prog =
@@ -610,10 +630,13 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         playerPosRef.current.x = playerNormX;
         playerPosRef.current.y = playerNormY;
         marchFacing = march.toX >= march.fromX ? 1 : -1;
-      } else if (curNode) {
-        playerPosRef.current.x = curNode.x;
-        playerPosRef.current.y = curNode.y;
+      } else {
+        playerPosRef.current.x = stationaryAnchor.x;
+        playerPosRef.current.y = stationaryAnchor.y;
         playerPosRef.current.initialized = true;
+      }
+      if (livePlayerPosRef) {
+        livePlayerPosRef.current = { x: playerNormX, y: playerNormY };
       }
 
       // Draw ONLY a single clean curved route when a destination is selected OR actively marching/pursuing!
@@ -629,10 +652,10 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             ? march.frozenProgress
             : Math.min(1, (performance.now() - march.startTime) / march.durationMs);
         drawSmoothRoute(p1.sx, p1.sy, p2.sx, p2.sy, prog, false);
-      } else if (selId && curNode && selId !== curNode.id) {
+      } else if (selId && (inOpenField || selId !== curNode?.id)) {
         const targetNode = regionNodes.find((n) => n.id === selId);
         if (targetNode) {
-          const p1 = toScreen(curNode.x, curNode.y);
+          const p1 = toScreen(stationaryAnchor.x, stationaryAnchor.y);
           const p2 = toScreen(targetNode.x, targetNode.y);
           drawSmoothRoute(p1.sx, p1.sy, p2.sx, p2.sy, 1, targetNode.controlledBy === 'enemy');
         }
@@ -642,7 +665,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       const totalObaLv = getTotalObaLevel(st);
       for (const n of regionNodes) {
         const p = toScreen(n.x, n.y);
-        const isCurrent = n.id === st.currentNodeId && !march;
+        const isCurrent = n.id === st.currentNodeId && !march && !inOpenField;
         const isSelected = n.id === selId;
         const isObj = objectiveNode?.id === n.id;
 
@@ -924,18 +947,33 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           hitFlash: 0,
           hasBanner: heroRank.mapHasBanner,
         });
-      } else if (curNode) {
-        // Stationary hero + guard formation (completely still; only banner flutters softly in the wind!)
-        const rp = toScreen(curNode.x, curNode.y);
+      } else {
+        // Stationary hero + guard formation — stays at exact open-field position after roaming battles!
+        const rp = toScreen(stationaryAnchor.x, stationaryAnchor.y);
+        const heroOffsetX = inOpenField ? 0 : -22;
+        const hx = rp.sx + heroOffsetX;
+        const hy = rp.sy + 3;
+
+        if (inOpenField) {
+          // Subtle golden field-position ring so the player immediately sees their exact battlefield position!
+          const fieldPulse = 0.85 + Math.sin(t * 3.2) * 0.15;
+          ctx.fillStyle = `rgba(250, 204, 21, ${0.14 * fieldPulse})`;
+          ctx.beginPath();
+          ctx.ellipse(hx, hy + 6, 20, 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = `rgba(253, 224, 71, ${0.58 * fieldPulse})`;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
         if (heroRank.tier >= 5) {
           ctx.fillStyle = heroRank.tier >= 6 ? 'rgba(45, 212, 191, 0.26)' : 'rgba(251, 191, 36, 0.22)';
           ctx.beginPath();
-          ctx.arc(rp.sx - 22, rp.sy, 19 + Math.sin(t * 3.5) * 2, 0, Math.PI * 2);
+          ctx.arc(hx, rp.sy, 19 + Math.sin(t * 3.5) * 2, 0, Math.PI * 2);
           ctx.fill();
         }
         for (let eIdx = Math.min(2, escortCount); eIdx >= 1; eIdx--) {
           drawAnimatedWarrior(ctx, {
-            x: rp.sx - 22 - eIdx * 13,
+            x: hx - eIdx * 13,
             y: rp.sy + 4 + (eIdx % 2 === 0 ? -4 : 3),
             scale: 0.64,
             facing: 1,
@@ -949,8 +987,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           });
         }
         drawAnimatedWarrior(ctx, {
-          x: rp.sx - 22,
-          y: rp.sy + 3,
+          x: hx,
+          y: hy,
           scale: heroMounted ? 0.86 : 0.82,
           facing: 1,
           mounted: heroMounted,
@@ -987,6 +1025,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       const playerPower = computeQuickSquadPower(st);
       const isPlayerSafeInSettlement =
         !march &&
+        !inOpenField &&
         !!curNode &&
         (curNode.type === 'oba' ||
           curNode.type === 'city' ||
@@ -1012,17 +1051,76 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         }
       }
 
-      // Helper to pick a safe open map node farthest from the player so fleeing units never bounce back!
-      const pickSafeRetreatNode = (fromX: number, fromY: number) => {
-        let best = regionNodes[0];
-        let bestScore = -Infinity;
+      // Varied natural escape planner: scatters fleeing enemies across distinct open directions & regions
+      // instead of funneling every fleeing unit to the exact same corner/node!
+      const pickVariedRetreatTarget = (entityId: string, fromX: number, fromY: number): { x: number; y: number } => {
+        const awayAngle = Math.atan2(fromY - playerNormY, fromX - playerNormX);
+        // Deterministic per-unit angular bias + fresh random spread so units branch into different corridors
+        let hash = 0;
+        for (let i = 0; i < entityId.length; i++) hash = (hash * 31 + entityId.charCodeAt(i)) | 0;
+        const unitPrefAngle = awayAngle + (((Math.abs(hash) % 100) / 100) - 0.5) * 1.65;
+
+        const candidates: { x: number; y: number }[] = [];
+        // 1. Open-field escape corridors spanning -75 deg to +75 deg around away-vector
+        const angleOffsets = [-1.22, -0.78, -0.36, 0, 0.36, 0.78, 1.22];
+        for (const off of angleOffsets) {
+          const ang = awayAngle + off + (Math.random() - 0.5) * 0.22;
+          const rad = 0.34 + Math.random() * 0.24;
+          const cx = Math.max(0.11, Math.min(0.89, fromX + Math.cos(ang) * rad));
+          const cy = Math.max(0.15, Math.min(0.85, fromY + Math.sin(ang) * rad));
+          candidates.push({ x: cx, y: cy });
+        }
+        // 2. Also include distant region nodes (offset slightly so units don't stack on top of settlement icons)
         for (const rn of regionNodes) {
-          const distFromPlayer = Math.hypot(rn.x - playerNormX, rn.y - playerNormY);
-          const distFromSelf = Math.hypot(rn.x - fromX, rn.y - fromY);
-          const score = distFromPlayer * 1.4 + Math.min(0.35, distFromSelf * 0.4);
+          if (Math.hypot(rn.x - playerNormX, rn.y - playerNormY) > 0.32) {
+            candidates.push({
+              x: Math.max(0.11, Math.min(0.89, rn.x + (Math.random() - 0.5) * 0.08)),
+              y: Math.max(0.15, Math.min(0.85, rn.y + (Math.random() - 0.5) * 0.08)),
+            });
+          }
+        }
+
+        // Collect other fleeing units' active targets to prevent clumping into the same spot
+        const otherFleeTargets: { x: number; y: number }[] = [];
+        for (const [oid, osim] of Object.entries(roamerSimRef.current)) {
+          if (oid !== entityId && osim.behavior === 'flee' && osim.fleeTargetX !== undefined && osim.fleeTargetY !== undefined) {
+            otherFleeTargets.push({ x: osim.fleeTargetX, y: osim.fleeTargetY });
+          }
+        }
+
+        let best = candidates[0] || { x: 0.5, y: 0.5 };
+        let bestScore = -Infinity;
+        for (const c of candidates) {
+          const distFromPlayer = Math.hypot(c.x - playerNormX, c.y - playerNormY);
+          const distFromSelf = Math.hypot(c.x - fromX, c.y - fromY);
+          if (distFromSelf < 0.1) continue;
+
+          // Score rewards getting safely away (softly capped so corners don't monopolize)
+          let score = Math.min(0.68, distFromPlayer) * 1.45 + Math.min(0.32, distFromSelf * 0.45);
+
+          // Reward alignment with this unit's preferred escape lane
+          const candAng = Math.atan2(c.y - fromY, c.x - fromX);
+          const angDiff = Math.abs(Math.atan2(Math.sin(candAng - unitPrefAngle), Math.cos(candAng - unitPrefAngle)));
+          score += (1 - angDiff / Math.PI) * 0.34;
+
+          // Mild interior bonus so units prefer open valleys over extreme corners
+          const inInterior = c.x > 0.16 && c.x < 0.84 && c.y > 0.2 && c.y < 0.8;
+          if (inInterior) score += 0.14;
+
+          // Strong anti-clumping repulsion from other fleeing units' targets!
+          for (const ot of otherFleeTargets) {
+            const dOther = Math.hypot(c.x - ot.x, c.y - ot.y);
+            if (dOther < 0.28) {
+              score -= (0.28 - dOther) * 2.1;
+            }
+          }
+
+          // Small natural randomness so repeated escapes feel organic
+          score += Math.random() * 0.18;
+
           if (score > bestScore) {
             bestScore = score;
-            best = rn;
+            best = c;
           }
         }
         return best;
@@ -1083,11 +1181,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             if (isWeaker && distToPlayer < 0.25) {
               sim.behavior = 'flee';
               sim.behaviorLockUntil = now + 2200;
-              const safeNode = pickSafeRetreatNode(sim.x, sim.y);
-              if (safeNode) {
-                sim.fleeTargetX = safeNode.x;
-                sim.fleeTargetY = safeNode.y;
-              }
+              const safePt = pickVariedRetreatTarget(r.id, sim.x, sim.y);
+              sim.fleeTargetX = safePt.x;
+              sim.fleeTargetY = safePt.y;
             } else if (
               isStronger &&
               distToPlayer < 0.23 &&
@@ -1104,23 +1200,21 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
           if (sim.behavior === 'flee') {
             const fleeSpeed = baseSpeed * 1.3;
-            // Combine direct away-from-player vector with smooth steering toward a safe open retreat node
+            // Steer primarily along this unit's chosen open escape corridor blended with away-from-player vector
             let fx = -dxP / distToPlayer;
             let fy = -dyP / distToPlayer;
             if (sim.fleeTargetX !== undefined && sim.fleeTargetY !== undefined) {
               const sdx = sim.fleeTargetX - sim.x;
               const sdy = sim.fleeTargetY - sim.y;
               const sDist = Math.hypot(sdx, sdy);
-              if (sDist > 0.04) {
-                fx = fx * 0.58 + (sdx / sDist) * 0.42;
-                fy = fy * 0.58 + (sdy / sDist) * 0.42;
+              if (sDist > 0.05) {
+                fx = fx * 0.38 + (sdx / sDist) * 0.62;
+                fy = fy * 0.38 + (sdy / sDist) * 0.62;
               } else {
-                // Reached safe node — pick another open point away from player if still close
-                const alt = pickSafeRetreatNode(sim.x, sim.y);
-                if (alt) {
-                  sim.fleeTargetX = alt.x;
-                  sim.fleeTargetY = alt.y;
-                }
+                // Reached waypoint — pick another varied escape sector if player is still close
+                const alt = pickVariedRetreatTarget(r.id, sim.x, sim.y);
+                sim.fleeTargetX = alt.x;
+                sim.fleeTargetY = alt.y;
               }
             }
             // Smooth continuous border push (no step discontinuity!)
@@ -1180,7 +1274,13 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             Math.hypot(playerNormX - sim.x, playerNormY - sim.y) < 0.044
           ) {
             encounterGraceUntilRef.current = now + 5200;
-            onInterceptRef.current?.(r);
+            onInterceptRef.current?.(
+              r,
+              playerNormX,
+              playerNormY,
+              march ? march.fromX : playerNormX,
+              march ? march.fromY : playerNormY
+            );
           }
         }
 
@@ -1202,18 +1302,27 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         const isCaravan = r.kind === 'caravan';
         const dir: 1 | -1 = sim.dir;
         if (isCaravan) {
-          // Pulsing golden Silk Road beacon so caravans are immediately unmistakable on the map!
+          const isEnemyCaravan = r.faction === 'enemy';
+          // Pulsing beacon: crimson-purple for Enemy Supply Caravans, golden Silk Road for Neutral Traders!
           const pulse = 0.5 + 0.5 * Math.sin(t * 4.2 + pt.x);
           const halo = ctx.createRadialGradient(pt.x, pt.y - 2, 4, pt.x, pt.y - 2, 26 + pulse * 6);
-          halo.addColorStop(0, 'rgba(251, 191, 36, 0.5)');
-          halo.addColorStop(0.55, 'rgba(245, 158, 11, 0.2)');
-          halo.addColorStop(1, 'rgba(245, 158, 11, 0)');
+          if (isEnemyCaravan) {
+            halo.addColorStop(0, 'rgba(220, 38, 38, 0.52)');
+            halo.addColorStop(0.55, 'rgba(124, 58, 237, 0.22)');
+            halo.addColorStop(1, 'rgba(124, 58, 237, 0)');
+          } else {
+            halo.addColorStop(0, 'rgba(251, 191, 36, 0.5)');
+            halo.addColorStop(0.55, 'rgba(245, 158, 11, 0.2)');
+            halo.addColorStop(1, 'rgba(245, 158, 11, 0)');
+          }
           ctx.fillStyle = halo;
           ctx.beginPath();
           ctx.arc(pt.x, pt.y - 2, 26 + pulse * 6, 0, Math.PI * 2);
           ctx.fill();
 
-          ctx.strokeStyle = `rgba(253, 224, 71, ${0.4 + pulse * 0.4})`;
+          ctx.strokeStyle = isEnemyCaravan
+            ? `rgba(248, 113, 113, ${0.48 + pulse * 0.4})`
+            : `rgba(253, 224, 71, ${0.4 + pulse * 0.4})`;
           ctx.lineWidth = 1.5;
           ctx.beginPath();
           ctx.arc(pt.x, pt.y - 2, 18 + pulse * 4, 0, Math.PI * 2);
@@ -1281,16 +1390,16 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           ctx.fill();
           ctx.stroke();
 
-          // Colorful Seljuk turquoise & gold kilim saddlebag draped over hump!
-          ctx.fillStyle = '#0f766e';
-          ctx.strokeStyle = '#fbbf24';
+          // Saddlebag: dark crimson-iron war crates for Enemy Supply Caravans vs Seljuk turquoise kilim for Neutral Traders!
+          ctx.fillStyle = isEnemyCaravan ? '#7f1d1d' : '#0f766e';
+          ctx.strokeStyle = isEnemyCaravan ? '#f87171' : '#fbbf24';
           ctx.lineWidth = 1.1;
           ctx.beginPath();
           ctx.roundRect(cx - 4.8, cy - 9.2, 8.8, 7.6, 2.5);
           ctx.fill();
           ctx.stroke();
-          // Gold carpet diamond pattern on saddlebag
-          ctx.fillStyle = '#fde047';
+          // Crest / diamond pattern on saddlebag
+          ctx.fillStyle = isEnemyCaravan ? '#fca5a5' : '#fde047';
           ctx.beginPath();
           ctx.moveTo(cx - 0.4, cy - 7.4);
           ctx.lineTo(cx + 1.8, cy - 5.4);
@@ -1298,6 +1407,23 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           ctx.lineTo(cx - 2.6, cy - 5.4);
           ctx.closePath();
           ctx.fill();
+          if (isEnemyCaravan) {
+            // Small fluttering enemy military supply pennant
+            const fl = Math.sin(t * 7 + pt.x) * 1.4;
+            ctx.strokeStyle = '#d4d4d8';
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            ctx.moveTo(cx - 1.2, cy - 9.2);
+            ctx.lineTo(cx - 1.2, cy - 17.5);
+            ctx.stroke();
+            ctx.fillStyle = '#dc2626';
+            ctx.beginPath();
+            ctx.moveTo(cx - 1.2, cy - 17.5);
+            ctx.lineTo(cx - 7.8, cy - 15.2 + fl);
+            ctx.lineTo(cx - 1.2, cy - 12.8);
+            ctx.closePath();
+            ctx.fill();
+          }
 
           // Graceful curved camel neck & head facing forward (+x)
           ctx.strokeStyle = '#d99b52';
@@ -1341,9 +1467,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           ctx.lineTo(mx + 1.5 + stride * 2.6, my + 8);
           ctx.stroke();
 
-          // Merchant kaftan robe (rich Anatolian crimson-amber with gold trim)
-          ctx.fillStyle = '#9a3412';
-          ctx.strokeStyle = '#fde047';
+          // Guide robe: dark iron-crimson escort for Enemy Caravan vs warm amber-crimson merchant kaftan
+          ctx.fillStyle = isEnemyCaravan ? '#3f1d2e' : '#9a3412';
+          ctx.strokeStyle = isEnemyCaravan ? '#f87171' : '#fde047';
           ctx.lineWidth = 0.95;
           ctx.beginPath();
           ctx.moveTo(mx - 3.6, my + 3);
@@ -1354,15 +1480,15 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           ctx.fill();
           ctx.stroke();
 
-          // Turquoise waist sash
-          ctx.fillStyle = '#14b8a6';
+          // Waist sash
+          ctx.fillStyle = isEnemyCaravan ? '#dc2626' : '#14b8a6';
           ctx.fillRect(mx - 3, my - 2, 6, 1.8);
 
-          // Walking staff in front hand
-          ctx.strokeStyle = '#78350f';
+          // Walking staff / escort spear in front hand
+          ctx.strokeStyle = isEnemyCaravan ? '#cbd5e1' : '#78350f';
           ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.moveTo(mx + 3.4, my - 6.5);
+          ctx.moveTo(mx + 3.4, my - 7.5);
           ctx.lineTo(mx + 5.2, my + 8);
           ctx.stroke();
 
@@ -1372,9 +1498,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           ctx.arc(mx, my - 8.6, 2.7, 0, Math.PI * 2);
           ctx.fill();
 
-          // Seljuk white-and-gold merchant turban (sarık)
-          ctx.fillStyle = '#fffbeb';
-          ctx.strokeStyle = '#d97706';
+          // Helmet for enemy escort vs white-and-gold turban for neutral merchant
+          ctx.fillStyle = isEnemyCaravan ? '#52525b' : '#fffbeb';
+          ctx.strokeStyle = isEnemyCaravan ? '#ef4444' : '#d97706';
           ctx.lineWidth = 0.9;
           ctx.beginPath();
           ctx.ellipse(mx, my - 10.6, 3.6, 2.3, 0, 0, Math.PI * 2);
@@ -1383,18 +1509,18 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
           ctx.restore();
 
-          // Crisp golden-turquoise readable badge below caravan
-          const cTag = '🐪 Kervan';
+          // Crisp readable badge below caravan
+          const cTag = isEnemyCaravan ? `🏴 İkmal ${r.power}` : '🐪 Kervan';
           ctx.font = '800 10px Inter, sans-serif';
           const cw = ctx.measureText(cTag).width + 14;
-          ctx.fillStyle = 'rgba(13, 62, 61, 0.95)';
+          ctx.fillStyle = isEnemyCaravan ? 'rgba(115, 22, 34, 0.95)' : 'rgba(13, 62, 61, 0.95)';
           ctx.beginPath();
           ctx.roundRect(pt.x - cw / 2, pt.y + 12, cw, 16, 6);
           ctx.fill();
-          ctx.strokeStyle = '#fbbf24';
+          ctx.strokeStyle = isEnemyCaravan ? '#f87171' : '#fbbf24';
           ctx.lineWidth = 1.4;
           ctx.stroke();
-          ctx.fillStyle = '#fef3c7';
+          ctx.fillStyle = isEnemyCaravan ? '#fee2e2' : '#fef3c7';
           ctx.textAlign = 'center';
           ctx.fillText(cTag, pt.x, pt.y + 23.5);
         } else {

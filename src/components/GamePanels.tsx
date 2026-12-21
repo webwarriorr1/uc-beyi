@@ -239,6 +239,15 @@ export const BattleResultModal: React.FC<{
           {res.capturedNode && (
             <div className="res-highlight good stagger-2">🚩 {res.nodeName} artık senin sancağını taşıyor!</div>
           )}
+          {res.savedSettlementName && (
+            <div className="res-highlight good stagger-2">🏰 {res.savedSettlementName} düşman saldırısından kurtarıldı!</div>
+          )}
+          {res.lostSettlementName && (
+            <div className="res-highlight warn stagger-2">⚠️ {res.lostSettlementName} düşman eline geçti! Yeniden fethetmelisin.</div>
+          )}
+          {res.disruptedStrongholdName && (
+            <div className="res-highlight info stagger-2">🏴 {res.disruptedStrongholdName} ikmal hattı kesildi (-%12 Düşman Gücü)!</div>
+          )}
           {res.allyHelped && (
             <div className="res-highlight info stagger-2">🤝 {res.allyHelped} savaşçıları yanında çarpıştı!</div>
           )}

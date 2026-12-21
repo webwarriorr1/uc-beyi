@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  advanceMarchToFieldPos,
   assignNodeGovernor,
   buyConsumable,
   buyEquipment,
@@ -12,9 +13,11 @@ import {
   enterSettlement,
   equipItem,
   forgeUpgradeEquipped,
+  getCargoWeightAndCap,
   getDailyPassiveIncome,
   getDailyUpkeep,
   getDirlikEffects,
+  getDistanceTravelDetails,
   getPromotableSoldiersCount,
   getRegionTravelDetails,
   getSquadCap,
@@ -26,12 +29,9 @@ import {
   promoteSoldier,
   recruitCompanion,
   recruitSoldier,
-  removeRoamingEntity,
   resolveBattleOutcome,
   resolveDialogueChoice,
   resolveRaidByGarrison,
-  resolveRaidDefenseDefeat,
-  resolveRaidDefenseVictory,
   resolveSkirmishOutcome,
   resolveTournamentResult,
   restInStronghold,
@@ -71,6 +71,7 @@ import {
   REGIONS,
   SEASON_INFO,
   TIME_INFO,
+  TRADE_GOODS,
   WAR_TACTICS,
   WEATHER_INFO,
 } from './data/worldData';
@@ -215,6 +216,7 @@ export function App() {
   const stateRef = React.useRef(state);
   const inMenuRef = React.useRef(inMenu);
   const slotRef = React.useRef(activeSlot);
+  const livePlayerPosRef = React.useRef<{ x: number; y: number }>({ x: 0.48, y: 0.78 });
   stateRef.current = state;
   inMenuRef.current = inMenu;
   slotRef.current = activeSlot;
@@ -369,12 +371,19 @@ export function App() {
   );
 
   const activeRegion = REGIONS.find((r) => r.id === state.activeRegionId) || REGIONS[0];
+  const inOpenField = !!(state.playerMapPos && state.playerMapPos.regionId === state.activeRegionId);
+  const playerOrigin = inOpenField
+    ? { x: state.playerMapPos!.x, y: state.playerMapPos!.y }
+    : { x: currentNode.x, y: currentNode.y };
   const guidance = getTacticalGuidance(state);
   const rankDef = RANKS.find((r) => r.id === state.rank) || RANKS[0];
   const seasonDef = SEASON_INFO[state.season];
   const weatherDef = WEATHER_INFO[state.weather || 'acik'];
   const timeDef = TIME_INFO[state.timeOfDay || 'ogle'];
   const travelMeta = getTravelDetails(state);
+  const selectedTravelMeta = selectedNode
+    ? getDistanceTravelDetails(state, Math.hypot(selectedNode.x - playerOrigin.x, selectedNode.y - playerOrigin.y))
+    : travelMeta;
   const dayInSeason = ((state.day - 1) % DAYS_PER_SEASON) + 1;
   const squadPower = computeQuickSquadPower(state);
   const promotableCount = getPromotableSoldiersCount(state);
@@ -478,15 +487,18 @@ export function App() {
     if (!target) return;
 
     setSelectedNodeId(null);
-    const durationMs = Math.max(1350, travelMeta.durationMs);
+    const distNorm = Math.hypot(target.x - playerOrigin.x, target.y - playerOrigin.y);
+    const distTravel = getDistanceTravelDetails(state, distNorm);
+    const durationMs = Math.max(1150, distTravel.durationMs);
     const marchObj: ActiveMarch = {
-      fromX: currentNode.x,
-      fromY: currentNode.y,
+      fromX: playerOrigin.x,
+      fromY: playerOrigin.y,
       toX: target.x,
       toY: target.y,
       targetName: target.name,
       startTime: performance.now(),
       durationMs,
+      subLabel: distTravel.label,
       speedMult: playerMapSpeedMult,
     };
     setActiveMarch(marchObj);
@@ -576,54 +588,188 @@ export function App() {
   };
 
   const openRoamingEncounter = (entity: RoamingEntity, intercepted = false) => {
-    if (entity.kind === 'caravan') {
+    if (entity.kind === 'caravan' && entity.faction === 'enemy') {
+      sound.playHorn();
+      setState((s) => {
+        const myPow = computeQuickSquadPower(s);
+        const goodId: TradeGoodId = entity.cargoGoodId || 'demir_kulce';
+        const goodDef = TRADE_GOODS[goodId];
+        const supplyNode = entity.supplyTargetNodeId
+          ? s.nodes.find((n) => n.id === entity.supplyTargetNodeId && n.controlledBy === 'enemy')
+          : null;
+        const rewardAkce = Math.round(62 + entity.power * 0.72);
+        const rewardNam = Math.round(14 + entity.power * 0.12);
+        const enemyCount = Math.max(5, Math.min(18, Math.round(entity.power / 11)));
+        const caravanSkirmish = {
+          id: `sk_ecar_${entity.id}`,
+          name: entity.name,
+          leaderName: 'Düşman Kervan Muhafızı',
+          terrain: 'bozkir' as const,
+          enemyPower: entity.power,
+          enemyCount,
+          rewardAkce,
+          rewardNam,
+          roamingId: entity.id,
+          isEnemyCaravan: true,
+          supplyDisruptNodeId: supplyNode?.id,
+          cargoGoodId: goodId,
+        };
+        const powerRatio = myPow / Math.max(1, entity.power);
+        const surrenderChance = Math.max(0.18, Math.min(0.84, (powerRatio - 0.85) * 0.52));
+
+        const choices: DialogueChoice[] = [
+          {
+            id: 'ambush_enemy_caravan',
+            label: `⚔️ Kervana Pusu Kur & Yağmala! (Güç ${entity.power})`,
+            hint: `~${rewardAkce}🪙, +2-3 ${goodDef.name}, +8🍞${supplyNode ? `, ${supplyNode.name} -%12 güç!` : ''}`,
+            tone: 'bold',
+            action: 'start_skirmish',
+            skirmish: caravanSkirmish,
+          },
+        ];
+
+        if (powerRatio >= 1.15) {
+          choices.push({
+            id: 'surrender_enemy_caravan',
+            label: `🏳️ Muhafızlara Teslim Olma Teklifi Et (%${Math.round(surrenderChance * 100)})`,
+            hint: `Kabul ederlerse savaşmadan yükü ve +${Math.round(rewardAkce * 0.75)}🪙 alırsın`,
+            tone: 'diplomatic',
+            action: 'offer_surrender',
+            surrenderChance,
+            surrenderReward: {
+              akce: Math.round(rewardAkce * 0.75),
+              nam: Math.round(rewardNam * 0.75),
+              removeRoamingId: entity.id,
+            },
+            skirmish: caravanSkirmish,
+          });
+        }
+
+        choices.push({
+          id: 'leave_enemy_caravan',
+          label: 'Gözetle ve Geç',
+          tone: 'neutral',
+          action: 'close',
+        });
+
+        return {
+          ...s,
+          activeDialogue: {
+            id: `roam_ecar_${entity.id}`,
+            title: `🏴 ${entity.name}`,
+            speakerName: 'Düşman Kervan Muhafızı',
+            speakerRole: supplyNode ? `${supplyNode.name} İkmal Kolu` : 'Düşman İkmal Kervanı',
+            portrait: 'komutan',
+            eventVisual: 'caravan',
+            text: `"Yoldan çekilin Türkmenler! ${entity.name}${supplyNode ? ` ${supplyNode.name} garnizonuna` : ' sınır kalelerine'} cephane, erzak ve ${goodDef.name} taşıyor. Bu konvoya yaklaşanın başı gider!"\n\n💡 Düşman kervanını vurmak Nam kaybettirmez; ganimet kazandırır${supplyNode ? ` ve ${supplyNode.name} savunmasını -%12 zayıflatır` : ''}!`,
+            choices,
+          },
+        };
+      });
+    } else if (entity.kind === 'caravan') {
       sound.playClick();
-      setState((s) => removeRoamingEntity(s, entity.id));
-      setState((s) => ({
-        ...s,
-        activeDialogue: {
-          id: `roam_car_${entity.id}`,
-          title: entity.name,
-          speakerName: 'Kervanbaşı',
-          speakerRole: 'Gezgin Anadolu Tüccarı',
-          portrait: 'elci',
-          text: `"Selam olsun Beyim! ${entity.name} ile yola çıktık. Yolda eşkıya kol geziyor; bize kısa bir eşlik eder misin, yoksa başka bir niyetin mi var?"`,
-          choices: [
-            {
-              id: 'escort_roam',
-              label: 'Kervana Eşlik Et (-2 Azık)',
-              hint: '+55 Akçe, +12 Nam, +1 Şifa Merhemi!',
-              tone: 'diplomatic',
-              disabled: s.azik < 2,
-              action: 'event_effect',
-              effect: {
-                azik: -2,
-                akce: 55,
-                nam: 12,
-                moral: 5,
-                giveConsumableId: 'merhem',
-                logText: `${entity.name} güvenceye alındı (+55 Akçe, +1 Şifa Merhemi)!`,
-              },
+      setState((s) => {
+        const goodId: TradeGoodId = entity.cargoGoodId || 'baharat';
+        const goodDef = TRADE_GOODS[goodId];
+        const bargainUnit = Math.max(12, Math.round(goodDef.basePrice * 0.7));
+        const bargainTotal = bargainUnit * 2;
+        const cap = getCargoWeightAndCap(s);
+        const canBuyBargain = s.akce >= bargainTotal && cap.used + 4 <= cap.cap;
+
+        let carriedQty = 0;
+        let sellEstimate = 0;
+        (Object.keys(s.cargo) as TradeGoodId[]).forEach((gid) => {
+          const q = s.cargo[gid] || 0;
+          if (q > 0) {
+            carriedQty += q;
+            sellEstimate += q * Math.round(TRADE_GOODS[gid].basePrice * 1.2);
+          }
+        });
+
+        const choices: DialogueChoice[] = [
+          {
+            id: 'escort_roam',
+            label: '🛡️ Kervana Eşlik Et (-2 Azık)',
+            hint: '+55 Akçe, +12 Nam, +5 Dirlik, +1 Şifa Merhemi',
+            tone: 'diplomatic',
+            disabled: s.azik < 2,
+            action: 'event_effect',
+            effect: {
+              azik: -2,
+              akce: 55,
+              nam: 12,
+              moral: 5,
+              giveConsumableId: 'merhem',
+              removeRoamingId: entity.id,
+              logText: `${entity.name} güvenceye alındı (+55 Akçe, +1 Şifa Merhemi)!`,
             },
-            {
-              id: 'raid_roam',
-              label: 'Kervanı Yağmala!',
-              hint: '+90 Akçe, +1 Ganimet Sandığı ama -16 Nam, -8 Dirlik',
-              tone: 'danger',
-              action: 'event_effect',
-              effect: {
-                akce: 90,
-                azik: 6,
-                nam: -16,
-                moral: -8,
-                giveConsumableId: 'sandik',
-                logText: `${entity.name} yağmalandı (+90 Akçe, +1 Ganimet Sandığı, -16 Nam).`,
-              },
+          },
+          {
+            id: 'bargain_roam',
+            label: `📦 Kelepir Al: 2x ${goodDef.name} (${bargainTotal}🪙)`,
+            hint: `Pazar fiyatının %30 altı (${bargainUnit}🪙/adet) • Şehirlerde yüksek kârla sat!`,
+            tone: 'quest',
+            disabled: !canBuyBargain,
+            action: 'event_effect',
+            effect: {
+              akce: -bargainTotal,
+              giveCargo: { id: goodId, qty: 2 },
+              removeRoamingId: entity.id,
+              logText: `${entity.name} tüccarından ucuza 2 ${goodDef.name} aldın (-${bargainTotal} Akçe).`,
             },
-            { id: 'leave_roam', label: 'Yolun açık olsun', action: 'close' },
-          ],
-        },
-      }));
+          },
+        ];
+
+        if (carriedQty > 0) {
+          choices.push({
+            id: 'sell_cargo_roam',
+            label: `💰 Yükünü Kervana Sat (+${sellEstimate}🪙)`,
+            hint: `${carriedQty} parça ticaret malını yolda +%20 kârla nakde çevir!`,
+            tone: 'diplomatic',
+            action: 'event_effect',
+            effect: {
+              sellAllCargoBonusPct: 20,
+              removeRoamingId: entity.id,
+              logText: `${entity.name} kervanına ${carriedQty} yük satıldı (+${sellEstimate} Akçe, +4 Nam)!`,
+            },
+          });
+        }
+
+        choices.push(
+          {
+            id: 'raid_roam',
+            label: '🔥 Kervanı Yağmala!',
+            hint: `+95🪙, +6🍞, +2 ${goodDef.name}, +1 Sandık ama -18 Nam, -10 Dirlik`,
+            tone: 'danger',
+            action: 'event_effect',
+            effect: {
+              akce: 95,
+              azik: 6,
+              nam: -18,
+              moral: -10,
+              giveCargo: { id: goodId, qty: 2 },
+              giveConsumableId: 'sandik',
+              removeRoamingId: entity.id,
+              logText: `${entity.name} yağmalandı (+95 Akçe, +2 ${goodDef.name}, +1 Sandık, -18 Nam).`,
+            },
+          },
+          { id: 'leave_roam', label: 'Yolun açık olsun', action: 'close' }
+        );
+
+        return {
+          ...s,
+          activeDialogue: {
+            id: `roam_car_${entity.id}`,
+            title: `🐪 ${entity.name}`,
+            speakerName: 'Kervanbaşı',
+            speakerRole: 'Gezgin Anadolu Tüccarı',
+            portrait: 'elci',
+            eventVisual: 'caravan',
+            text: `"Selam olsun Beyim! ${entity.name} ile şehirler arasında ${goodDef.name} taşıyoruz. Bize eşlik edersen kesemiz açık; dilersen yol üstünde ucuza mal alabilir ya da heybendeki yükleri kârlı fiyata satabilirsin."`,
+            choices,
+          },
+        };
+      });
     } else {
       if (intercepted) sound.playAlert();
       else sound.playHorn();
@@ -634,43 +780,83 @@ export function App() {
     }
   };
 
-  /** Clicking a roaming unit starts a realistic timed pursuit/approach march instead of instant interaction! */
+  /** Clicking a roaming unit starts a realistic timed pursuit/approach march from player's live map position! */
   const handleTapRoaming = (entity: RoamingEntity, normX: number, normY: number) => {
     if (activeMarch) return;
     sound.playClick();
     setSelectedNodeId(null);
-    const dist = Math.hypot(normX - currentNode.x, normY - currentNode.y);
+    const dist = Math.hypot(normX - playerOrigin.x, normY - playerOrigin.y);
+    const estTravel = getDistanceTravelDetails(state, dist);
     const estMs = Math.max(1200, Math.round((dist / (0.18 * playerMapSpeedMult)) * 1000));
+    const actionLabel =
+      entity.kind === 'caravan'
+        ? entity.faction === 'enemy'
+          ? 'İkmal kervanına baskın'
+          : 'Kervana yaklaşılıyor'
+        : 'Takip ediliyor';
     setActiveMarch({
-      fromX: currentNode.x,
-      fromY: currentNode.y,
+      fromX: playerOrigin.x,
+      fromY: playerOrigin.y,
       toX: normX,
       toY: normY,
       targetName: entity.name,
       startTime: performance.now(),
       durationMs: estMs,
-      subLabel: entity.kind === 'caravan' ? 'Kervana yaklaşılıyor' : 'Takip ediliyor',
+      subLabel: `${estTravel.label} • ${actionLabel}`,
       targetEntityId: entity.id,
       speedMult: playerMapSpeedMult,
     });
   };
 
-  const handleReachRoaming = (entity: RoamingEntity) => {
+  const handleReachRoaming = (
+    entity: RoamingEntity,
+    endX: number,
+    endY: number,
+    startX: number,
+    startY: number
+  ) => {
     setActiveMarch(null);
+    const distNorm = Math.hypot(endX - startX, endY - startY);
+    let advancedLabel = '';
+    let advancedPhases = 0;
+    setState((s) => {
+      const res = advanceMarchToFieldPos(s, endX, endY, distNorm, entity.name);
+      advancedLabel = res.label;
+      advancedPhases = res.phases;
+      return res.state;
+    });
+    if (advancedPhases >= 2 && advancedLabel) {
+      flashSaveToast(`⏳ Sefer ${advancedLabel} sürdü`, 2200);
+    }
     openRoamingEncounter(entity, false);
   };
 
-  const handleInterceptedByEnemy = (entity: RoamingEntity) => {
+  const handleInterceptedByEnemy = (
+    entity: RoamingEntity,
+    endX: number,
+    endY: number,
+    startX: number,
+    startY: number
+  ) => {
     clearMarchTimer();
     pendingMarchRef.current = null;
     setActiveMarch(null);
+    const distNorm = Math.hypot(endX - startX, endY - startY);
+    setState((s) => advanceMarchToFieldPos(s, endX, endY, distNorm, entity.name).state);
     openRoamingEncounter(entity, true);
   };
 
-  const handlePursuitLost = (entityName: string) => {
+  const handlePursuitLost = (
+    entityName: string,
+    stopX: number,
+    stopY: number,
+    startX: number,
+    startY: number
+  ) => {
     setActiveMarch(null);
-    setSaveToast(`💨 ${entityName} izini kaybettirdi!`);
-    window.setTimeout(() => setSaveToast(null), 2200);
+    const distNorm = Math.hypot(stopX - startX, stopY - startY);
+    setState((s) => advanceMarchToFieldPos(s, stopX, stopY, distNorm, entityName).state);
+    flashSaveToast(`💨 ${entityName} izini kaybettirdi!`, 2400);
   };
 
   const handleCampAction = (action: 'rest' | 'hunt' | 'train') => {
@@ -1009,6 +1195,7 @@ export function App() {
                 mapView={mapView}
                 selectedNodeId={selectedNodeId}
                 activeMarch={activeMarch}
+                livePlayerPosRef={livePlayerPosRef}
                 onSelectNode={handleSelectNode}
                 onSelectRegion={handleSelectRegion}
                 onTapRoaming={handleTapRoaming}
@@ -1021,33 +1208,48 @@ export function App() {
               {state.activeRaid && !activeMarch && (
                 <div className="raid-alert-bar">
                   <div className="raid-text">
-                    <strong>🚨 BASKIN: {state.activeRaid.nodeName}</strong>
-                    <small>{state.activeRaid.daysLeft} gün içinde savunulmazsa yağmalanır!</small>
+                    <strong>🚨 SALDIRI: {state.activeRaid.nodeName}</strong>
+                    <small>
+                      {state.activeRaid.daysLeft} gün içinde savunulmazsa yerleşke DÜŞER! (Güç {state.activeRaid.enemyPower})
+                    </small>
                   </div>
                   <div className="raid-btns">
                     <button
                       className="btn-sm primary"
                       onClick={() => {
-                        if (squadPower >= (state.activeRaid?.enemyPower || 50) * 0.85) {
-                          sound.playVictory();
-                          setState((s) => resolveRaidDefenseVictory(s));
-                        } else {
-                          sound.playAlert();
-                          setState((s) => resolveRaidDefenseDefeat(s));
-                        }
+                        const raid = state.activeRaid;
+                        if (!raid) return;
+                        sound.playHorn();
+                        const raidNode = state.nodes.find((n) => n.id === raid.nodeId);
+                        const enemyCount = Math.max(6, Math.min(20, Math.round(raid.enemyPower / 10.5)));
+                        setState((s) => ({
+                          ...s,
+                          activeSkirmish: {
+                            id: `raid_def_${raid.nodeId}_${Date.now()}`,
+                            name: `${raid.nodeName} Savunması`,
+                            leaderName: raid.enemyName,
+                            terrain: raidNode?.terrain || 'kale',
+                            enemyPower: raid.enemyPower,
+                            enemyCount,
+                            rewardAkce: Math.round(50 + raid.enemyPower * 0.55),
+                            rewardNam: Math.round(18 + raid.enemyPower * 0.14),
+                            raidNodeId: raid.nodeId,
+                          },
+                        }));
                       }}
                     >
-                      Savun!
+                      ⚔️ Savun!
                     </button>
                     <button
                       className="btn-sm secondary"
-                      disabled={state.akce < 40}
+                      disabled={state.akce < 60}
                       onClick={() => {
                         sound.playCoin();
                         setState((s) => resolveRaidByGarrison(s));
+                        flashSaveToast(`🐎 ${state.activeRaid?.nodeName} için acil takviye gönderildi!`, 2600);
                       }}
                     >
-                      40🪙
+                      60🪙
                     </button>
                   </div>
                 </div>
@@ -1065,7 +1267,12 @@ export function App() {
                       className="march-cancel-btn"
                       onClick={() => {
                         sound.playClick();
+                        const curPos = livePlayerPosRef.current;
+                        const distMoved = Math.hypot(curPos.x - activeMarch.fromX, curPos.y - activeMarch.fromY);
                         setActiveMarch(null);
+                        if (distMoved >= 0.03) {
+                          setState((s) => advanceMarchToFieldPos(s, curPos.x, curPos.y, distMoved).state);
+                        }
                       }}
                     >
                       Dur
@@ -1298,7 +1505,7 @@ export function App() {
                   })()}
 
                   <div className="pop-actions">
-                    {selectedNode.id === currentNode.id ? (
+                    {selectedNode.id === currentNode.id && !inOpenField ? (
                       <>
                         {selectedNode.walkable && (
                           <button
@@ -1391,8 +1598,8 @@ export function App() {
                         >
                           <Compass size={15} />{' '}
                           {selectedNode.controlledBy === 'enemy'
-                            ? `Sefere Çık (${travelMeta.label} • Savaş!)`
-                            : `Buraya Git (${travelMeta.label})`}
+                            ? `Sefere Çık (${selectedTravelMeta.label} • Savaş!)`
+                            : `Buraya Git (${selectedTravelMeta.label})`}
                         </button>
                       </>
                     )}
@@ -1456,7 +1663,18 @@ export function App() {
           {/* Primary Location Action Button (only on map) */}
           {!insideNode && mapView === 'region' && (
             <div className="primary-loc-bar">
-              {currentNode.walkable ? (
+              {inOpenField ? (
+                <button
+                  className="btn-enter-place"
+                  onClick={() => {
+                    sound.playClick();
+                    setSheet('camp');
+                  }}
+                >
+                  <Flame size={16} />
+                  <span>⛺ Açık Arazi — Kamp Kur & Avlan</span>
+                </button>
+              ) : currentNode.walkable ? (
                 <button
                   className="btn-enter-place"
                   onClick={() => handleEnterNode(currentNode.id)}
@@ -1579,7 +1797,7 @@ export function App() {
               <div className="sheet-header">
                 <div>
                   <div className="eyebrow">HAYATTA KALMA & DİNLENME</div>
-                  <h2>Kamp — {currentNode.name}</h2>
+                  <h2>Kamp — {inOpenField ? 'Açık Arazi' : currentNode.name}</h2>
                 </div>
                 <button className="icon-btn-sm" onClick={() => setSheet(null)}>✕</button>
               </div>

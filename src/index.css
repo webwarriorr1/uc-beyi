@@ -515,23 +515,27 @@ button:disabled {
 .save-toast {
   position: absolute;
   top: calc(56px + var(--safe-top));
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: calc(100% - 28px);
+  left: 12px;
+  right: 12px;
+  width: calc(100% - 24px);
+  max-width: calc(100% - 24px);
+  margin: 0 auto;
+  box-sizing: border-box;
   z-index: 62;
   background: rgba(16, 62, 38, 0.96);
   border: 1.5px solid #4ade80;
   border-radius: 10px;
-  padding: 6px 12px;
+  padding: 7px 12px;
   font-size: 11.5px;
   font-weight: 700;
+  line-height: 1.32;
   color: #ecfdf5;
   text-align: center;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.58);
   pointer-events: none;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* RAID ALERT BANNER & ARENA DUEL */
@@ -540,6 +544,9 @@ button:disabled {
   bottom: 12px;
   left: 10px;
   right: 10px;
+  width: calc(100% - 20px);
+  max-width: calc(100% - 20px);
+  box-sizing: border-box;
   z-index: 18;
   display: flex;
   align-items: center;
@@ -556,6 +563,9 @@ button:disabled {
   display: flex;
   flex-direction: column;
   line-height: 1.25;
+  min-width: 0;
+  flex: 1;
+  word-break: break-word;
 }
 
 .raid-text strong {
@@ -770,6 +780,9 @@ button:disabled {
   top: 56px;
   left: 10px;
   right: 10px;
+  width: calc(100% - 20px);
+  max-width: calc(100% - 20px);
+  box-sizing: border-box;
   z-index: 6;
   display: flex;
   align-items: center;
@@ -1355,6 +1368,9 @@ button:disabled {
   top: calc(14px + var(--safe-top));
   left: 12px;
   right: 12px;
+  width: calc(100% - 24px);
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
   z-index: 55;
   display: flex;
   align-items: center;
@@ -1428,11 +1444,12 @@ button:disabled {
 
 .qt-body strong {
   font-family: 'Cinzel', Georgia, serif;
-  font-size: 13.5px;
+  font-size: 13px;
+  line-height: 1.25;
   color: #fff8eb;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .qt-body small {
@@ -2321,22 +2338,28 @@ button:disabled {
 .march-banner {
   position: absolute;
   bottom: 14px;
-  left: 16px;
-  right: 16px;
+  left: 12px;
+  right: 12px;
+  width: calc(100% - 24px);
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
   z-index: 10;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
   text-align: center;
   background: rgba(20, 15, 12, 0.92);
   border: 1.5px solid var(--gold);
   border-radius: 12px;
   padding: 9px 12px;
-  font-size: 12.2px;
+  font-size: 12px;
+  line-height: 1.3;
   color: #fffbeb;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
   pointer-events: auto;
+  word-break: break-word;
 }
 .march-cancel-btn {
   padding: 4px 10px;
@@ -2829,6 +2852,9 @@ button:disabled {
   bottom: 12px;
   left: 10px;
   right: 10px;
+  width: calc(100% - 20px);
+  max-width: calc(100% - 20px);
+  box-sizing: border-box;
   z-index: 16;
   display: flex;
   align-items: center;
