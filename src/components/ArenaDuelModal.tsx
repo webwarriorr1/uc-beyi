@@ -176,14 +176,21 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
     setPhase('duel');
   };
 
+  const computeNextRoundRecovery = () => {
+    const missingHp = Math.max(0, heroMaxHp - playerHp);
+    const fatigueCarry = Math.round(missingHp * 0.12);
+    const nextHp = Math.min(heroMaxHp, Math.max(playerHp, heroMaxHp - fatigueCarry));
+    return { nextHp, fatigueCarry };
+  };
+
   const advanceNextRound = () => {
     const nextIdx = roundIdx + 1;
     const nextOpp = ladder[nextIdx];
     if (!nextOpp) return;
     sound.playHorn();
-    const recoveredHp = Math.min(heroMaxHp, playerHp + Math.round(heroMaxHp * 0.36));
+    const { nextHp } = computeNextRoundRecovery();
     setRoundIdx(nextIdx);
-    setPlayerHp(recoveredHp);
+    setPlayerHp(nextHp);
     setEnemyHp(nextOpp.hp);
     setMomentum((m) => Math.min(3, m + 1)); // Carry a bit of champion momentum forward!
     rollNextRound(nextOpp);
@@ -511,20 +518,26 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
           );
         })()}
 
-        {phase === 'round_win' && (
-          <div className="chronicle-section" style={{ marginTop: 6 }}>
-            <div className="chronicle-title pos">🏆 {currentOpp.stageLabel} GEÇİLDİ!</div>
-            <p className="item-desc" style={{ margin: 0 }}>
-              <strong>{currentOpp.name}</strong> diz çöktü! Meydan senin adını haykırıyor. Soluklanıp (<strong>+%36 Can & +1 Üstünlük</strong>) sıradaki rakibin karşısına çık!
-            </p>
-            <div className="res-highlight info">
-              ⚔️ Sıradaki Rakip: <strong>{ladder[roundIdx + 1]?.name}</strong> ({ladder[roundIdx + 1]?.hp} Can)
+        {phase === 'round_win' && (() => {
+          const { nextHp, fatigueCarry } = computeNextRoundRecovery();
+          return (
+            <div className="chronicle-section" style={{ marginTop: 6 }}>
+              <div className="chronicle-title pos">🏆 {currentOpp.stageLabel} GEÇİLDİ!</div>
+              <p className="item-desc" style={{ margin: 0 }}>
+                <strong>{currentOpp.name}</strong> diz çöktü! Meydan senin adını haykırıyor. Soluklanıp sıradaki tura{' '}
+                <strong>{nextHp}/{heroMaxHp} Can</strong>
+                {fatigueCarry > 0 ? ` (önceki turdan yalnızca -${fatigueCarry} yorgunluk)` : ' (tam güç!)'} ve{' '}
+                <strong>+1 Üstünlük</strong> ile çıkıyorsun!
+              </p>
+              <div className="res-highlight info">
+                ⚔️ Sıradaki Rakip: <strong>{ladder[roundIdx + 1]?.name}</strong> ({ladder[roundIdx + 1]?.hp} Can)
+              </div>
+              <button className="btn-primary full" onClick={advanceNextRound}>
+                <Swords size={16} /> {roundIdx + 2}. Tura Çık!
+              </button>
             </div>
-            <button className="btn-primary full" onClick={advanceNextRound}>
-              <Swords size={16} /> {roundIdx + 2}. Tura Çık!
-            </button>
-          </div>
-        )}
+          );
+        })()}
 
         {(phase === 'duel' || phase === 'done') && (
           <>
