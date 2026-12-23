@@ -841,29 +841,66 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         }
 
         ctx.font = '700 11px Inter, sans-serif';
+        const isAnyPlayerNode = n.controlledBy === 'player';
+        const tribeData = n.tribeId ? st.tribes[n.tribeId] : null;
+        const isFriendlyCity = n.controlledBy === 'neutral' && (n.type === 'city' || n.type === 'caravanserai');
         const displayNodeLabel = isConqueredPlayerNode ? `🚩 ${n.name}` : n.name;
         const tw = ctx.measureText(displayNodeLabel).width;
         const pw = tw + 14;
-        ctx.fillStyle = isCurrent
-          ? 'rgba(146, 64, 14, 0.95)'
-          : isConqueredPlayerNode
-            ? 'rgba(20, 83, 45, 0.92)'
-            : n.controlledBy === 'enemy'
-              ? 'rgba(85, 16, 16, 0.9)'
-              : 'rgba(20, 16, 13, 0.88)';
+
+        // Distinct Ownership & Friendly Nameplate Colors:
+        // - Player-owned (Own Oba + Conquered Strongholds) -> Crisp GREEN!
+        // - Friendly Tribes -> Allied Emerald-Teal / Friendly Blue / Tribe Banner Color!
+        // - Friendly Cities & Caravanserais -> Warm Friendly Sky-Teal!
+        // - Enemy Strongholds -> Deep Crimson!
+        let pillBg = 'rgba(20, 16, 13, 0.88)';
+        let pillBorder = 'rgba(255,255,255,0.25)';
+        let pillText = '#fff8ec';
+
+        if (isAnyPlayerNode) {
+          pillBg = isCurrent ? 'rgba(21, 128, 61, 0.96)' : 'rgba(20, 83, 45, 0.94)';
+          pillBorder = isObj ? '#fde047' : isCurrent ? '#86efac' : '#4ade80';
+          pillText = '#dcfce7';
+        } else if (n.controlledBy === 'enemy') {
+          pillBg = 'rgba(85, 16, 16, 0.92)';
+          pillBorder = isObj ? '#fde047' : 'rgba(248, 113, 113, 0.55)';
+          pillText = '#fee2e2';
+        } else if (tribeData) {
+          if (tribeData.relation >= 60) {
+            pillBg = 'rgba(15, 118, 110, 0.94)'; // Müttefik Turkuaz-Yeşil
+            pillBorder = isObj ? '#fde047' : '#5eead4';
+            pillText = '#ccfbf1';
+          } else if (tribeData.relation >= 25) {
+            pillBg = 'rgba(29, 78, 216, 0.92)'; // Dost Mavi
+            pillBorder = isObj ? '#fde047' : '#93c5fd';
+            pillText = '#dbeafe';
+          } else if (tribeData.relation < -15) {
+            pillBg = 'rgba(127, 29, 29, 0.9)'; // Gergin/Düşman Oba
+            pillBorder = isObj ? '#fde047' : '#f87171';
+            pillText = '#fee2e2';
+          } else {
+            pillBg = 'rgba(30, 58, 95, 0.92)'; // Dostane Komşu Oba
+            pillBorder = isObj ? '#fde047' : tribeData.bannerColor || '#60a5fa';
+            pillText = '#e0f2fe';
+          }
+        } else if (isFriendlyCity) {
+          pillBg = isCurrent ? 'rgba(14, 116, 144, 0.96)' : 'rgba(12, 74, 110, 0.92)';
+          pillBorder = isObj ? '#fde047' : '#38bdf8';
+          pillText = '#e0f2fe';
+        } else if (isCurrent) {
+          pillBg = 'rgba(21, 128, 61, 0.94)';
+          pillBorder = '#86efac';
+          pillText = '#dcfce7';
+        }
+
+        ctx.fillStyle = pillBg;
         ctx.beginPath();
         ctx.roundRect(p.sx - pw / 2, p.sy + 18, pw, 17, 6);
         ctx.fill();
-        ctx.strokeStyle = isObj
-          ? '#fde047'
-          : isConqueredPlayerNode
-            ? '#4ade80'
-            : isCurrent
-              ? '#fbbf24'
-              : 'rgba(255,255,255,0.22)';
-        ctx.lineWidth = isObj || isConqueredPlayerNode ? 1.5 : 1;
+        ctx.strokeStyle = pillBorder;
+        ctx.lineWidth = isObj || isAnyPlayerNode || isCurrent ? 1.6 : 1.2;
         ctx.stroke();
-        ctx.fillStyle = isConqueredPlayerNode ? '#dcfce7' : '#fff8ec';
+        ctx.fillStyle = pillText;
         ctx.textAlign = 'center';
         ctx.fillText(displayNodeLabel, p.sx, p.sy + 30);
       }

@@ -17,11 +17,11 @@ interface ArenaDuelModalProps {
 interface TournamentOpponent {
   stageLabel: string;
   name: string;
+  styleTag: string;
+  preferredMoves: Move[];
   hp: number;
   dmgBonus: number;
   feintChance: number;
-  hideTelegraphChance: number;
-  adaptChance: number;
   armorColor: string;
   trimColor: string;
 }
@@ -46,46 +46,40 @@ const TELEGRAPHS: Record<Move, string> = {
   hamle: 'Rakip kılıç ucunu doğrudan göğsüne doğrulttu, ileri atılmaya hazırlanıyor!',
 };
 
-const HIDDEN_TELEGRAPHS: string[] = [
-  'Rakip gardını saklıyor — omuzlarından hangi hamleyi yapacağı kestirilemiyor!',
-  'Rakip kılıcını merkezde sabit tutuyor; ani bir karşı hamleye ya da aldatmaya hazır!',
-  'Rakip soğukkanlı adımlarla etrafında dönüyor — niyetini gizliyor!',
-];
-
 function buildTournamentLadder(rankTierIdx: number): TournamentOpponent[] {
-  const baseHp = 96 + rankTierIdx * 15;
-  const baseDmg = 3 + rankTierIdx * 2;
+  const baseHp = 84 + rankTierIdx * 12;
+  const baseDmg = 1 + rankTierIdx * 2;
   return [
     {
       stageLabel: '1. TUR • ELEME',
       name: rankTierIdx >= 3 ? 'Subaşı Talim Çavuşu' : 'Söğütlü Demirci Kalfa',
+      styleTag: '🛡️ Savunma & Ağır Vuruş',
+      preferredMoves: ['kalkan', 'agir', 'hizli'],
       hp: baseHp,
       dmgBonus: baseDmg,
-      feintChance: 0.28,
-      hideTelegraphChance: 0.2,
-      adaptChance: 0.25,
+      feintChance: 0.1,
       armorColor: '#1e3a8a',
       trimColor: '#cbd5e1',
     },
     {
       stageLabel: '2. TUR • YARI FİNAL',
       name: rankTierIdx >= 3 ? 'Tekfur Kılıç Ustası' : 'Karahisar Kılıç Çavuşu',
-      hp: Math.round(baseHp * 1.28),
-      dmgBonus: baseDmg + 5,
-      feintChance: 0.4,
-      hideTelegraphChance: 0.3,
-      adaptChance: 0.35,
+      styleTag: '⚡ Çevik Kesik & Karşı Hamle',
+      preferredMoves: ['hizli', 'hamle', 'aldatma'],
+      hp: Math.round(baseHp * 1.2),
+      dmgBonus: baseDmg + 4,
+      feintChance: 0.16,
       armorColor: '#581c87',
       trimColor: '#e9d5ff',
     },
     {
       stageLabel: '3. TUR • BÜYÜK FİNAL',
       name: rankTierIdx >= 4 ? 'İmparatorluk Hassa Şampiyonu' : 'Bozkır Başpehlivanı Sungur',
-      hp: Math.round(baseHp * 1.56),
-      dmgBonus: baseDmg + 10,
-      feintChance: 0.5,
-      hideTelegraphChance: 0.38,
-      adaptChance: 0.46,
+      styleTag: '🔥 Usta Yatağan & Aldatma',
+      preferredMoves: ['agir', 'aldatma', 'hamle', 'hizli'],
+      hp: Math.round(baseHp * 1.42),
+      dmgBonus: baseDmg + 7,
+      feintChance: 0.22,
       armorColor: '#7f1d1d',
       trimColor: '#fde047',
     },
@@ -94,10 +88,6 @@ function buildTournamentLadder(rankTierIdx: number): TournamentOpponent[] {
 
 function pickMove(): Move {
   return ALL_MOVES[Math.floor(Math.random() * ALL_MOVES.length)];
-}
-
-function pickCountersTo(targetMove: Move): Move[] {
-  return ALL_MOVES.filter((m) => MOVE_META[m].beats.includes(targetMove));
 }
 
 export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
@@ -111,7 +101,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
   const [roundIdx, setRoundIdx] = useState(0);
   const currentOpp = ladder[Math.min(roundIdx, ladder.length - 1)];
 
-  const heroMaxHp = 110 + rankTierIdx * 13 + (state.equipped.armor?.defBonus || 0) * 2;
+  const heroMaxHp = 114 + rankTierIdx * 14 + (state.equipped.armor?.defBonus || 0) * 2;
   const maxWager =
     state.akce <= 0
       ? 0
@@ -122,14 +112,15 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
   const [wager, setWager] = useState<number>(defaultWager);
   const [playerHp, setPlayerHp] = useState(heroMaxHp);
   const [enemyHp, setEnemyHp] = useState(currentOpp.hp);
+  const [momentum, setMomentum] = useState(0); // 0..3 tactical advantage earned by good reads!
   const [nextEnemyMove, setNextEnemyMove] = useState<Move>(() => pickMove());
   const [telegraphText, setTelegraphText] = useState<string>(() => TELEGRAPHS[pickMove()]);
-  const [roundLog, setRoundLog] = useState<string>('Meydan suskun... İlk hamleni seç!');
+  const [isFeintWarning, setIsFeintWarning] = useState(false);
+  const [roundLog, setRoundLog] = useState<string>('Meydan suskun... Rakibin duruşunu okuyup hamleni seç!');
   const [locked, setLocked] = useState(false);
   const [roundsCleared, setRoundsCleared] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const recentPlayerMovesRef = useRef<Move[]>([]);
   const lastEnemyMoveRef = useRef<Move | null>(null);
   const pSwingRef = useRef(0);
   const eSwingRef = useRef(0);
@@ -144,51 +135,44 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
     (state.equipped.weapon?.atkBonus || 0) + (state.companions?.includes('turgut') ? 3 : 0);
 
   const rollNextRound = (opp: TournamentOpponent) => {
-    const history = recentPlayerMovesRef.current;
+    // Style-consistent move selection: 68% from opponent's signature style so learning the opponent pays off!
     let actual: Move;
-    // Unpredictable adaptive AI: reads repeated player habits & mixes sudden unexpected counters!
-    if (history.length > 0 && Math.random() < opp.adaptChance) {
-      const targetRead =
-        history.length >= 2 && history[history.length - 1] === history[history.length - 2]
-          ? history[history.length - 1]
-          : history[Math.floor(Math.random() * history.length)];
-      const counters = pickCountersTo(targetRead);
-      actual = counters[Math.floor(Math.random() * counters.length)] || pickMove();
+    if (Math.random() < 0.68 && opp.preferredMoves.length > 0) {
+      actual = opp.preferredMoves[Math.floor(Math.random() * opp.preferredMoves.length)];
     } else {
-      // Avoid monotonous repeats while keeping true unpredictability
-      let candidate = pickMove();
-      if (candidate === lastEnemyMoveRef.current && Math.random() < 0.65) {
-        const others = ALL_MOVES.filter((m) => m !== lastEnemyMoveRef.current);
-        candidate = others[Math.floor(Math.random() * others.length)];
-      }
-      actual = candidate;
+      actual = pickMove();
+    }
+    if (actual === lastEnemyMoveRef.current && Math.random() < 0.55) {
+      const altPool = opp.preferredMoves.filter((m) => m !== lastEnemyMoveRef.current);
+      actual = altPool.length > 0 ? altPool[Math.floor(Math.random() * altPool.length)] : pickMove();
     }
     lastEnemyMoveRef.current = actual;
     setNextEnemyMove(actual);
 
-    if (Math.random() < opp.hideTelegraphChance) {
-      setTelegraphText(HIDDEN_TELEGRAPHS[Math.floor(Math.random() * HIDDEN_TELEGRAPHS.length)]);
-    } else if (Math.random() < opp.feintChance) {
+    // Readable intent (~80-90% honest!). When the opponent feints, show a subtle hesitation cue so skill beats luck!
+    if (Math.random() < opp.feintChance) {
       const fakeChoices = ALL_MOVES.filter((m) => m !== actual);
       const fake = fakeChoices[Math.floor(Math.random() * fakeChoices.length)];
-      setTelegraphText(TELEGRAPHS[fake]);
+      setTelegraphText(`${TELEGRAPHS[fake]} (Ancak gözleri oynuyor — aldatma olabilir!)`);
+      setIsFeintWarning(true);
     } else {
       setTelegraphText(TELEGRAPHS[actual]);
+      setIsFeintWarning(false);
     }
   };
 
   const beginTournament = (chosenWager: number) => {
     const safeWager = Math.max(0, Math.min(maxWager, Math.round(chosenWager)));
     sound.playHorn();
-    recentPlayerMovesRef.current = [];
     lastEnemyMoveRef.current = null;
     setWager(safeWager);
     setRoundIdx(0);
     setRoundsCleared(0);
+    setMomentum(0);
     setPlayerHp(heroMaxHp);
     setEnemyHp(ladder[0].hp);
     rollNextRound(ladder[0]);
-    setRoundLog(`1. Tur başladı! Rakibin ${ladder[0].name} — sert ve öngörülemez bir dövüş seni bekliyor!`);
+    setRoundLog(`1. Tur başladı! ${ladder[0].name} (${ladder[0].styleTag}) — duruşunu okuyup üstünlük kur!`);
     setPhase('duel');
   };
 
@@ -197,60 +181,19 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
     const nextOpp = ladder[nextIdx];
     if (!nextOpp) return;
     sound.playHorn();
-    const recoveredHp = Math.min(heroMaxHp, playerHp + Math.round(heroMaxHp * 0.3));
+    const recoveredHp = Math.min(heroMaxHp, playerHp + Math.round(heroMaxHp * 0.36));
     setRoundIdx(nextIdx);
     setPlayerHp(recoveredHp);
     setEnemyHp(nextOpp.hp);
+    setMomentum((m) => Math.min(3, m + 1)); // Carry a bit of champion momentum forward!
     rollNextRound(nextOpp);
-    setRoundLog(`${nextOpp.stageLabel}: ${nextOpp.name} meydana çıktı!`);
+    setRoundLog(`${nextOpp.stageLabel}: ${nextOpp.name} (${nextOpp.styleTag}) meydana çıktı!`);
     setPhase('duel');
   };
 
-  const playMove = (playerMove: Move) => {
-    if (locked || phase !== 'duel') return;
-    setLocked(true);
-    recentPlayerMovesRef.current = [...recentPlayerMovesRef.current.slice(-4), playerMove];
-
-    const enemyMove = nextEnemyMove;
-    pSwingRef.current = 1;
-    eSwingRef.current = 1;
-    pXRef.current = 0.43;
-    eXRef.current = 0.57;
-
-    let newPHp = playerHp;
-    let newEHp = enemyHp;
-
-    const playerWins = MOVE_META[playerMove].beats.includes(enemyMove);
-    const enemyWins = MOVE_META[enemyMove].beats.includes(playerMove);
-
-    if (playerWins) {
-      const dmg = Math.round((22 + heroAtkBonus * 0.65) * MOVE_META[playerMove].dmgMult);
-      newEHp = Math.max(0, enemyHp - dmg);
-      eHitRef.current = 1;
-      if (playerMove === 'kalkan') sound.playShieldBlock();
-      else sound.playSword();
-      setRoundLog(`🔥 MÜTHİŞ! ${MOVE_META[playerMove].label} ile rakibin ${MOVE_META[enemyMove].label} hamlesini kırdın (-${dmg} Can)!`);
-    } else if (enemyWins) {
-      const rawDmg = Math.round((23 + currentOpp.dmgBonus) * MOVE_META[enemyMove].dmgMult);
-      const dmg = playerMove === 'kalkan' ? Math.round(rawDmg * 0.82) : rawDmg;
-      newPHp = Math.max(0, playerHp - dmg);
-      pHitRef.current = 1;
-      sound.playSword();
-      setRoundLog(`💥 Rakip ${MOVE_META[enemyMove].label} ile açık buldu (-${dmg} Can)!`);
-    } else {
-      const pDmg = 9 + Math.round(heroAtkBonus * 0.28);
-      const eDmg = playerMove === 'kalkan' ? Math.max(5, Math.round((11 + currentOpp.dmgBonus * 0.4) * 0.65)) : 11 + Math.round(currentOpp.dmgBonus * 0.4);
-      newEHp = Math.max(0, enemyHp - pDmg);
-      newPHp = Math.max(0, playerHp - eDmg);
-      pHitRef.current = 0.6;
-      eHitRef.current = 0.6;
-      sound.playShieldBlock();
-      setRoundLog(`⚔️ Çelikler kenetlendi! İki taraf da sarsıldı (-${pDmg} / -${eDmg}).`);
-    }
-
+  const finishTurn = (newPHp: number, newEHp: number) => {
     setPlayerHp(newPHp);
     setEnemyHp(newEHp);
-
     setTimeout(() => {
       pXRef.current = 0.32;
       eXRef.current = 0.68;
@@ -275,6 +218,89 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
         setLocked(false);
       }
     }, 520);
+  };
+
+  /** Guaranteed tactical finisher unlocked at 2+ Momentum (pure skill reward, zero RNG!) */
+  const playMasterStrike = () => {
+    if (locked || phase !== 'duel' || momentum < 2) return;
+    setLocked(true);
+    pSwingRef.current = 1;
+    eSwingRef.current = 0.4;
+    pXRef.current = 0.48;
+    eXRef.current = 0.62;
+    const dmg = Math.round(34 + heroAtkBonus * 0.85);
+    const newEHp = Math.max(0, enemyHp - dmg);
+    eHitRef.current = 1;
+    setMomentum((m) => Math.max(0, m - 2));
+    sound.playSiegeImpact();
+    setRoundLog(`⚡ KESİN YARMA VURUŞU! Üstünlüğünü kullandın ve rakibin gardını parçaladın (-${dmg} Can)!`);
+    finishTurn(playerHp, newEHp);
+  };
+
+  const playMove = (playerMove: Move) => {
+    if (locked || phase !== 'duel') return;
+    setLocked(true);
+
+    const enemyMove = nextEnemyMove;
+    pSwingRef.current = 1;
+    eSwingRef.current = 1;
+    pXRef.current = 0.43;
+    eXRef.current = 0.57;
+
+    let newPHp = playerHp;
+    let newEHp = enemyHp;
+
+    const playerWins = MOVE_META[playerMove].beats.includes(enemyMove);
+    const enemyWins = MOVE_META[enemyMove].beats.includes(playerMove);
+
+    if (playerWins) {
+      const dmg = Math.round((25 + heroAtkBonus * 0.72) * MOVE_META[playerMove].dmgMult);
+      newEHp = Math.max(0, enemyHp - dmg);
+      eHitRef.current = 1;
+      setMomentum((m) => Math.min(3, m + 1));
+      if (playerMove === 'kalkan') {
+        newPHp = Math.min(heroMaxHp, newPHp + 6);
+        sound.playShieldBlock();
+        setRoundLog(`🛡️ HARİKA SİPER! Rakibin ${MOVE_META[enemyMove].label} hamlesini kırdın (-${dmg} Can, +6 Can, +1 Üstünlük)!`);
+      } else {
+        sound.playSword();
+        setRoundLog(`🔥 MÜTHİŞ OKUMA! ${MOVE_META[playerMove].label} ile ${MOVE_META[enemyMove].label} kırıldı (-${dmg} Can, +1 Üstünlük)!`);
+      }
+    } else if (enemyWins) {
+      const rawDmg = Math.round((19 + currentOpp.dmgBonus) * MOVE_META[enemyMove].dmgMult);
+      // Kalkan Siperi ALWAYS cushions heavy blows cleanly and catches breath (+5 Can)!
+      if (playerMove === 'kalkan') {
+        const dmg = Math.max(5, Math.round(rawDmg * 0.52));
+        newPHp = Math.max(0, Math.min(heroMaxHp, playerHp - dmg + 5));
+        pHitRef.current = 0.6;
+        sound.playShieldBlock();
+        setRoundLog(`🛡️ Kalkanın darbeyi yumuşattı! Rakip ${MOVE_META[enemyMove].label} yaptı (-${dmg} Can, +5 nefes).`);
+      } else {
+        newPHp = Math.max(0, playerHp - rawDmg);
+        pHitRef.current = 1;
+        setMomentum((m) => Math.max(0, m - 1));
+        sound.playSword();
+        setRoundLog(`💥 Rakip ${MOVE_META[enemyMove].label} ile açık buldu (-${rawDmg} Can)!`);
+      }
+    } else {
+      const pDmg = 11 + Math.round(heroAtkBonus * 0.32);
+      const eDmg =
+        playerMove === 'kalkan'
+          ? Math.max(4, Math.round((8 + currentOpp.dmgBonus * 0.35) * 0.55))
+          : 9 + Math.round(currentOpp.dmgBonus * 0.35);
+      newEHp = Math.max(0, enemyHp - pDmg);
+      newPHp = Math.max(0, playerHp - eDmg);
+      if (playerMove === 'kalkan') {
+        newPHp = Math.min(heroMaxHp, newPHp + 5);
+      }
+      pHitRef.current = 0.55;
+      eHitRef.current = 0.55;
+      setMomentum((m) => Math.min(3, m + 1));
+      sound.playShieldBlock();
+      setRoundLog(`⚔️ Çelikler kenetlendi! İki taraf da sarsıldı (-${pDmg} / -${eDmg}, +1 Üstünlük).`);
+    }
+
+    finishTurn(newPHp, newEHp);
   };
 
   useEffect(() => {
@@ -386,7 +412,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
           return (
             <>
               <p className="item-desc">
-                Şehir meydanında <strong>3 aşamalı çetin eleme turnuvası</strong>! Rakipler alışkanlıklarını okur, gardını gizler ve sert aldatmalar yapar.
+                Şehir meydanında <strong>3 aşamalı taktiksel kılıç turnuvası</strong>! Rakibin stilini ve duruşunu oku, <strong>Üstünlük</strong> biriktirip kesin Yarma Vuruşu yap!
               </p>
               <div className="siege-stages-preview">
                 {ladder.map((opp, idx) => (
@@ -396,7 +422,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
                 ))}
               </div>
               <div className="info-note" style={{ fontSize: 11 }}>
-                <strong>5 Taktik Hamlesi:</strong> Hızlı Kesik, Kalkan Siperi, Ağır Yatağan, Aldatma ve Karşı Hamle. Rakipler her tur tahmin edilmesi güç hamleler seçer!
+                <strong>Taktik Düello:</strong> Doğru karşılıklar <strong>+1 Üstünlük</strong> kazandırır; 2 Üstünlükle <strong>Kesin Yarma Vuruşu</strong> açılır! <strong>Kalkan Siperi</strong> ağır darbeleri yarıya indirip nefes aldırır.
               </div>
 
               {/* Adjustable & Wealth-Proportional Wager Picker */}
@@ -489,7 +515,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
           <div className="chronicle-section" style={{ marginTop: 6 }}>
             <div className="chronicle-title pos">🏆 {currentOpp.stageLabel} GEÇİLDİ!</div>
             <p className="item-desc" style={{ margin: 0 }}>
-              <strong>{currentOpp.name}</strong> diz çöktü! Meydan senin adını haykırıyor. Soluklanıp (<strong>+%30 Can</strong>) sıradaki daha zorlu rakibin karşısına çık!
+              <strong>{currentOpp.name}</strong> diz çöktü! Meydan senin adını haykırıyor. Soluklanıp (<strong>+%36 Can & +1 Üstünlük</strong>) sıradaki rakibin karşısına çık!
             </p>
             <div className="res-highlight info">
               ⚔️ Sıradaki Rakip: <strong>{ladder[roundIdx + 1]?.name}</strong> ({ladder[roundIdx + 1]?.hp} Can)
@@ -526,7 +552,27 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
 
             {phase === 'duel' ? (
               <>
-                <div className="arena-telegraph">👁️ {telegraphText}</div>
+                <div className="arena-momentum-bar">
+                  <span className="arena-style-pill">{currentOpp.styleTag}</span>
+                  <span className="arena-mom-pips">
+                    ⚡ Üstünlük:{' '}
+                    {[0, 1, 2].map((i) => (
+                      <i key={i} className={`mom-pip ${i < momentum ? 'filled' : ''}`} />
+                    ))}
+                  </span>
+                </div>
+                <div className={`arena-telegraph ${isFeintWarning ? 'feint-cue' : ''}`}>
+                  👁️ {telegraphText}
+                </div>
+                {momentum >= 2 && (
+                  <button
+                    className="btn-primary full arena-master-btn"
+                    disabled={locked}
+                    onClick={playMasterStrike}
+                  >
+                    <Zap size={15} /> ⚡ KESİN YARMA VURUŞU! (2 Üstünlük • Gardı Parçalar)
+                  </button>
+                )}
                 {/* 5 pure tactical moves — NO counter-hints printed underneath during combat! */}
                 <div className="arena-moves arena-moves-5">
                   <button className="order-btn" disabled={locked} onClick={() => playMove('hizli')}>

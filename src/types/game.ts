@@ -294,6 +294,8 @@ export interface Quest {
   minNam?: number;
   minBattlesWon?: number;
   startValue?: number; // Baseline value when dynamic quest was accepted (prevents instant pre-completion!)
+  durationDays?: number; // Time limit in days for NPC character quests
+  deadlineDay?: number;  // Exact in-game day by which accepted NPC quest must be completed
   accepted: boolean; // Main quests auto-accepted once unlocked; NPC quests accepted by talking to NPC!
   completed: boolean;
   claimed: boolean;
@@ -338,6 +340,10 @@ export interface DialogueChoice {
     factionId?: WorldFactionId;
     factionRelationDelta?: number;
     healAll?: boolean;
+    partialHeal?: number;
+    trackBilgeHeal?: boolean;
+    sacrificeRandomItem?: boolean;
+    sacrificeRegularSoldier?: boolean;
     revealRegion?: RegionId;
     addRecruit?: boolean;
     giveItemId?: string;
@@ -420,6 +426,9 @@ export interface BattleResultSummary {
   savedSettlementName?: string;
   lostSettlementName?: string;
   disruptedStrongholdName?: string;
+  captivityDays?: number;
+  lostItems?: string[];
+  capturedSoldiers?: string[];
   allyHelped?: string;
   stats?: BattleCombatStats;
 }
@@ -486,6 +495,12 @@ export interface GameState {
   activeRaid: ActiveRaid | null;
   tournamentsWon: number;
   lastTournamentDay: number;
+  dailyActionCounts?: {
+    day: number;
+    hunt: number;
+    train: number;
+    bilgeHeal: number;
+  };
   unlockedTactics?: BattleFormation[];
   pendingDivan?: DialogueEvent | null;
   lastDivanDay?: number;

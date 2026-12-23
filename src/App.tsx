@@ -14,6 +14,7 @@ import {
   equipItem,
   forgeUpgradeEquipped,
   getCargoWeightAndCap,
+  getDailyActionUsage,
   getDailyPassiveIncome,
   getDailyUpkeep,
   getDirlikEffects,
@@ -775,7 +776,7 @@ export function App() {
       else sound.playHorn();
       setState((s) => ({
         ...s,
-        activeDialogue: buildRoamingWarbandParley(s, entity),
+        activeDialogue: buildRoamingWarbandParley(s, entity, intercepted),
       }));
     }
   };
@@ -860,6 +861,17 @@ export function App() {
   };
 
   const handleCampAction = (action: 'rest' | 'hunt' | 'train') => {
+    const usage = getDailyActionUsage(state);
+    if (action === 'hunt' && usage.hunt >= usage.maxHunt) {
+      sound.playClick();
+      flashSaveToast('🏹 Bugünkü av & odun hakkını kullandın — yarın tekrar avlanabilirsin!', 2400);
+      return;
+    }
+    if (action === 'train' && usage.train >= usage.maxTrain) {
+      sound.playClick();
+      flashSaveToast('⚔️ Bugünkü talim hakkını kullandın — yarın tekrar talim yapabilirsin!', 2400);
+      return;
+    }
     setSheet(null);
     if (action === 'hunt') {
       setActiveVignette({
@@ -883,9 +895,9 @@ export function App() {
       setActiveVignette({
         kind: 'rest',
         title: 'Dinlen & Yaraları Sar',
-        subtitle: 'KAMP ATEŞİ',
-        resultHint: '🔥 Yaralılar iyileşiyor & +10 Dirlik',
-        durationMs: 2300,
+        subtitle: 'KAMP ATEŞİ • ZAMAN İLERLİYOR',
+        resultHint: '🔥 Yaralılar iyileşiyor, +10 Dirlik & yarım gün (2 vakit) geçiyor...',
+        durationMs: 2500,
         onComplete: () => setState((s) => performCampAction(s, 'rest')),
       });
     }
@@ -1795,60 +1807,87 @@ export function App() {
         </div>
 
         {/* CAMP ACTION SHEET */}
-        {sheet === 'camp' && (
-          <div className="modal-backdrop" onClick={() => setSheet(null)}>
-            <div className="sheet-card" onClick={(e) => e.stopPropagation()}>
-              <div className="sheet-header">
-                <div>
-                  <div className="eyebrow">HAYATTA KALMA & DİNLENME</div>
-                  <h2>Kamp — {inOpenField ? 'Açık Arazi' : currentNode.name}</h2>
+        {sheet === 'camp' && (() => {
+          const dailyUsage = getDailyActionUsage(state);
+          const huntExhausted = dailyUsage.hunt >= dailyUsage.maxHunt;
+          const trainExhausted = dailyUsage.train >= dailyUsage.maxTrain;
+          return (
+            <div className="modal-backdrop" onClick={() => setSheet(null)}>
+              <div className="sheet-card" onClick={(e) => e.stopPropagation()}>
+                <div className="sheet-header">
+                  <div>
+                    <div className="eyebrow">HAYATTA KALMA & DİNLENME</div>
+                    <h2>Kamp — {inOpenField ? 'Açık Arazi' : currentNode.name}</h2>
+                  </div>
+                  <button className="icon-btn-sm" onClick={() => setSheet(null)}>✕</button>
                 </div>
-                <button className="icon-btn-sm" onClick={() => setSheet(null)}>✕</button>
-              </div>
-              <p className="item-desc">
-                1 Vakit ilerler • Günlük gider: -{upkeep.akce}🪙 -{upkeep.azik}🍞{upkeep.kereste > 0 ? ` -${upkeep.kereste}🪵` : ''} • Gelir: +{income.akce}🪙 +{income.azik}🍞
-              </p>
-              <div className="camp-grid">
-                {(insideNode?.type === 'city' || currentNode.type === 'city') && (
+                <p className="item-desc">
+                  Dinlenme 2 Vakit (yarım gün) ilerler • Günlük gider: -{upkeep.akce}🪙 -{upkeep.azik}🍞{upkeep.kereste > 0 ? ` -${upkeep.kereste}🪵` : ''} • Gelir: +{income.akce}🪙 +{income.azik}🍞
+                </p>
+                <div className="camp-grid">
+                  {(insideNode?.type === 'city' || (!inOpenField && currentNode.type === 'city')) && (
+                    <button
+                      className="camp-card"
+                      disabled={state.akce < 20}
+                      onClick={() => {
+                        setSheet(null);
+                        setActiveVignette({
+                          kind: 'feast',
+                          title: 'Handa Aş & Şerbet İkramı',
+                          subtitle: `${(insideNode || currentNode).name.toLocaleUpperCase('tr-TR')} HANI`,
+                          resultHint: '🍲 +16 Dirlik, +18 Can & 1 vakit ilerler!',
+                          durationMs: 2200,
+                          onComplete: () => setState((s) => tavernFeast(s)),
+                        });
+                      }}
+                    >
+                      <Flame size={20} />
+                      <strong>🍲 Handa Aş & Şerbet İkram Et (20 Akçe)</strong>
+                      <small>1 Vakit ilerler • +16 Dirlik ve tüm askerlere +18 Can!</small>
+                    </button>
+                  )}
+                  <button className="camp-card" onClick={() => handleCampAction('rest')}>
+                    <Tent size={20} />
+                    <strong>Dinlen & Yaraları Sar (2 Vakit)</strong>
+                    <small>Asker canı yenilenir, yaralılar iyileşir, +10 Dirlik ve zaman ilerler</small>
+                  </button>
                   <button
                     className="camp-card"
-                    disabled={state.akce < 20}
-                    onClick={() => {
-                      setSheet(null);
-                      setActiveVignette({
-                        kind: 'feast',
-                        title: 'Handa Aş & Şerbet İkramı',
-                        subtitle: `${(insideNode || currentNode).name.toLocaleUpperCase('tr-TR')} HANI`,
-                        resultHint: '🍲 +16 Dirlik & tüm askerlere +18 Can!',
-                        durationMs: 2200,
-                        onComplete: () => setState((s) => tavernFeast(s)),
-                      });
-                    }}
+                    disabled={huntExhausted}
+                    onClick={() => handleCampAction('hunt')}
                   >
-                    <Flame size={20} />
-                    <strong>🍲 Handa Aş & Şerbet İkram Et (20 Akçe)</strong>
-                    <small>Gün geçmeden +16 Dirlik ve tüm askerlere +18 Can!</small>
+                    <Trees size={20} />
+                    <strong>
+                      Avlan & Odun Topla ({dailyUsage.hunt}/{dailyUsage.maxHunt} bugün)
+                    </strong>
+                    <small>
+                      {huntExhausted
+                        ? 'Bugünkü av & odun hakkı doldu — yarın tekrar!'
+                        : currentNode.terrain === 'orman'
+                          ? 'Ormanda çok bereketli!'
+                          : 'Azık ve kereste topla'}
+                    </small>
                   </button>
-                )}
-                <button className="camp-card" onClick={() => handleCampAction('rest')}>
-                  <Tent size={20} />
-                  <strong>Dinlen & Yaraları Sar</strong>
-                  <small>Asker canı yenilenir, yaralılar iyileşir, +10 Dirlik</small>
-                </button>
-                <button className="camp-card" onClick={() => handleCampAction('hunt')}>
-                  <Trees size={20} />
-                  <strong>Avlan & Odun Topla</strong>
-                  <small>{currentNode.terrain === 'orman' ? 'Ormanda çok bereketli!' : 'Azık ve kereste topla'}</small>
-                </button>
-                <button className="camp-card" onClick={() => handleCampAction('train')}>
-                  <Swords size={20} />
-                  <strong>Kılıç & Yay Talimi</strong>
-                  <small>Tüm askerlere +24 Tecrübe (Terfi için)</small>
-                </button>
+                  <button
+                    className="camp-card"
+                    disabled={trainExhausted}
+                    onClick={() => handleCampAction('train')}
+                  >
+                    <Swords size={20} />
+                    <strong>
+                      Kılıç & Yay Talimi ({dailyUsage.train}/{dailyUsage.maxTrain} bugün)
+                    </strong>
+                    <small>
+                      {trainExhausted
+                        ? 'Bugünkü talim tamamlandı — yarın tekrar!'
+                        : 'Tüm askerlere +24 Tecrübe (Terfi için)'}
+                    </small>
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* IN-GAME SAVE & MENU MODAL */}
         {sheet === 'menu' && (
@@ -1978,9 +2017,18 @@ export function App() {
                 setState((s) => assignNodeGovernor(s, nid, cid));
               }}
               onRestHere={(nid) => {
-                sound.playCamp();
-                setState((s) => restInStronghold(s, nid));
-                flashSaveToast(`⛺ ${managedNode.name} garnizonunda dinlenildi (+Dirlik & Can)`, 2400);
+                setSheet(null);
+                setActiveVignette({
+                  kind: 'rest',
+                  title: `${managedNode.name} Garnizonunda Dinlen`,
+                  subtitle: 'YERLEŞKE İSTİRAHATI • ZAMAN İLERLİYOR',
+                  resultHint: '🔥 Yaralılar iyileşiyor, +10 Dirlik & yarım gün (2 vakit) geçiyor...',
+                  durationMs: 2500,
+                  onComplete: () => {
+                    setState((s) => restInStronghold(s, nid));
+                    flashSaveToast(`⛺ ${managedNode.name} garnizonunda dinlenildi (+Dirlik & Can)`, 2400);
+                  },
+                });
               }}
               onRecruitHere={(role) => {
                 sound.playRecruit(false);

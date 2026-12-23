@@ -2061,6 +2061,34 @@ class SoundEngine {
     this.playSnippet(pcm, 0.54);
   }
 
+  /** Metallic iron chain rattle + heavy low thud for captivity / heavy item & troop loss reveal */
+  playCaptivityLoss() {
+    if (this._muted) return;
+    const pcm = new Float32Array(Math.floor(1.25 * SR));
+    addFrameDrum(pcm, 0.0, 'kos', 0.58);
+    addFrameDrum(pcm, 0.48, 'kos', 0.46);
+    // Metallic chain clinks (short high-frequency metallic bursts)
+    [0.08, 0.2, 0.34, 0.54, 0.72].forEach((offset, i) => {
+      const start = Math.floor(offset * SR);
+      const len = Math.floor(0.095 * SR);
+      const baseF = 1650 + i * 240;
+      for (let n = 0; n < len && start + n < pcm.length; n++) {
+        const t = n / SR;
+        const env = Math.exp(-t * 36);
+        const clink =
+          (Math.sin(2 * Math.PI * baseF * t) * 0.45 +
+            Math.sin(2 * Math.PI * (baseF * 1.47) * t) * 0.35 +
+            (Math.random() * 2 - 1) * 0.25) *
+          env *
+          0.26;
+        pcm[start + n] += clink;
+      }
+    });
+    addWarHorn(pcm, 0.12, 130.81, 0.95, 0.34);
+    applyWrapReverb(pcm, 0.34);
+    this.playSnippet(pcm, 0.52);
+  }
+
   playBuild() {
     [0, 125].forEach((delay) => {
       setTimeout(() => {

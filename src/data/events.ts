@@ -96,8 +96,10 @@ export function computeQuickSquadPower(state: GameState): number {
     (state.equipped.mount?.defBonus || 0);
 
   let total = 0;
+  let activeCount = 0;
   for (const s of state.soldiers) {
     if (s.woundedDays > 0 && !s.isHero) continue;
+    activeCount += 1;
     const hpRatio = Math.max(0.25, s.hp / s.maxHp);
     const tierMult = s.isHero
       ? 1.04 + Math.min(5, getRankIndex(state.rank)) * 0.05
@@ -108,12 +110,14 @@ export function computeQuickSquadPower(state: GameState): number {
           : 1.24;
     const atk = s.atk + smithAtk + (s.isHero ? eqAtk : 0);
     const def = s.def + smithDef + (s.isHero ? eqDef : 0);
-    total += (atk * 1.18 + def * 0.78 + s.hp * 0.1) * hpRatio * tierMult;
+    total += (atk * 0.86 + def * 0.62 + s.maxHp * 0.08) * hpRatio * tierMult;
   }
   const moraleMult = getDirlikEffects(state.moral).combatMult;
   const rankMult = 1 + getRankDef(state.rank).powerBonusPct / 100;
   const charterMult = state.beylikCharter === 'akin' ? 1.15 : 1.0;
-  return Math.round(total * moraleMult * rankMult * charterMult);
+  const effectiveGlobalMult = 0.55 + (moraleMult * rankMult * charterMult) * 0.45;
+  const lineDepthFactor = 0.82 + Math.min(0.28, activeCount * 0.032);
+  return Math.round(total * effectiveGlobalMult * lineDepthFactor);
 }
 
 /** Calculates surrender probability (0.05..0.88) smoothly from player-to-enemy power ratio. */
@@ -454,7 +458,7 @@ export function buildSettlementNpcDialogue(
       bilgeChoices.push({
         id: 'bilge_accept',
         label: `Görevi Kabul Et: ${shownTitle}`,
-        hint: `Ödül: +${shownAkce} Akçe, +${shownNam} Nam`,
+        hint: `Ödül: +${shownAkce} Akçe, +${shownNam} Nam • ⏳ Süre: ${bilgeQuest.durationDays || 10} gün`,
         tone: 'quest',
         action: 'accept_quest',
         questId: bilgeQuest.id,
@@ -462,17 +466,25 @@ export function buildSettlementNpcDialogue(
       });
     }
 
+    const bilgeHealUsed =
+      state.dailyActionCounts?.day === state.day && (state.dailyActionCounts?.bilgeHeal || 0) >= 1;
     bilgeChoices.push(
       {
         id: 'bilge_heal',
-        label: 'Birlik İçin Şifa ve Dirlik İste',
-        hint: 'Yaralılar şifa bulur, +8 Moral',
+        label: bilgeHealUsed
+          ? 'Birlik İçin Şifa ve Dirlik İste (Bugün Kullanıldı)'
+          : 'Birlik İçin Şifa ve Dirlik İste (Günde 1 Kez)',
+        hint: bilgeHealUsed
+          ? 'Bugün şifa & dirlik aldın — yarın tekrar uğra'
+          : 'Kısmi şifa: Her askere +22 Can, -1g yara, +6 Dirlik (Canı tam doldurmaz)',
         tone: 'diplomatic',
+        disabled: bilgeHealUsed,
         action: 'event_effect',
         effect: {
-          healAll: true,
-          moral: 8,
-          logText: 'Aksakallı Dede’nin duası ve merhemi birliğe dirlik verdi (+8 Moral).',
+          partialHeal: 22,
+          moral: 6,
+          trackBilgeHeal: true,
+          logText: 'Aksakallı Dede’nin duası ve merhemi birliğe şifa oldu (+22 Can, +6 Dirlik).',
         },
       },
       {
@@ -588,7 +600,7 @@ export function buildSettlementNpcDialogue(
       choices.push({
         id: 'accept_npc_q',
         label: `Görevi Kabul Et: ${npcQuest.title}`,
-        hint: `Ödül: +${npcQuest.rewardAkce} Akçe, +${npcQuest.rewardNam} Nam${npcQuest.rewardItemId ? ' + Özel Ekipman' : ''}`,
+        hint: `Ödül: +${npcQuest.rewardAkce} Akçe, +${npcQuest.rewardNam} Nam${npcQuest.rewardItemId ? ' + Özel Ekipman' : ''} • ⏳ Süre: ${npcQuest.durationDays || 10} gün`,
         tone: 'quest',
         action: 'accept_quest',
         questId: npcQuest.id,
@@ -668,7 +680,11 @@ export function buildSettlementNpcDialogue(
 /**
  * Intercepting a live Roaming Warband on the regional map -> launches the FULL 40–60s Battle Arena!
  */
-export function buildRoamingWarbandParley(state: GameState, entity: RoamingEntity): DialogueEvent {
+export function buildRoamingWarbandParley(
+  state: GameState,
+  entity: RoamingEntity,
+  intercepted = false
+): DialogueEvent {
   const playerPower = computeQuickSquadPower(state);
   const warbandPower = entity.power || Math.max(30, Math.round(playerPower * 0.85));
   const verdict =
@@ -696,14 +712,15 @@ export function buildRoamingWarbandParley(state: GameState, entity: RoamingEntit
     leaderName: entity.isElite ? 'Alay Komutanı' : 'Çete Başı',
     terrain: regionTerrain as 'bozkir' | 'orman' | 'dag',
     enemyPower: warbandPower,
-    enemyCount: Math.max(5, Math.min(16, Math.round(warbandPower / 11))),
+    enemyCount: Math.max(4, Math.min(16, Math.round(warbandPower / 15))),
     rewardAkce: Math.round((entity.isElite ? 75 : 45) + warbandPower * 0.78),
     rewardNam: Math.round((entity.isElite ? 22 : 14) + warbandPower * 0.22),
     roamingId: entity.id,
   };
 
-  const roamText =
-    rIdx === 0
+  const roamText = intercepted
+    ? `"Nereye kaçıyorsun ${rDef.honorific}?! ${entity.name} yolunu kesti, etrafın sarıldı! Ya kılıç çeker meydana çıkarsın ya da canının bedelini ağır ödeyip çemberden sıyrılırsın — bedelsiz geçiş yok!"`
+    : rIdx === 0
       ? `"Haha, atı bile olmayan yaya bir acemi! ${entity.name} topraklarında ne arıyorsun? Kılıcın varsa meydana çık!"`
       : entity.isElite
         ? `"Demek namı yürüyen ${rDef.title} ${state.playerName} sensin! ${entity.name} senin gibi beyleri çok gördü — çeliğini konuştur!"`
@@ -727,41 +744,128 @@ export function buildRoamingWarbandParley(state: GameState, entity: RoamingEntit
     });
   }
 
-  choices.push(
-    {
-      id: 'fight_roaming',
-      label: entity.isElite
-        ? '⚔️ Elit Meydan Muharebesine Gir! (Yüksek Ganimet)'
-        : '⚔️ Meydan Muharebesine Gir! (Canlı Savaş)',
-      hint: `Senin Gücün: ${playerPower} vs Düşman: ${warbandPower} • ${verdict}`,
-      tone: 'bold',
-      action: 'start_skirmish',
-      skirmish: skirmishObj,
-    },
-    {
-      id: 'bribe_roaming',
-      label: 'Yol Hakkı Verip Sıyrıl (-20 Akçe)',
-      hint: state.akce >= 20 ? 'Savaşmadan yoluna devam et' : 'Yeterli akçen yok',
+  choices.push({
+    id: 'fight_roaming',
+    label: entity.isElite
+      ? '⚔️ Elit Meydan Muharebesine Gir! (Yüksek Ganimet)'
+      : '⚔️ Meydan Muharebesine Gir! (Canlı Savaş)',
+    hint: `Senin Gücün: ${playerPower} vs Düşman: ${warbandPower} • ${verdict}`,
+    tone: 'bold',
+    action: 'start_skirmish',
+    skirmish: skirmishObj,
+  });
+
+  if (intercepted) {
+    // Intercepted on the road -> NO FREE ESCAPE! Must pay ransom, drop gear/supplies, or sacrifice a rearguard!
+    const ransomAkce = Math.max(35, Math.round(warbandPower * 0.55));
+    const hasInvItem = state.inventory.length > 0;
+    const hasRegularSoldier = state.soldiers.some(
+      (s) => !s.isHero && !s.isCompanion && s.name !== 'Turgut'
+    );
+
+    choices.push({
+      id: 'intercept_ransom',
+      label: `🪙 Kurtulmalık Öde & Çekil (-${ransomAkce} Akçe)`,
+      hint:
+        state.akce >= ransomAkce
+          ? `Canını kurtarmak için ${ransomAkce} Akçe ve -5 Dirlik verip sıyrıl`
+          : `Yeterli akçen yok (${ransomAkce}🪙 gerekli)`,
       tone: 'neutral',
-      disabled: state.akce < 20,
+      disabled: state.akce < ransomAkce,
       action: 'event_effect',
       effect: {
-        akce: -20,
-        logText: `${entity.name} birliğine 20 Akçe bırakıp çatışmadan uzaklaştın.`,
+        akce: -ransomAkce,
+        moral: -5,
+        logText: `🚨 Yolun kesildi! ${entity.name} birliğine ${ransomAkce} Akçe kurtulmalık ödeyip kurtuldun (-5 Dirlik).`,
       },
-    },
-    {
-      id: 'avoid_roaming',
-      label: 'Atları Sür & Uzaklaş',
-      action: 'close',
-    }
-  );
+    });
+
+    choices.push({
+      id: 'intercept_drop_loot',
+      label: hasInvItem
+        ? '🎒 Heybeden 1 Eşya & 4 Azık Bırakıp Sıyrıl'
+        : '🍞 Erzak Bırakıp Sıyrıl (-10 Azık, -6 Dirlik)',
+      hint: hasInvItem
+        ? 'Düşman eşyaya üşüşürken çemberden çık (1 ekipman + 4 Azık kaybedilir)'
+        : state.azik >= 6
+          ? 'Yükünü arkada bırakıp at sür (-10 Azık, -6 Dirlik)'
+          : 'Bırakacak yeterli eşya/azığın yok',
+      tone: 'neutral',
+      disabled: !hasInvItem && state.azik < 6,
+      action: 'event_effect',
+      effect: hasInvItem
+        ? {
+            sacrificeRandomItem: true,
+            azik: -4,
+            moral: -6,
+            logText: `🚨 ${entity.name} çemberinden çıkmak için heybeden eşya ve erzak bıraktın!`,
+          }
+        : {
+            azik: -10,
+            moral: -6,
+            logText: `🚨 ${entity.name} çemberinden kaçarken -10 Azık arkada kaldı (-6 Dirlik)!`,
+          },
+    });
+
+    choices.push({
+      id: 'intercept_rearguard',
+      label: hasRegularSoldier
+        ? '🛡️ Artçı Bırakıp Çemberi Yar (1 Asker Kayıp!)'
+        : '🩸 Yaralanarak Çemberi Yar (Ağır Hasar, -12 Dirlik)',
+      hint: hasRegularSoldier
+        ? '1 askerin arkada kalarak düşmanı oyalar — kaçarsın ama 1 asker kaybedersin (-10 Dirlik)'
+        : 'Sıyrılırken tüm birlik ağır yara alır ve -6 Nam kaybedersin',
+      tone: 'danger',
+      action: 'event_effect',
+      effect: hasRegularSoldier
+        ? {
+            sacrificeRegularSoldier: true,
+            moral: -10,
+            nam: -4,
+            logText: `🚨 ${entity.name} çemberini yarmak için 1 artçı asker feda edildi (-10 Dirlik, -4 Nam)!`,
+          }
+        : {
+            damageSquad: 28,
+            moral: -12,
+            nam: -6,
+            logText: `🚨 ${entity.name} kuşatmasını yararken ağır yaralandın (-12 Dirlik, -6 Nam)!`,
+          },
+    });
+  } else {
+    choices.push(
+      {
+        id: 'bribe_roaming',
+        label: 'Yol Hakkı Verip Sıyrıl (-20 Akçe)',
+        hint: state.akce >= 20 ? 'Savaşmadan yoluna devam et' : 'Yeterli akçen yok',
+        tone: 'neutral',
+        disabled: state.akce < 20,
+        action: 'event_effect',
+        effect: {
+          akce: -20,
+          logText: `${entity.name} birliğine 20 Akçe bırakıp çatışmadan uzaklaştın.`,
+        },
+      },
+      {
+        id: 'avoid_roaming',
+        label: 'Geri Çekil & Uzaklaş',
+        action: 'close',
+      }
+    );
+  }
 
   return {
     id: `roam_war_${entity.id}`,
-    title: entity.isElite ? `🦅 ${entity.name} — Seçkin Ordu` : `${entity.name} — Yol Kesme`,
+    title: intercepted
+      ? `🚨 YOLUN KESİLDİ! ${entity.name}`
+      : entity.isElite
+        ? `🦅 ${entity.name} — Seçkin Ordu`
+        : `${entity.name} — Yol Kesme`,
     speakerName: entity.isElite ? 'Düşman Alay Komutanı' : 'Çete Başı',
-    speakerRole: entity.isElite ? 'Üst Kademe Sınır Ordusu' : 'Gezen Düşman Birliği',
+    speakerRole: intercepted
+      ? 'Yolda Yakalandın — Bedelsiz Kaçış Yok!'
+      : entity.isElite
+        ? 'Üst Kademe Sınır Ordusu'
+        : 'Gezen Düşman Birliği',
     portrait: 'komutan',
     eventVisual: entity.isElite ? 'envoy' : 'ambush',
     text: roamText,

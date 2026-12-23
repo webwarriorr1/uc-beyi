@@ -474,18 +474,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     }
     const eInf = Math.max(1, stageCount - eArc - eCav);
 
-    const eUnitPower = Math.max(14.5, stagePower / Math.max(1, stageCount));
-    const enemyTier: 1 | 2 | 3 = eUnitPower >= 24 || isFortress ? 3 : eUnitPower >= 16 ? 2 : 1;
+    const eUnitPower = Math.max(7.5, stagePower / Math.max(1, stageCount));
+    const enemyTier: 1 | 2 | 3 = eUnitPower >= 22 || isFortress ? 3 : eUnitPower >= 14 ? 2 : 1;
     const eColor = enemyFaction.primary;
 
     // Fortress defenders hold stone walls, heavy armor, and elevated ramparts!
-    const fortHpMult = isFortress ? 1.28 + stage.index * 0.08 : 1.0;
-    const fortAtkMult = isFortress ? 1.18 + stage.index * 0.06 : 1.0;
+    const fortHpMult = isFortress ? 1.24 + stage.index * 0.08 : 1.0;
+    const fortAtkMult = isFortress ? 1.16 + stage.index * 0.06 : 1.0;
 
     for (let i = 0; i < eInf; i++) {
       const lane = eInf === 1 ? 0.5 : 0.18 + (i / (eInf - 1)) * 0.64;
       const isLeader = eCav === 0 && i === Math.floor(eInf / 2);
-      const maxHp = Math.round((102 + eUnitPower * 8.6) * (isLeader ? 1.22 : 1.0) * paceHpMult * fortHpMult);
+      const maxHp = Math.round((56 + eUnitPower * 7.8) * (isLeader ? 1.2 : 1.0) * paceHpMult * fortHpMult);
       wave.push({
         id: idCur++,
         side: 'enemy',
@@ -497,7 +497,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         flankSide: i < eInf / 2 ? -1 : 1,
         hp: maxHp,
         maxHp,
-        atk: Math.round((5.4 + eUnitPower * 0.44) * (isLeader ? 1.16 : 1.0) * fortAtkMult),
+        atk: Math.round((3.0 + eUnitPower * 0.42) * (isLeader ? 1.14 : 1.0) * fortAtkMult),
         ranged: false,
         mounted: false,
         isHero: isLeader,
@@ -512,7 +512,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
 
     for (let i = 0; i < eArc; i++) {
       const lane = eArc === 1 ? 0.5 : 0.22 + (i / (eArc - 1)) * 0.56;
-      const maxHp = Math.round((76 + eUnitPower * 6.1) * paceHpMult * (isFortress ? 1.22 : 1.0));
+      const maxHp = Math.round((46 + eUnitPower * 5.7) * paceHpMult * (isFortress ? 1.2 : 1.0));
       wave.push({
         id: idCur++,
         side: 'enemy',
@@ -524,7 +524,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         flankSide: i < eArc / 2 ? -1 : 1,
         hp: maxHp,
         maxHp,
-        atk: Math.round((5.2 + eUnitPower * 0.43) * weatherDef.rangedAtkMult * (isFortress ? 1.24 : 1.0)),
+        atk: Math.round((3.2 + eUnitPower * 0.41) * weatherDef.rangedAtkMult * (isFortress ? 1.22 : 1.0)),
         ranged: true,
         mounted: false,
         isHero: false,
@@ -541,7 +541,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       const flankSide: -1 | 1 = i % 2 === 0 ? -1 : 1;
       const lane = eCav === 1 ? 0.22 : flankSide === -1 ? 0.14 + Math.floor(i / 2) * 0.08 : 0.86 - Math.floor(i / 2) * 0.08;
       const isBossRider = i === 0;
-      const maxHp = Math.round((112 + eUnitPower * 9.0) * (isBossRider ? 1.25 : 1.0) * paceHpMult * fortHpMult);
+      const maxHp = Math.round((64 + eUnitPower * 8.2) * (isBossRider ? 1.22 : 1.0) * paceHpMult * fortHpMult);
       wave.push({
         id: idCur++,
         side: 'enemy',
@@ -553,7 +553,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         flankSide,
         hp: maxHp,
         maxHp,
-        atk: Math.round((6.0 + eUnitPower * 0.47) * cavWeatherMult * (isBossRider ? 1.16 : 1.0) * fortAtkMult),
+        atk: Math.round((3.5 + eUnitPower * 0.45) * cavWeatherMult * (isBossRider ? 1.14 : 1.0) * fortAtkMult),
         ranged: false,
         mounted: true,
         isHero: isBossRider,
@@ -626,9 +626,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       const { mult } = getSoldierTier(s);
       const a = s.atk + smithAtk + (s.isHero ? eqAtk : 0);
       const d = s.def + smithDef + (s.isHero ? eqDef : 0);
-      // Balanced per-soldier combat rating (raw acemi ~14-16, Alp ~24-28, Sipahi ~38-45)
-      const base = (a * 0.72 + d * 0.52 + s.maxHp * 0.065) * mult;
-      return Math.max(9, base * (0.7 + armyGlobalMult * 0.3));
+      // Matches computeQuickSquadPower directly so displayed army power == real battle strength!
+      const base = (a * 0.86 + d * 0.62 + s.maxHp * 0.08) * mult;
+      return Math.max(10, base * (0.55 + armyGlobalMult * 0.45));
     };
 
     // Group indices by class for clean formation placement (0 units in a class => 0 spawned!)
@@ -778,10 +778,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       }
     }
 
-    // Initialize Shield Durability based on infantry count, troop quality (Alp/Bölükbaşı vs Acemi) & Demirci!
+    // Initialize Shield Durability (HP) strongly scaled by Infantry Rank (Acemi vs Alp vs Zırhlı Bölükbaşı) & Demirci!
     const playerInfUnits = list.filter((f) => f.side !== 'enemy' && f.unitClass === 'infantry');
-    const shieldQualitySum = playerInfUnits.reduce((acc, u) => acc + (u.tier === 1 ? 10 : u.tier === 2 ? 22 : 30), 0);
-    const maxShieldDur = Math.max(60, Math.min(220, 50 + shieldQualitySum + state.buildings.demirci * 16));
+    const shieldQualitySum = playerInfUnits.reduce(
+      (acc, u) => acc + (u.tier === 1 ? 24 : u.tier === 2 ? 48 : 74),
+      0
+    );
+    const maxShieldDur = Math.max(115, Math.min(480, 90 + shieldQualitySum + state.buildings.demirci * 26));
     shieldMaxRef.current = maxShieldDur;
     shieldDurRef.current = maxShieldDur;
     shieldBrokenRef.current = false;
@@ -1453,18 +1456,30 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         const ePhase = enemyPhaseRef.current;
         const shieldRatio = shieldDurRef.current / Math.max(1, shieldMaxRef.current);
         const shieldIntact = !shieldBrokenRef.current && shieldDurRef.current > 0;
-        const playerHasShieldWall =
-          curInf === 'duvar' && shieldIntact && aliveP.some((f) => f.unitClass === 'infantry');
+        const aliveInf = aliveP.filter((f) => f.unitClass === 'infantry');
+        const avgInfTier =
+          aliveInf.length > 0
+            ? aliveInf.reduce((acc, u) => acc + u.tier, 0) / aliveInf.length
+            : 1;
+        const playerHasShieldWall = curInf === 'duvar' && shieldIntact && aliveInf.length > 0;
         const ironGuardUp = ironGuardRef.current > 0;
         const cdPace = battlePaceCdRef.current;
 
-        // Numerical superiority / encirclement pressure: being outnumbered 6 vs 15 hurts realistically!
+        // While infantry holds Geri Koruma with intact shields, they steadily brace & recover shield poise!
+        if (curInf === 'geri' && shieldIntact && aliveInf.length > 0 && shieldDurRef.current < shieldMaxRef.current) {
+          shieldDurRef.current = Math.min(
+            shieldMaxRef.current,
+            shieldDurRef.current + (2.0 + avgInfTier * 0.9) * dt
+          );
+        }
+
+        // Balanced encirclement pressure (caps fairly so equal-power smaller elite squads can compete!)
         const enemyOutnumberRatio = aliveE.length / Math.max(1, aliveP.length);
         const playerOutnumberRatio = aliveP.length / Math.max(1, aliveE.length);
         const enemyFlankBonus =
-          enemyOutnumberRatio > 1.25 ? Math.min(1.42, 1 + (enemyOutnumberRatio - 1.2) * 0.34) : 1.0;
+          enemyOutnumberRatio > 1.35 ? Math.min(1.22, 1 + (enemyOutnumberRatio - 1.35) * 0.16) : 1.0;
         const playerFlankBonus =
-          playerOutnumberRatio > 1.25 ? Math.min(1.26, 1 + (playerOutnumberRatio - 1.2) * 0.22) : 1.0;
+          playerOutnumberRatio > 1.3 ? Math.min(1.2, 1 + (playerOutnumberRatio - 1.3) * 0.16) : 1.0;
 
         // Helper to drain shield durability on blocked impacts & trigger dramatic Shield Break at 0!
         const drainShield = (amount: number, hitX: number, hitY: number) => {
@@ -1688,24 +1703,28 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
               dmg = Math.round(dmg * enemyFlankBonus * tierVuln);
 
               if (target.unitClass === 'infantry' && curInf === 'duvar' && shieldIntact) {
-                const strongShield = shieldRatio >= 0.6;
-                const mult = strongShield
+                // Shield block strength & durability resistance scale with Infantry Rank (Acemi -> Alp -> Bölükbaşı)!
+                const strongShield = shieldRatio >= 0.45;
+                const tierMitBonus = target.tier === 3 ? 0.1 : target.tier === 2 ? 0.05 : 0;
+                const baseMult = strongShield
                   ? f.mounted
-                    ? 0.46
+                    ? 0.44
                     : f.ranged
-                      ? 0.52
-                      : 0.54
+                      ? 0.46
+                      : 0.48
                   : f.mounted
-                    ? 0.72
-                    : 0.74;
+                    ? 0.66
+                    : 0.68;
+                const mult = Math.max(0.28, baseMult - tierMitBonus);
                 dmg = Math.max(2, Math.round(dmg * mult));
                 wasBlocked = true;
                 if (!f.ranged && strongShield) triggerRiposte = true;
-                // Every blocked strike wears down Shield Durability!
-                const wear = f.mounted ? 11 : f.ranged ? 2.6 : 6.5;
-                drainShield(wear, target.x, target.y);
+                // Higher-tier shields take noticeably less durability wear per hit!
+                const tierWearMult = target.tier === 3 ? 0.58 : target.tier === 2 ? 0.76 : 0.96;
+                const rawWear = f.mounted ? 5.6 : f.ranged ? 1.5 : 3.2;
+                drainShield(rawWear * tierWearMult, target.x, target.y);
               } else if (target.unitClass === 'infantry' && curInf === 'geri') {
-                dmg = Math.max(2, Math.round(dmg * 0.8));
+                dmg = Math.max(2, Math.round(dmg * 0.78));
               } else if (target.unitClass === 'infantry' && curInf === 'hucum') {
                 dmg = Math.round(dmg * 1.18);
               } else if (target.unitClass === 'archer') {
@@ -1714,9 +1733,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
                   wasBlocked = true;
                 }
                 if (f.ranged && playerHasShieldWall) {
-                  dmg = Math.max(2, Math.round(dmg * (shieldRatio >= 0.6 ? 0.68 : 0.84)));
+                  dmg = Math.max(2, Math.round(dmg * (shieldRatio >= 0.45 ? 0.64 : 0.8)));
                   wasBlocked = true;
-                  drainShield(1.8, target.x, target.y);
+                  drainShield(1.0, target.x, target.y);
                 }
               } else if (target.unitClass === 'cavalry' && curCav === 'ricat') {
                 dmg = Math.max(2, Math.round(dmg * 0.7));
@@ -2423,7 +2442,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
                 className={infOrder === 'duvar' && unitCounts.pInf > 0 && !shieldBroken ? 'active defense-active' : shieldBroken ? 'shield-broken-btn' : ''}
                 onClick={() => changeInfOrder('duvar')}
               >
-                {shieldBroken ? `💥 Kırık (${shieldPct}%)` : `🛡️ Kalkan %${shieldPct}`}
+                {shieldBroken
+                  ? `💥 Kırık (0/${shieldMaxRef.current})`
+                  : `🛡️ Kalkan ${Math.round(shieldDurRef.current)}/${shieldMaxRef.current} (%${shieldPct})`}
               </button>
               <button
                 disabled={unitCounts.pInf === 0}

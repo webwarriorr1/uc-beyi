@@ -168,10 +168,20 @@ export const BattleResultModal: React.FC<{
       (res.outcome === 'victory' ? 'zafer' : res.outcome === 'retreat' ? 'taktik_ricat' : 'maglubiyet')
     : null;
 
-  // Play a prominent, outcome-specific fanfare/lament right as the Battle Result screen appears!
+  // Play a prominent, outcome-specific fanfare/lament + captivity chain SFX right as the Battle Result screen appears!
   useEffect(() => {
-    if (!resolvedTier) return;
+    if (!resolvedTier || !res) return;
     sound.playBattleResult(resolvedTier);
+    const heavyLoss =
+      res.outcome === 'defeat' &&
+      ((res.captivityDays || 0) > 0 ||
+        (res.lostItems?.length || 0) > 0 ||
+        (res.capturedSoldiers?.length || 0) > 0 ||
+        res.killedNames.length > 0);
+    if (heavyLoss) {
+      const t = window.setTimeout(() => sound.playCaptivityLoss(), 420);
+      return () => clearTimeout(t);
+    }
   }, [res, resolvedTier]);
 
   if (!res || !resolvedTier) return null;
@@ -192,6 +202,9 @@ export const BattleResultModal: React.FC<{
     res.azikDelta < 0 ||
     res.namDelta < 0 ||
     res.lostCargoCount > 0 ||
+    (res.captivityDays || 0) > 0 ||
+    (res.lostItems?.length || 0) > 0 ||
+    (res.capturedSoldiers?.length || 0) > 0 ||
     res.killedNames.length > 0 ||
     res.woundedNames.length > 0;
 
@@ -311,14 +324,25 @@ export const BattleResultModal: React.FC<{
             </div>
           )}
 
-          {/* 3. Losses & Casualties */}
+          {/* 3. Losses, Captivity & Casualties (Animated staggered reveal!) */}
           <div className="chronicle-section stagger-3">
-            <div className="chronicle-title neg">🩹 KAYIPLAR & BİRLİK DURUMU</div>
+            <div className="chronicle-title neg">🩹 KAYIPLAR, ESARET & BİRLİK DURUMU</div>
             {!hasLosses ? (
               <div className="res-highlight good">✓ Kayıpsız! Tüm yiğitlerin sapasağlam ayakta.</div>
             ) : (
               <>
-                <div className="res-grid">
+                {(res.captivityDays || 0) > 0 && (
+                  <div className="captivity-alert-card loss-pop-1">
+                    <div className="captivity-icon">⛓️</div>
+                    <div>
+                      <strong>ESİR DÜŞTÜN! ({res.captivityDays} Gün Esaret)</strong>
+                      <small>
+                        Düşman zincirinde {res.captivityDays} gün geçirdikten sonra yaralı hâlde obana dönebildin.
+                      </small>
+                    </div>
+                  </div>
+                )}
+                <div className="res-grid loss-pop-1">
                   {res.akceDelta < 0 && (
                     <div className="res-stat neg">
                       <span>Akçe Kaybı</span>
@@ -334,22 +358,33 @@ export const BattleResultModal: React.FC<{
                   {res.namDelta < 0 && (
                     <div className="res-stat neg">
                       <span>Nam Kaybı</span>
-                      <strong>{res.namDelta}</strong>
+                      <strong>{res.namDelta} 👑</strong>
                     </div>
                   )}
                 </div>
+                {res.lostItems && res.lostItems.length > 0 && (
+                  <div className="res-highlight neg loss-pop-2">
+                    🎒 Kaybedilen Eşyalar ({res.lostItems.length}): <strong>{res.lostItems.join(', ')}</strong>
+                  </div>
+                )}
                 {res.lostCargoCount > 0 && (
-                  <div className="res-highlight neg">
+                  <div className="res-highlight neg loss-pop-2">
                     📦 Yağmalanan Ticaret Yükü: <strong>{res.lostCargoCount} parça</strong>
                   </div>
                 )}
+                {res.capturedSoldiers && res.capturedSoldiers.length > 0 && (
+                  <div className="res-highlight neg loss-pop-3">
+                    ⛓️ Esir Alınan Askerler ({res.capturedSoldiers.length}):{' '}
+                    <strong>{res.capturedSoldiers.join(', ')}</strong>
+                  </div>
+                )}
                 {res.killedNames.length > 0 && (
-                  <div className="res-highlight neg">
+                  <div className="res-highlight neg loss-pop-3">
                     ☠️ Şehit Düşenler ({res.killedNames.length}): <strong>{res.killedNames.join(', ')}</strong>
                   </div>
                 )}
                 {res.woundedNames.length > 0 && (
-                  <div className="res-highlight warn">
+                  <div className="res-highlight warn loss-pop-4">
                     🩹 Ağır Yaralılar ({res.woundedNames.length}): <strong>{res.woundedNames.join(', ')}</strong>
                   </div>
                 )}
@@ -1669,94 +1704,193 @@ export const SquadSheet: React.FC<{
                 🎖️ <strong>{promotableCount} asker</strong> rütbe atlamaya hazır! Aşağıdan tek dokunuşla terfi ettirebilirsin.
               </div>
             )}
-            {state.soldiers.map((s) => {
-              const roleDef = SOLDIER_ROLES[s.role];
+            {(() => {
               const heroMounted = getRankDef(state.rank).mapMounted || !!state.equipped.mount;
-              const unitMeta = getUnitTypeMeta(s.role, s.isHero, heroMounted);
-              const canPromo = !s.isHero && s.xp >= s.maxXp && roleDef.promotesTo.length > 0;
-              const isNamedMember = s.isHero || s.isCompanion || s.name === 'Turgut';
-              const displayName = isNamedMember ? s.name : roleDef.name;
-              const displaySub = isNamedMember
-                ? `${roleDef.name} • Ulufe: ${s.upkeepAkce} Akçe/gün`
-                : `${unitMeta.label} • Ulufe: ${s.upkeepAkce} Akçe/gün`;
-              return (
-                <div
-                  key={s.id}
-                  className={`item-card ${s.isHero ? 'hero-card' : ''} ${canPromo ? 'promo-ready-card' : ''} ${lastPromotedId === s.id ? 'promoted-flash' : ''}`}
-                >
-                  <div className="item-head">
-                    <div>
-                      <strong>
-                        {displayName}
-                        {s.fromOwnOba && !s.isHero && <span className="loyal-tag">⛺ Sadık</span>}
-                      </strong>
-                      <small>{displaySub}</small>
-                    </div>
-                    <div className="stat-chips">
-                      <span title={unitMeta.label}>{unitMeta.icon} {s.atk}</span>
-                      <span>🛡 {s.def}</span>
-                      {s.woundedDays > 0 && <span className="wounded-tag">🩹 {s.woundedDays}g</span>}
-                    </div>
-                  </div>
-                  <div className="bars-row">
-                    <div className="mini-bar">
-                      <span>Can {s.hp}/{s.maxHp}</span>
-                      <div className="bar-track"><div className="bar-fill hp" style={{ width: `${(s.hp / s.maxHp) * 100}%` }} /></div>
-                    </div>
-                    {!s.isHero && roleDef.promotesTo.length > 0 && (
-                      <div className="mini-bar">
-                        <span>XP {s.xp}/{s.maxXp}</span>
-                        <div className="bar-track"><div className="bar-fill xp" style={{ width: `${Math.min(100, (s.xp / s.maxXp) * 100)}%` }} /></div>
-                      </div>
-                    )}
-                  </div>
-                  {canPromo && (
-                    <div className="promo-options-list">
-                      {roleDef.promotesTo.map((targetRole) => {
-                        const td = SOLDIER_ROLES[targetRole];
-                        const targetMeta = getUnitTypeMeta(targetRole);
-                        const cost = Math.round(td.recruitCost * 0.45);
-                        const locked =
-                          !!td.requiresBuilding &&
-                          (state.buildings[td.requiresBuilding.id] || 0) < td.requiresBuilding.level;
-                        const branchBadge =
-                          targetRole === 'bolukbasi'
-                            ? '⚔ Piyade Kalır'
-                            : targetRole === 'akinci' || targetRole === 'sipahi'
-                              ? '🐎 Süvariye Geç (İsteğe Bağlı)'
-                              : targetRole === 'usta_kemankes' || targetRole === 'kemankes'
-                                ? '🏹 Okçu Kalır'
-                                : `${targetMeta.icon} ${targetMeta.label}`;
-                        return (
-                          <div key={targetRole} className="promo-option-card">
-                            <div className="promo-option-info">
-                              <div className="promo-option-top">
-                                <strong>{td.name}</strong>
-                                <span className="promo-branch-tag">{branchBadge}</span>
-                              </div>
-                              <small className="promo-role-hint">{td.roleHint}</small>
-                              <small className="promo-stats-mini">
-                                {targetMeta.icon} {td.atk} Saldırı • 🛡 {td.def} Zırh • ❤️ {td.maxHp} Can
-                              </small>
-                            </div>
-                            <button
-                              className="btn-sm primary"
-                              disabled={locked || state.akce < cost}
-                              onClick={() => handleQuickPromote(s.id, targetRole)}
-                            >
-                              <ArrowUpCircle size={13} />{' '}
-                              {locked
-                                ? `${BUILDINGS[td.requiresBuilding!.id].name} gerek`
-                                : `Terfi (${cost}🪙)`}
-                            </button>
+              const namedMembers = state.soldiers.filter(
+                (s) => s.isHero || s.isCompanion || s.name === 'Turgut'
+              );
+              const regularSoldiers = state.soldiers.filter(
+                (s) => !s.isHero && !s.isCompanion && s.name !== 'Turgut'
+              );
+              const roleOrder: SoldierRole[] = [
+                'bolukbasi',
+                'sipahi',
+                'akinci',
+                'usta_kemankes',
+                'alp',
+                'kemankes',
+                'acemi',
+              ];
+              const groupedRegulars = roleOrder
+                .map((role) => ({
+                  role,
+                  members: regularSoldiers.filter((s) => s.role === role),
+                }))
+                .filter((g) => g.members.length > 0);
+
+              const renderPromoOptions = (soldierId: string, roleDef: typeof SOLDIER_ROLES[SoldierRole]) => (
+                <div className="promo-options-list">
+                  {roleDef.promotesTo.map((targetRole) => {
+                    const td = SOLDIER_ROLES[targetRole];
+                    const targetMeta = getUnitTypeMeta(targetRole);
+                    const cost = Math.round(td.recruitCost * 0.45);
+                    const locked =
+                      !!td.requiresBuilding &&
+                      (state.buildings[td.requiresBuilding.id] || 0) < td.requiresBuilding.level;
+                    const branchBadge =
+                      targetRole === 'bolukbasi'
+                        ? '⚔ Piyade Kalır'
+                        : targetRole === 'akinci' || targetRole === 'sipahi'
+                          ? '🐎 Süvariye Geç (İsteğe Bağlı)'
+                          : targetRole === 'usta_kemankes' || targetRole === 'kemankes'
+                            ? '🏹 Okçu Kalır'
+                            : `${targetMeta.icon} ${targetMeta.label}`;
+                    return (
+                      <div key={targetRole} className="promo-option-card">
+                        <div className="promo-option-info">
+                          <div className="promo-option-top">
+                            <strong>{td.name}</strong>
+                            <span className="promo-branch-tag">{branchBadge}</span>
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                          <small className="promo-role-hint">{td.roleHint}</small>
+                          <small className="promo-stats-mini">
+                            {targetMeta.icon} {td.atk} Saldırı • 🛡 {td.def} Zırh • ❤️ {td.maxHp} Can
+                          </small>
+                        </div>
+                        <button
+                          className="btn-sm primary"
+                          disabled={locked || state.akce < cost}
+                          onClick={() => handleQuickPromote(soldierId, targetRole)}
+                        >
+                          <ArrowUpCircle size={13} />{' '}
+                          {locked
+                            ? `${BUILDINGS[td.requiresBuilding!.id].name} gerek`
+                            : `Terfi (${cost}🪙)`}
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               );
-            })}
+
+              return (
+                <>
+                  {/* Named Hero & Companions (individual cards) */}
+                  {namedMembers.map((s) => {
+                    const roleDef = SOLDIER_ROLES[s.role];
+                    const unitMeta = getUnitTypeMeta(s.role, s.isHero, heroMounted);
+                    const canPromo = !s.isHero && s.xp >= s.maxXp && roleDef.promotesTo.length > 0;
+                    return (
+                      <div
+                        key={s.id}
+                        className={`item-card ${s.isHero ? 'hero-card' : ''} ${canPromo ? 'promo-ready-card' : ''} ${lastPromotedId === s.id ? 'promoted-flash' : ''}`}
+                      >
+                        <div className="item-head">
+                          <div>
+                            <strong>
+                              {s.name}
+                              {s.fromOwnOba && !s.isHero && <span className="loyal-tag">⛺ Sadık</span>}
+                            </strong>
+                            <small>{roleDef.name} • Ulufe: {s.upkeepAkce} Akçe/gün</small>
+                          </div>
+                          <div className="stat-chips">
+                            <span title={unitMeta.label}>{unitMeta.icon} {s.atk}</span>
+                            <span>🛡 {s.def}</span>
+                            {s.woundedDays > 0 && <span className="wounded-tag">🩹 {s.woundedDays}g</span>}
+                          </div>
+                        </div>
+                        <div className="bars-row">
+                          <div className="mini-bar">
+                            <span>Can {s.hp}/{s.maxHp}</span>
+                            <div className="bar-track"><div className="bar-fill hp" style={{ width: `${(s.hp / s.maxHp) * 100}%` }} /></div>
+                          </div>
+                          {!s.isHero && roleDef.promotesTo.length > 0 && (
+                            <div className="mini-bar">
+                              <span>XP {s.xp}/{s.maxXp}</span>
+                              <div className="bar-track"><div className="bar-fill xp" style={{ width: `${Math.min(100, (s.xp / s.maxXp) * 100)}%` }} /></div>
+                            </div>
+                          )}
+                        </div>
+                        {canPromo && renderPromoOptions(s.id, roleDef)}
+                      </div>
+                    );
+                  })}
+
+                  {/* Same-Rank Regular Soldiers Grouped Together with Count Badge (×N) */}
+                  {groupedRegulars.map(({ role, members }) => {
+                    const roleDef = SOLDIER_ROLES[role];
+                    const unitMeta = getUnitTypeMeta(role, false, heroMounted);
+                    const count = members.length;
+                    const avgAtk = Math.round(members.reduce((a, b) => a + b.atk, 0) / count);
+                    const avgDef = Math.round(members.reduce((a, b) => a + b.def, 0) / count);
+                    const totalHp = members.reduce((a, b) => a + b.hp, 0);
+                    const totalMaxHp = members.reduce((a, b) => a + b.maxHp, 0);
+                    const totalUpkeep = members.reduce((a, b) => a + b.upkeepAkce, 0);
+                    const loyalCount = members.filter((m) => m.fromOwnOba).length;
+                    const woundedCount = members.filter((m) => m.woundedDays > 0).length;
+                    const readyMembers =
+                      roleDef.promotesTo.length > 0
+                        ? members.filter((m) => m.xp >= m.maxXp)
+                        : [];
+                    const bestXpSoldier = [...members].sort((a, b) => b.xp - a.xp)[0];
+                    const justPromotedHere = members.some((m) => m.id === lastPromotedId);
+
+                    return (
+                      <div
+                        key={`grp_${role}`}
+                        className={`item-card ${readyMembers.length > 0 ? 'promo-ready-card' : ''} ${justPromotedHere ? 'promoted-flash' : ''}`}
+                      >
+                        <div className="item-head">
+                          <div>
+                            <strong>
+                              {roleDef.name}
+                              <span className="squad-count-badge">×{count}</span>
+                              {loyalCount > 0 && (
+                                <span className="loyal-tag">
+                                  ⛺ {loyalCount === count ? 'Sadık' : `${loyalCount} Sadık`}
+                                </span>
+                              )}
+                            </strong>
+                            <small>
+                              {unitMeta.label} • Toplam Ulufe: {totalUpkeep} Akçe/gün
+                            </small>
+                          </div>
+                          <div className="stat-chips">
+                            <span title={unitMeta.label}>{unitMeta.icon} {avgAtk}</span>
+                            <span>🛡 {avgDef}</span>
+                            {woundedCount > 0 && <span className="wounded-tag">🩹 {woundedCount}</span>}
+                          </div>
+                        </div>
+                        <div className="bars-row">
+                          <div className="mini-bar">
+                            <span>Can %{Math.round((totalHp / Math.max(1, totalMaxHp)) * 100)}</span>
+                            <div className="bar-track">
+                              <div className="bar-fill hp" style={{ width: `${(totalHp / Math.max(1, totalMaxHp)) * 100}%` }} />
+                            </div>
+                          </div>
+                          {roleDef.promotesTo.length > 0 && bestXpSoldier && (
+                            <div className="mini-bar">
+                              <span>
+                                {readyMembers.length > 0
+                                  ? `🎖️ ${readyMembers.length} Terfiye Hazır!`
+                                  : `En Yüksek XP ${bestXpSoldier.xp}/${bestXpSoldier.maxXp}`}
+                              </span>
+                              <div className="bar-track">
+                                <div
+                                  className="bar-fill xp"
+                                  style={{ width: `${Math.min(100, (bestXpSoldier.xp / bestXpSoldier.maxXp) * 100)}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                        {readyMembers.length > 0 && renderPromoOptions(readyMembers[0].id, roleDef)}
+                      </div>
+                    );
+                  })}
+                </>
+              );
+            })()}
             {state.soldiers.length < cap && (
               <div className="info-note" style={{ fontSize: 11.5 }}>
                 ⛺ Yeni asker toplamak için <strong>kendi obana</strong> veya şehir/komşu oba yerleşkelerine gir. En sadık ve en uyumlu erler kendi obandan yetişir!
@@ -2657,6 +2791,7 @@ export const QuestSheet: React.FC<{
                   const turnInNode = state.nodes.find((n) => n.id === turnInNodeId);
                   const turnInWho =
                     q.kind === 'deliver_letter' && turnInNode?.lordName ? turnInNode.lordName : q.giverName;
+                  const daysLeft = q.deadlineDay ? Math.max(0, q.deadlineDay - state.day) : null;
                   return (
                     <div key={q.id} className={`item-card ${q.completed ? 'ready-card' : ''}`}>
                       <div className="item-head">
@@ -2664,7 +2799,14 @@ export const QuestSheet: React.FC<{
                           <img src={PORTRAIT_PATHS[q.portrait]} alt={q.giverName} className="quest-avatar" />
                           <div>
                             <strong>{q.title}</strong>
-                            <small>{q.giverName} ({q.giverRole})</small>
+                            <small>
+                              {q.giverName} ({q.giverRole})
+                              {daysLeft !== null && (
+                                <span className={`deadline-pill ${daysLeft <= 3 ? 'urgent' : ''}`}>
+                                  ⏳ {daysLeft}g kaldı
+                                </span>
+                              )}
+                            </small>
                           </div>
                         </div>
                         <span className="lv-pill">{q.completed ? 'Teslime Hazır' : `${q.progress}/${q.targetCount}`}</span>

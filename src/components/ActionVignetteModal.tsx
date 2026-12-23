@@ -355,8 +355,48 @@ function drawVignetteScene(
     ctx.fillRect(0, 0, w, h);
 
     if (!isFeast) {
+      // Dynamic time-passing sky transition: dusk -> starry midnight -> warm golden dawn!
+      const dawnBlend = Math.max(0, (u - 0.55) / 0.45);
+      if (dawnBlend > 0) {
+        const dawnSky = ctx.createLinearGradient(0, 0, 0, h);
+        dawnSky.addColorStop(0, `rgba(45, 58, 108, ${dawnBlend * 0.75})`);
+        dawnSky.addColorStop(0.55, `rgba(180, 92, 48, ${dawnBlend * 0.65})`);
+        dawnSky.addColorStop(1, `rgba(60, 32, 18, ${dawnBlend * 0.5})`);
+        ctx.fillStyle = dawnSky;
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      // Crescent moon arcs across night sky, then golden morning sun rises!
+      const moonX = w * (0.18 + u * 0.65);
+      const moonY = h * (0.28 - Math.sin(Math.min(1, u * 1.4) * Math.PI) * 0.16);
+      const moonAlpha = Math.max(0, 1 - dawnBlend * 1.3);
+      if (moonAlpha > 0.05) {
+        ctx.save();
+        ctx.globalAlpha = moonAlpha;
+        ctx.fillStyle = '#fef3c7';
+        ctx.beginPath();
+        ctx.arc(moonX, moonY, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1b243b';
+        ctx.beginPath();
+        ctx.arc(moonX + 4, moonY - 2, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      if (dawnBlend > 0.1) {
+        const sunX = w * 0.82;
+        const sunY = h * (0.52 - dawnBlend * 0.28);
+        const sunGlow = ctx.createRadialGradient(sunX, sunY, 3, sunX, sunY, 34);
+        sunGlow.addColorStop(0, `rgba(254, 240, 138, ${dawnBlend * 0.9})`);
+        sunGlow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+        ctx.fillStyle = sunGlow;
+        ctx.beginPath();
+        ctx.arc(sunX, sunY, 34, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       // Twinkling stars & white yurt silhouette
-      ctx.fillStyle = 'rgba(255, 250, 220, 0.75)';
+      ctx.fillStyle = `rgba(255, 250, 220, ${Math.max(0.12, 0.78 - dawnBlend * 0.65)})`;
       for (let i = 0; i < 14; i++) {
         const sx = ((i * 53 + 19) % 100) * 0.01 * w;
         const sy = ((i * 29 + 11) % 38) * 0.01 * h;

@@ -609,6 +609,38 @@ export function getActiveMainQuest(state: GameState): Quest | null {
   );
 }
 
+export function getDailyActionUsage(state: GameState): {
+  hunt: number;
+  maxHunt: number;
+  train: number;
+  maxTrain: number;
+  bilgeHeal: number;
+  maxBilgeHeal: number;
+} {
+  const sameDay = state.dailyActionCounts?.day === state.day;
+  const maxHunt = state.companions?.includes('kaya') ? 2 : 1;
+  return {
+    hunt: sameDay ? state.dailyActionCounts?.hunt || 0 : 0,
+    maxHunt,
+    train: sameDay ? state.dailyActionCounts?.train || 0 : 0,
+    maxTrain: 1,
+    bilgeHeal: sameDay ? state.dailyActionCounts?.bilgeHeal || 0 : 0,
+    maxBilgeHeal: 1,
+  };
+}
+
+function incrementDailyAction(
+  state: GameState,
+  field: 'hunt' | 'train' | 'bilgeHeal'
+): NonNullable<GameState['dailyActionCounts']> {
+  const cur =
+    state.dailyActionCounts?.day === state.day
+      ? { ...state.dailyActionCounts }
+      : { day: state.day, hunt: 0, train: 0, bilgeHeal: 0 };
+  cur[field] = (cur[field] || 0) + 1;
+  return cur;
+}
+
 export function getSquadCap(state: GameState): number {
   const rankDef = RANKS.find((r) => r.id === state.rank) || RANKS[0];
   const otagBonus =
@@ -1288,6 +1320,35 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       next.activeConstructions = remaining;
       next.lastCompletedBuild = latestDone;
     }
+
+    // Expire overdue NPC character quests (accepted NPC quests have a real deadline!)
+    const expiredIds: string[] = [];
+    next.quests = next.quests.map((q) => {
+      if (q.category === 'npc' && q.accepted && !q.claimed && q.deadlineDay && next.day > q.deadlineDay) {
+        expiredIds.push(q.id);
+        return { ...q, accepted: false, completed: false, progress: 0, deadlineDay: undefined };
+      }
+      return q;
+    });
+    if (expiredIds.length > 0) {
+      for (const eid of expiredIds) {
+        const eq = state.quests.find((q) => q.id === eid);
+        next.nam = Math.max(0, next.nam - 6);
+        next.moral = Math.max(5, next.moral - 4);
+        if (eq?.rewardTribeId && next.tribes[eq.rewardTribeId]) {
+          const tr = next.tribes[eq.rewardTribeId];
+          next.tribes = {
+            ...next.tribes,
+            [eq.rewardTribeId]: { ...tr, relation: Math.max(-100, tr.relation - 8) },
+          };
+        }
+        next.logs = addLog(
+          next,
+          `⌛ GÖREV SÜRESİ DOLDU! «${eq?.title || 'Karakter Görevi'}» zamanında teslim edilmedi (-6 Nam, -4 Dirlik)!`,
+          'warn'
+        );
+      }
+    }
   }
 
   return syncRankAndQuests(next);
@@ -1386,18 +1447,24 @@ export function performCampAction(
 ): GameState {
   let next = { ...state };
   const node = next.nodes.find((n) => n.id === next.currentNodeId);
+  const usage = getDailyActionUsage(next);
 
   if (action === 'rest') {
-    const healBonus = next.currentNodeId === 'player_oba' ? 42 : 26;
+    const atOwnOba =
+      next.currentNodeId === 'player_oba' &&
+      !(next.playerMapPos && next.playerMapPos.regionId === next.activeRegionId);
+    const healBonus = atOwnOba ? 42 : 26;
     next.soldiers = next.soldiers.map((s) => ({
       ...s,
       hp: Math.min(s.maxHp, s.hp + healBonus + next.buildings.sifahane * 12),
       woundedDays: Math.max(0, s.woundedDays - (next.buildings.sifahane >= 2 ? 3 : 2)),
     }));
     next.moral = Math.min(100, next.moral + 10);
-    next = advanceDay(next, 1);
-    next.logs = addLog(next, 'Kamp ateşi yakıldı; birlik dinlendi (+10 Moral).', 'good');
+    // Resting visibly advances 2 vakit (half a day!)
+    next = advanceDay(next, 2);
+    next.logs = addLog(next, '⛺ Kamp ateşi yakıldı; yarım gün dinlenildi (+10 Dirlik, zaman ilerledi).', 'good');
   } else if (action === 'hunt') {
+    if (usage.hunt >= usage.maxHunt) return state;
     const isForest = node?.terrain === 'orman';
     const baseFood = isForest ? 13 : 7;
     const bonusFood = Math.floor(Math.random() * (isForest ? 7 : 5));
@@ -1407,16 +1474,19 @@ export function performCampAction(
     const woodFound = isForest ? 3 + Math.floor(Math.random() * 3) : 1;
     next.azik += foodFound;
     next.kereste += woodFound;
+    next.dailyActionCounts = incrementDailyAction(next, 'hunt');
     next = advanceDay(next, 1);
-    next.logs = addLog(next, `Av başarılı: +${foodFound} Azık, +${woodFound} Kereste.`, 'good');
+    next.logs = addLog(next, `🏹 Av & odun başarılı: +${foodFound} Azık, +${woodFound} Kereste.`, 'good');
   } else if (action === 'train') {
+    if (usage.train >= usage.maxTrain) return state;
     next.soldiers = next.soldiers.map((s) => ({
       ...s,
       xp: Math.min(s.maxXp, s.xp + 24),
     }));
     next.moral = Math.min(100, next.moral + 4);
+    next.dailyActionCounts = incrementDailyAction(next, 'train');
     next = advanceDay(next, 1);
-    next.logs = addLog(next, 'Talim yapıldı; tüm askerler +24 Tecrübe kazandı.', 'good');
+    next.logs = addLog(next, '⚔️ Talim yapıldı; tüm askerler +24 Tecrübe kazandı.', 'good');
   }
 
   return next;
@@ -1441,10 +1511,18 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
     if (q) {
       const patch = choice.dynamicQuestPatch || {};
       const finalTitle = patch.title || q.title;
+      const durDays = q.category === 'npc' ? q.durationDays || 10 : undefined;
+      const deadlineDay = durDays ? next.day + durDays : undefined;
       next.quests = next.quests.map((x) =>
-        x.id === choice.questId ? { ...x, ...patch, accepted: true, completed: false, progress: 0 } : x
+        x.id === choice.questId
+          ? { ...x, ...patch, accepted: true, completed: false, progress: 0, deadlineDay }
+          : x
       );
-      next.logs = addLog(next, `Yeni Görev Alındı: ${finalTitle} (${q.giverName})`, 'good');
+      next.logs = addLog(
+        next,
+        `Yeni Görev Alındı: ${finalTitle} (${q.giverName}${durDays ? ` • Süre: ${durDays} gün` : ''})`,
+        'good'
+      );
     }
     return syncRankAndQuests(next);
   }
@@ -1752,6 +1830,42 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
       next.soldiers = next.soldiers.map((s) => ({ ...s, hp: s.maxHp, woundedDays: 0 }));
     }
 
+    if (e.partialHeal && e.partialHeal > 0) {
+      next.soldiers = next.soldiers.map((s) => ({
+        ...s,
+        hp: Math.min(s.maxHp, s.hp + e.partialHeal!),
+        woundedDays: Math.max(0, s.woundedDays - 1),
+      }));
+    }
+
+    if (e.trackBilgeHeal) {
+      next.dailyActionCounts = incrementDailyAction(next, 'bilgeHeal');
+    }
+
+    let extraEffectNote = '';
+    if (e.sacrificeRandomItem && next.inventory.length > 0) {
+      const idx = Math.floor(Math.random() * next.inventory.length);
+      const lost = next.inventory[idx];
+      const nextInv = [...next.inventory];
+      nextInv.splice(idx, 1);
+      next.inventory = nextInv;
+      extraEffectNote = ` (Bırakılan eşya: ${lost.name})`;
+    }
+
+    if (e.sacrificeRegularSoldier) {
+      const regIdx = next.soldiers.findIndex(
+        (s) => !s.isHero && !s.isCompanion && s.name !== 'Turgut'
+      );
+      if (regIdx >= 0) {
+        const lostSol = next.soldiers[regIdx];
+        const rem = [...next.soldiers];
+        rem.splice(regIdx, 1);
+        next.soldiers = rem;
+        next.totalFallen += 1;
+        extraEffectNote = ` (Artçı kalan: 1 ${SOLDIER_ROLES[lostSol.role].name})`;
+      }
+    }
+
     if (e.addRecruit) {
       if (next.soldiers.length < getSquadCap(next)) {
         next.soldiers = [...next.soldiers, createSoldier('acemi')];
@@ -1831,7 +1945,7 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
       }
     }
 
-    next.logs = addLog(next, e.logText, (e.moral || 0) < 0 ? 'warn' : 'good');
+    next.logs = addLog(next, `${e.logText}${extraEffectNote}`, (e.moral || 0) < 0 ? 'warn' : 'good');
   }
 
   return syncRankAndQuests(next);
@@ -1903,6 +2017,158 @@ function buildTieredNarrative(
   };
 }
 
+/** Shared heavy defeat consequence processor: captivity days, Akçe, items/consumables, cargo, fallen & captured soldiers! */
+function applyHeavyDefeatPenalties(
+  state: GameState,
+  preTier: BattleResultTier,
+  deathReduction: number
+): {
+  next: GameState;
+  akceDelta: number;
+  azikDelta: number;
+  namDelta: number;
+  lostCargoCount: number;
+  killedNames: string[];
+  woundedNames: string[];
+  capturedSoldiers: string[];
+  lostItems: string[];
+  captivityDays: number;
+} {
+  const next: GameState = { ...state };
+  const akceLossPct = preTier === 'kilpayi_maglubiyet' ? 0.26 : preTier === 'agir_yenilgi' ? 0.55 : 0.42;
+  const azikLossPct = preTier === 'kilpayi_maglubiyet' ? 0.22 : preTier === 'agir_yenilgi' ? 0.45 : 0.35;
+  const moralLoss = preTier === 'kilpayi_maglubiyet' ? 12 : preTier === 'agir_yenilgi' ? 28 : 20;
+  const cargoLossPct = preTier === 'kilpayi_maglubiyet' ? 0.35 : preTier === 'agir_yenilgi' ? 0.75 : 0.55;
+  const baseDeathChance = preTier === 'kilpayi_maglubiyet' ? 0.26 : preTier === 'agir_yenilgi' ? 0.45 : 0.36;
+  const captureChance = preTier === 'kilpayi_maglubiyet' ? 0.16 : preTier === 'agir_yenilgi' ? 0.42 : 0.28;
+
+  const akceDelta = -Math.round(next.akce * akceLossPct);
+  const azikDelta = -Math.min(next.azik, Math.max(3, Math.round(next.azik * azikLossPct)));
+  next.akce = Math.max(0, next.akce + akceDelta);
+  next.azik = Math.max(0, next.azik + azikDelta);
+  next.moral = Math.max(5, next.moral - moralLoss);
+  const namDelta =
+    preTier === 'kilpayi_maglubiyet'
+      ? 2
+      : -Math.min(next.nam, preTier === 'agir_yenilgi' ? 18 : 12);
+  next.nam = Math.max(0, next.nam + namDelta);
+
+  let lostCargoCount = 0;
+  const newCargo = { ...next.cargo };
+  (Object.keys(newCargo) as TradeGoodId[]).forEach((g) => {
+    if (newCargo[g] > 0) {
+      const lost = Math.ceil(newCargo[g] * cargoLossPct);
+      newCargo[g] -= lost;
+      lostCargoCount += lost;
+    }
+  });
+  next.cargo = newCargo;
+
+  // Steal inventory equipment (or non-legendary equipped item if inventory is empty!) + 1 consumable
+  const lostItems: string[] = [];
+  const itemsToLose = preTier === 'agir_yenilgi' ? 2 : 1;
+  const nextInv = [...next.inventory];
+  for (let i = 0; i < itemsToLose && nextInv.length > 0; i++) {
+    const idx = Math.floor(Math.random() * nextInv.length);
+    const removed = nextInv.splice(idx, 1)[0];
+    if (removed) lostItems.push(removed.name);
+  }
+  next.inventory = nextInv;
+
+  if (lostItems.length === 0 && preTier !== 'kilpayi_maglubiyet' && Math.random() < 0.48) {
+    const stealSlots: ('helmet' | 'armor' | 'weapon' | 'mount')[] = ['helmet', 'mount', 'armor', 'weapon'];
+    const stealable = stealSlots.filter(
+      (sl) => next.equipped[sl] && next.equipped[sl]!.rarity !== 'efsanevi'
+    );
+    if (stealable.length > 0) {
+      const pickedSlot = stealable[Math.floor(Math.random() * stealable.length)];
+      const stripped = next.equipped[pickedSlot]!;
+      next.equipped = { ...next.equipped, [pickedSlot]: null };
+      lostItems.push(`${stripped.name} (Kuşanılı)`);
+    }
+  }
+
+  const consKeys = (Object.keys(next.consumables || {}) as ConsumableId[]).filter(
+    (k) => (next.consumables?.[k] || 0) > 0
+  );
+  if (consKeys.length > 0) {
+    const pickedCons = consKeys[Math.floor(Math.random() * consKeys.length)];
+    next.consumables = {
+      ...next.consumables,
+      [pickedCons]: Math.max(0, (next.consumables[pickedCons] || 0) - 1),
+    };
+    lostItems.push(`1x ${CONSUMABLES[pickedCons].name}`);
+  }
+
+  // Captivity days (player held prisoner before escaping / being ransomed back to Oba!)
+  const captivityDays =
+    preTier === 'agir_yenilgi'
+      ? 3 + Math.floor(Math.random() * 2) // 3-4 days
+      : preTier === 'maglubiyet'
+        ? 2 + Math.floor(Math.random() * 2) // 2-3 days
+        : Math.random() < 0.55
+          ? 1 + Math.floor(Math.random() * 2) // 1-2 days
+          : 0;
+
+  if (captivityDays > 0) {
+    next.day += captivityDays;
+    const seasonIdx = Math.floor((next.day - 1) / DAYS_PER_SEASON) % SEASONS.length;
+    next.season = SEASONS[seasonIdx];
+    next.timeOfDay = 'sabah';
+    next.activeRegionId = 'bati_uc';
+    next.currentNodeId = 'player_oba';
+    next.playerMapPos = null;
+  }
+
+  // Fallen, Captured, and Wounded soldiers
+  const killedNames: string[] = [];
+  const woundedNames: string[] = [];
+  const capturedSoldiers: string[] = [];
+  const survivors: Soldier[] = [];
+  for (const s of next.soldiers) {
+    if (s.isHero) {
+      woundedNames.push(s.name);
+      survivors.push({ ...s, hp: Math.round(s.maxHp * 0.2), woundedDays: 3 });
+      continue;
+    }
+    const isProtectedCompanion = s.isCompanion || s.name === 'Turgut';
+    if (isProtectedCompanion) {
+      woundedNames.push(s.name);
+      survivors.push({ ...s, hp: Math.round(s.maxHp * 0.22), woundedDays: 4 });
+      continue;
+    }
+    if (s.woundedDays > 0) {
+      survivors.push(s);
+      continue;
+    }
+    const deathChance = Math.max(0.14, baseDeathChance - deathReduction);
+    const roll = Math.random();
+    if (roll < deathChance) {
+      killedNames.push(SOLDIER_ROLES[s.role].name);
+      next.totalFallen += 1;
+    } else if (roll < deathChance + captureChance) {
+      capturedSoldiers.push(SOLDIER_ROLES[s.role].name);
+    } else {
+      woundedNames.push(SOLDIER_ROLES[s.role].name);
+      survivors.push({ ...s, hp: Math.round(s.maxHp * 0.2), woundedDays: 4 });
+    }
+  }
+  next.soldiers = survivors;
+
+  return {
+    next,
+    akceDelta,
+    azikDelta,
+    namDelta,
+    lostCargoCount,
+    killedNames,
+    woundedNames,
+    capturedSoldiers,
+    lostItems,
+    captivityDays,
+  };
+}
+
 export function resolveBattleOutcome(
   state: GameState,
   outcome: 'victory' | 'defeat' | 'retreat',
@@ -1932,6 +2198,9 @@ export function resolveBattleOutcome(
 
   const killedNames: string[] = [];
   const woundedNames: string[] = [];
+  let capturedSoldiers: string[] = [];
+  let lostItems: string[] = [];
+  let captivityDays = 0;
   let akceDelta = 0;
   let azikDelta = 0;
   let demirDelta = 0;
@@ -2059,56 +2328,20 @@ export function resolveBattleOutcome(
   } else {
     next.battlesLost += 1;
     const preTier = computeBattleResultTier('defeat', playerHpRemainingRatio, 0, stats);
-    const akceLossPct = preTier === 'kilpayi_maglubiyet' ? 0.18 : preTier === 'agir_yenilgi' ? 0.42 : 0.32;
-    const azikLossPct = preTier === 'kilpayi_maglubiyet' ? 0.15 : preTier === 'agir_yenilgi' ? 0.32 : 0.25;
-    const moralLoss = preTier === 'kilpayi_maglubiyet' ? 10 : preTier === 'agir_yenilgi' ? 24 : 18;
-    const cargoLossPct = preTier === 'kilpayi_maglubiyet' ? 0.25 : preTier === 'agir_yenilgi' ? 0.65 : 0.5;
-    const baseDeathChance = preTier === 'kilpayi_maglubiyet' ? 0.3 : preTier === 'agir_yenilgi' ? 0.5 : 0.42;
-
-    akceDelta = -Math.round(next.akce * akceLossPct);
-    azikDelta = -Math.min(next.azik, Math.max(3, Math.round(next.azik * azikLossPct)));
-    next.akce = Math.max(0, next.akce + akceDelta);
-    next.azik = Math.max(0, next.azik + azikDelta);
-    next.moral = Math.max(5, next.moral - moralLoss);
-    namDelta =
-      preTier === 'kilpayi_maglubiyet'
-        ? 4
-        : -Math.min(next.nam, preTier === 'agir_yenilgi' ? 15 : 10);
-    next.nam = Math.max(0, next.nam + namDelta);
-
-    const newCargo = { ...next.cargo };
-    (Object.keys(newCargo) as TradeGoodId[]).forEach((g) => {
-      if (newCargo[g] > 0) {
-        const lost = Math.ceil(newCargo[g] * cargoLossPct);
-        newCargo[g] -= lost;
-        lostCargoCount += lost;
-      }
-    });
-    next.cargo = newCargo;
-
-    const survivors: Soldier[] = [];
-    for (const s of next.soldiers) {
-      if (s.isHero) {
-        woundedNames.push(s.name);
-        survivors.push({ ...s, hp: Math.round(s.maxHp * 0.22), woundedDays: 3 });
-        continue;
-      }
-      if (s.woundedDays > 0) {
-        survivors.push(s);
-        continue;
-      }
-      const deathChance = Math.max(0.14, baseDeathChance - deathReduction);
-      if (Math.random() < deathChance) {
-        killedNames.push(s.name);
-        next.totalFallen += 1;
-      } else {
-        woundedNames.push(s.name);
-        survivors.push({ ...s, hp: Math.round(s.maxHp * 0.2), woundedDays: 4 });
-      }
-    }
-    next.soldiers = survivors;
+    const pen = applyHeavyDefeatPenalties(next, preTier, deathReduction);
+    next = pen.next;
+    akceDelta = pen.akceDelta;
+    azikDelta = pen.azikDelta;
+    namDelta = pen.namDelta;
+    lostCargoCount = pen.lostCargoCount;
+    killedNames.push(...pen.killedNames);
+    woundedNames.push(...pen.woundedNames);
+    capturedSoldiers = pen.capturedSoldiers;
+    lostItems = pen.lostItems;
+    captivityDays = pen.captivityDays;
     next.activeRegionId = 'bati_uc';
     next.currentNodeId = 'player_oba';
+    next.playerMapPos = null;
 
     const logHead =
       preTier === 'kilpayi_maglubiyet'
@@ -2118,7 +2351,7 @@ export function resolveBattleOutcome(
           : 'YENİLGİ!';
     next.logs = addLog(
       next,
-      `${logHead} ${node.name}’da hat kırıldı: ${killedNames.length} şehit, ${Math.abs(akceDelta)} Akçe kayıp!`,
+      `${logHead} ${node.name}’da bozgun!${captivityDays > 0 ? ` ⛓️ ${captivityDays} gün esir düştün,` : ''} ${Math.abs(akceDelta)} Akçe, ${killedNames.length} şehit, ${capturedSoldiers.length} esir, ${lostItems.length} eşya kaybedildi!`,
       'warn'
     );
   }
@@ -2139,6 +2372,9 @@ export function resolveBattleOutcome(
     lostCargoCount,
     lootedItem,
     capturedNode,
+    captivityDays: captivityDays > 0 ? captivityDays : undefined,
+    lostItems: lostItems.length > 0 ? lostItems : undefined,
+    capturedSoldiers: capturedSoldiers.length > 0 ? capturedSoldiers : undefined,
     allyHelped,
     stats: buildTieredNarrative(finalTier, stats),
   };
@@ -2200,8 +2436,8 @@ export function restInStronghold(state: GameState, nodeId: string): GameState {
       woundedDays: Math.max(0, s.woundedDays - 2),
     })),
   };
-  next = advanceDay(next, 1);
-  next.logs = addLog(next, `🏰 ${node.name} yerleşkende birlik dinlendi ve yaralar sarıldı (+10 Dirlik).`, 'good');
+  next = advanceDay(next, 2);
+  next.logs = addLog(next, `🏰 ${node.name} yerleşkende yarım gün dinlenildi ve yaralar sarıldı (+10 Dirlik).`, 'good');
   return next;
 }
 
@@ -2498,7 +2734,7 @@ export function launchPlayerCaravan(state: GameState): GameState {
 
 export function tavernFeast(state: GameState): GameState {
   if (state.akce < 20) return state;
-  return {
+  let next: GameState = {
     ...state,
     akce: state.akce - 20,
     moral: Math.min(100, state.moral + 16),
@@ -2506,8 +2742,10 @@ export function tavernFeast(state: GameState): GameState {
       ...s,
       hp: Math.min(s.maxHp, s.hp + 18),
     })),
-    logs: addLog(state, 'Handa askerlere sıcak aş ve şerbet ikram ettin (+16 Dirlik, +18 Can)!', 'good'),
   };
+  next = advanceDay(next, 1);
+  next.logs = addLog(next, 'Handa askerlere sıcak aş ve şerbet ikram ettin (+16 Dirlik, +18 Can, 1 vakit geçti)!', 'good');
+  return next;
 }
 
 /**
@@ -2749,6 +2987,10 @@ export function resolveSkirmishOutcome(
 
   const killedNames: string[] = [];
   const woundedNames: string[] = [];
+  let capturedSoldiers: string[] = [];
+  let lostItems: string[] = [];
+  let captivityDays = 0;
+  let lostCargoCount = 0;
   let akceDelta = 0;
   let azikDelta = 0;
   let demirDelta = 0;
@@ -2909,39 +3151,18 @@ export function resolveSkirmishOutcome(
   } else {
     next.battlesLost += 1;
     resultTier = computeBattleResultTier('defeat', playerHpRemainingRatio, 0, stats);
-    const akceLossPct = resultTier === 'kilpayi_maglubiyet' ? 0.14 : resultTier === 'agir_yenilgi' ? 0.34 : 0.24;
-    const moralLoss = resultTier === 'kilpayi_maglubiyet' ? 8 : resultTier === 'agir_yenilgi' ? 20 : 14;
-    const baseDeathChance = resultTier === 'kilpayi_maglubiyet' ? 0.2 : resultTier === 'agir_yenilgi' ? 0.38 : 0.3;
+    const pen = applyHeavyDefeatPenalties(next, resultTier, deathReduction);
+    next = pen.next;
+    akceDelta = pen.akceDelta;
+    azikDelta = pen.azikDelta;
+    namDelta = pen.namDelta;
+    lostCargoCount = pen.lostCargoCount;
+    killedNames.push(...pen.killedNames);
+    woundedNames.push(...pen.woundedNames);
+    capturedSoldiers = pen.capturedSoldiers;
+    lostItems = pen.lostItems;
+    captivityDays = pen.captivityDays;
 
-    akceDelta = -Math.round(next.akce * akceLossPct);
-    next.akce = Math.max(0, next.akce + akceDelta);
-    next.moral = Math.max(5, next.moral - moralLoss);
-    namDelta =
-      resultTier === 'kilpayi_maglubiyet'
-        ? 3
-        : -Math.min(next.nam, resultTier === 'agir_yenilgi' ? 10 : 6);
-    next.nam = Math.max(0, next.nam + namDelta);
-
-    const survivors: Soldier[] = [];
-    for (const s of next.soldiers) {
-      if (s.isHero) {
-        woundedNames.push(s.name);
-        survivors.push({ ...s, hp: Math.round(s.maxHp * 0.28), woundedDays: 2 });
-        continue;
-      }
-      if (s.woundedDays > 0) {
-        survivors.push(s);
-        continue;
-      }
-      if (Math.random() < Math.max(0.1, baseDeathChance - deathReduction)) {
-        killedNames.push(s.name);
-        next.totalFallen += 1;
-      } else {
-        woundedNames.push(s.name);
-        survivors.push({ ...s, hp: Math.round(s.maxHp * 0.25), woundedDays: 3 });
-      }
-    }
-    next.soldiers = survivors;
     const logHead =
       resultTier === 'kilpayi_maglubiyet'
         ? 'KILPAYI MAĞLUBİYET!'
@@ -2959,7 +3180,7 @@ export function resolveSkirmishOutcome(
     } else {
       next.logs = addLog(
         next,
-        `${logHead} ${sk.name} çatışmasında hat kırıldı (-${Math.abs(akceDelta)} Akçe, ${killedNames.length} şehit).`,
+        `${logHead} ${sk.name} bozgunu!${captivityDays > 0 ? ` ⛓️ ${captivityDays} gün esir düştün,` : ''} -${Math.abs(akceDelta)} Akçe, ${killedNames.length} şehit, ${capturedSoldiers.length} esir, ${lostItems.length} eşya kaybedildi!`,
         'warn'
       );
     }
@@ -2977,13 +3198,16 @@ export function resolveSkirmishOutcome(
     demirDelta,
     keresteDelta,
     namDelta,
-    lostCargoCount: 0,
+    lostCargoCount,
     lootedItem,
     lootedConsumable,
     capturedNode: false,
     savedSettlementName,
     lostSettlementName,
     disruptedStrongholdName,
+    captivityDays: captivityDays > 0 ? captivityDays : undefined,
+    lostItems: lostItems.length > 0 ? lostItems : undefined,
+    capturedSoldiers: capturedSoldiers.length > 0 ? capturedSoldiers : undefined,
     allyHelped,
     stats: buildTieredNarrative(resultTier, stats),
   };
