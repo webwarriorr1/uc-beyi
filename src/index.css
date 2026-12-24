@@ -3569,3 +3569,30 @@ button:disabled {
   border: 1px solid rgba(214, 199, 174, 0.25);
   color: #e7dcc7;
 }
+
+.faction-mini-card {
+  cursor: pointer;
+  padding: 9px 11px !important;
+  gap: 6px !important;
+}
+
+.faction-expand-body {
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.faction-status-line {
+  font-size: 10.5px;
+  color: #fde68a;
+}
+
+.faction-tap-tip {
+  display: block;
+  text-align: center;
+  font-size: 10.5px;
+  color: rgba(231, 220, 199, 0.65);
+  padding: 4px 0;
+}

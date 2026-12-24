@@ -1292,6 +1292,32 @@ export const INITIAL_WORLD_FACTIONS: Record<WorldFactionId, WorldFaction> = {
     activeStatus: 'Söğüt ve Karahisar çarşılarında adalet gözetiyor',
     description: 'Anadolu esnafını, zanaatkârlarını ve gönül erlerini birleştiren manevi ocak. Adil beylere büyük meşruiyet kazandırır.',
   },
+  haramiler: {
+    id: 'haramiler',
+    name: 'Sınır Haramileri Birliği',
+    leaderName: 'Kör İshak & Kara Rüstem',
+    leaderTitle: 'Kızıl Dere & Sarpkaya Çetebaşları',
+    icon: '🏴',
+    color: '#be123c',
+    strength: 62,
+    relationWithPlayer: -75,
+    stance: 'savas',
+    activeStatus: 'Söğüt ve Karahisar kervan yollarını kesiyor',
+    description: 'Kızıl Dere ve Sarpkaya inlerinden yol kesen, kervan vuran ve Tekfur altınıyla beslenen eşkıya birliği.',
+  },
+  katalan: {
+    id: 'katalan',
+    name: 'Latin Paralı Alayı',
+    leaderName: 'Kaptan Roger',
+    leaderTitle: 'Zırhlı Batı Paralı Komutanı',
+    icon: '⚔️',
+    color: '#9333ea',
+    strength: 78,
+    relationWithPlayer: -55,
+    stance: 'savas',
+    activeStatus: 'Karadağ madeni ve geçitlerde ganimet topluyor',
+    description: 'Bizans’ın kiraladığı ağır zırhlı Batı paralı askerleri. Demir madenlerini ve ticaret geçitlerini zorla tutarlar.',
+  },
 };
 
 export const INITIAL_NODES: MapNode[] = [

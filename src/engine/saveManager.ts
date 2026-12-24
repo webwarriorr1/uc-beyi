@@ -1,5 +1,5 @@
 import { DifficultyId, GameState } from '../types/game';
-import { EMPTY_CONSUMABLES, INITIAL_QUESTS, RANKS, SEASON_INFO } from '../data/worldData';
+import { EMPTY_CONSUMABLES, INITIAL_QUESTS, INITIAL_WORLD_FACTIONS, RANKS, SEASON_INFO } from '../data/worldData';
 import { ensureCompanionsInSoldiers, rollWeatherForSeason, spawnRegionWarbands, syncRankAndQuests } from './gameLogic';
 
 export type SaveSlotId = 1 | 2 | 3;
@@ -132,6 +132,11 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
       parsed.state.worldFactions.ahiler.name = 'Ahilik & Erenler Ocağı';
       parsed.state.worldFactions.ahiler.leaderName = 'Pir Umur Dede';
     }
+    // Seamlessly merge newly added enemy factions (Haramiler, Katalan) into existing saves!
+    parsed.state.worldFactions = {
+      ...JSON.parse(JSON.stringify(INITIAL_WORLD_FACTIONS)),
+      ...(parsed.state.worldFactions || {}),
+    };
     if (!Array.isArray(parsed.state.unlockedTactics) || parsed.state.unlockedTactics.length === 0) {
       parsed.state.unlockedTactics = ['hucum'];
     }

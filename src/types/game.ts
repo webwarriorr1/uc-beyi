@@ -110,7 +110,15 @@ export interface SkirmishTarget {
 export type BuildingId = 'otag' | 'kisla' | 'demirci' | 'ahir' | 'sifahane' | 'ambar' | 'sur';
 export type TribeId = 'bozok' | 'kizilkaya' | 'yaylaci';
 export type CompanionId = 'turgut' | 'lokman' | 'kaya' | 'yunus' | 'balaban' | 'gokce';
-export type WorldFactionId = 'germiyan' | 'karaman' | 'bizans' | 'ilhanli' | 'selcuklu' | 'ahiler';
+export type WorldFactionId =
+  | 'germiyan'
+  | 'karaman'
+  | 'bizans'
+  | 'ilhanli'
+  | 'selcuklu'
+  | 'ahiler'
+  | 'haramiler'
+  | 'katalan';
 export type DecreeId = 'seferberlik' | 'kervan_koruma' | 'halk_adaleti' | 'demir_seferi';
 export type BeylikTraitId =
   | 'adalet_ocagi'

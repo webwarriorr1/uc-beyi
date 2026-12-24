@@ -93,9 +93,9 @@ export interface WorldFactionMechanicalSummary {
   perFactionBadge: Record<WorldFactionId, { text: string; tone: 'good' | 'warn' | 'neutral' }>;
 }
 
-/** Computes REAL, transparent gameplay bonuses/penalties for all 6 Anatolian Great Powers! */
+/** Computes REAL, transparent gameplay bonuses/penalties for all Anatolian Great Powers & Enemy Factions! */
 export function getWorldFactionEffects(state: GameState): WorldFactionMechanicalSummary {
-  const wf = state.worldFactions || INITIAL_WORLD_FACTIONS;
+  const wf = { ...INITIAL_WORLD_FACTIONS, ...(state.worldFactions || {}) };
   const ah = wf.ahiler?.relationWithPlayer ?? 25;
   const se = wf.selcuklu?.relationWithPlayer ?? 15;
   const ge = wf.germiyan?.relationWithPlayer ?? -5;
@@ -103,6 +103,14 @@ export function getWorldFactionEffects(state: GameState): WorldFactionMechanical
   const bi = wf.bizans?.relationWithPlayer ?? -45;
   const il = wf.ilhanli?.relationWithPlayer ?? -60;
   const ilStr = wf.ilhanli?.strength ?? 92;
+
+  // Dynamic live status for enemy frontier factions based on their strongholds!
+  const banditNodesLeft = state.nodes.filter(
+    (n) => (n.id === 'kizildere_haydut' || n.id === 'sarpkaya_eskiya') && n.controlledBy === 'enemy'
+  ).length;
+  const katalanNodesLeft = state.nodes.filter(
+    (n) => (n.id === 'karadag_maden' || n.id === 'demirkapi_kale') && n.controlledBy === 'enemy'
+  ).length;
 
   const ahilerCityDiscountMult = ah >= 50 ? 0.85 : ah >= 20 ? 0.9 : 1.0;
   const ahilerRestHealBonus = ah >= 50 ? 10 : ah >= 20 ? 8 : 0;
@@ -137,40 +145,48 @@ export function getWorldFactionEffects(state: GameState): WorldFactionMechanical
     perFactionBadge: {
       ahiler:
         ah >= 50
-          ? { text: 'Aktif: -%15 Şehir Pazarı • +2 Dirlik/gün • Dinlenme +10 Can', tone: 'good' }
+          ? { text: '-%15 Şehir Pazarı • +2 Dirlik/gün • +10 Dinlenme', tone: 'good' }
           : ah >= 20
-            ? { text: 'Aktif: -%10 Şehir Pazarı • Dinlenme +8 Can (50+ ile -%15)', tone: 'good' }
-            : { text: '20+ ilişkide: -%10 Şehir Pazarı & Dinlenme +8 Can', tone: 'neutral' },
+            ? { text: '-%10 Şehir Pazarı • +8 Dinlenme Canı', tone: 'good' }
+            : { text: '20+ ilişkide: -%10 Pazar & +8 Dinlenme', tone: 'neutral' },
       selcuklu:
         se >= 20
-          ? { text: 'Aktif: +%15 Nam Kazancı • +12 Akçe/gün Saltanat Desteği', tone: 'good' }
+          ? { text: '+%15 Nam • +12 Akçe/gün Destek', tone: 'good' }
           : se <= -15
-            ? { text: 'Ceza: -%10 Nam (Divan gerginliği)', tone: 'warn' }
-            : { text: '20+ ilişkide: +%15 Nam & +12 Akçe/gün Saltanat Desteği', tone: 'neutral' },
+            ? { text: '-%10 Nam (Divan gerginliği)', tone: 'warn' }
+            : { text: '20+ ilişkide: +%15 Nam & +12 Akçe/gün', tone: 'neutral' },
       germiyan:
         ge >= 25
-          ? { text: 'Aktif: +%20 Kervan Geliri • +1 Demir/gün', tone: 'good' }
+          ? { text: '+%20 Kervan Geliri • +1 Demir/gün', tone: 'good' }
           : ge <= -30
-            ? { text: 'Tehdit: Düşman Germiyan Akıncıları haritada çıkabilir!', tone: 'warn' }
-            : { text: '25+ ilişkide: +%20 Kervan Geliri & +1 Demir/gün', tone: 'neutral' },
+            ? { text: 'Savaşta: İç Bozkır’da Germiyan Akıncıları!', tone: 'warn' }
+            : { text: '25+ ilişkide: +%20 Kervan & +1 Demir/gün', tone: 'neutral' },
       karaman:
         ka >= 25
-          ? { text: 'Aktif: +%8 Ordu Savaş Gücü • İç Bozkır’da Karaman Devriyesi', tone: 'good' }
+          ? { text: '+%8 Ordu Gücü • İç Bozkır Dost Devriyesi', tone: 'good' }
           : ka <= -30
-            ? { text: 'Gergin: Türkmen cephesi bölündü (destek yok)', tone: 'warn' }
-            : { text: '25+ ilişkide: +%8 Ordu Gücü & İç Bozkır Müttefik Devriyesi', tone: 'neutral' },
+            ? { text: 'Gergin: Destek kesildi', tone: 'warn' }
+            : { text: '25+ ilişkide: +%8 Ordu Gücü & Dost Devriye', tone: 'neutral' },
+      haramiler:
+        banditNodesLeft === 0
+          ? { text: 'İnleri dağıtıldı — yollar güvende!', tone: 'good' }
+          : { text: `${banditNodesLeft} üssü aktif • Kervan yollarını basar`, tone: 'warn' },
+      katalan:
+        katalanNodesLeft === 0
+          ? { text: 'Kırıldı — geçitlerde etkileri bitti!', tone: 'good' }
+          : { text: `${katalanNodesLeft} mevkii aktif • Ağır zırhlı paralı kol`, tone: 'warn' },
       bizans:
         bi >= 5
-          ? { text: 'Barış Etkisi: Kuzey baskın riski -%45 azaldı', tone: 'good' }
+          ? { text: 'Barış: Kuzey baskın riski -%45', tone: 'good' }
           : bi <= -50
-            ? { text: 'Savaşta: Marmara & Kuzey baskın riski +%12 arttı', tone: 'warn' }
-            : { text: 'Savaşta: İznik ve Demirkapı garnizonlarını besliyor', tone: 'neutral' },
+            ? { text: 'Kuzey kalelerini tutar • Baskın riski +%12', tone: 'warn' }
+            : { text: 'İznik & Demirkapı surlarını savunur', tone: 'neutral' },
       ilhanli:
         ilhanliWeakened
-          ? { text: 'Zayıfladı: Kuzey Moğol baskısı kırılmaya başladı!', tone: 'good' }
+          ? { text: 'Zayıfladı — kuzey baskısı gevşedi!', tone: 'good' }
           : il <= -40
-            ? { text: `Savaşta: Kuzey sınırında ağır baskı (Güç ${ilStr}/100)`, tone: 'warn' }
-            : { text: `Doğudan Anadolu’yu gözetliyor (Güç ${ilStr}/100)`, tone: 'neutral' },
+            ? { text: `Kızıl Bozkır’dan ağır baskı (Güç ${ilStr})`, tone: 'warn' }
+            : { text: `Doğu tehdidi (Güç ${ilStr})`, tone: 'neutral' },
     },
   };
 }

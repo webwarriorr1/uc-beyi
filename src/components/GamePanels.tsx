@@ -907,7 +907,7 @@ export const CharacterSheet: React.FC<{
                 onOpenDiplomacy();
               }}
             >
-              🏛️ Tüm Taraflar & Diplomasi (9 Taraf)
+              🏛️ Tüm Taraflar & Diplomasi (11 Taraf)
             </button>
 
             {state.worldNews && state.worldNews.length > 0 && (
@@ -2545,16 +2545,16 @@ export const DiplomacySheet: React.FC<{
   onAction: (tribeId: TribeId, action: 'gift' | 'pact' | 'feast') => void;
   onClose: () => void;
 }> = ({ state, onAction, onClose }) => {
-  const [tab, setTab] = useState<'all' | 'news'>('all');
+  const [tab, setTab] = useState<'obas' | 'beyliks' | 'enemies' | 'news'>('obas');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const activeNode = state.nodes.find((n) => n.id === (state.insideNodeId || state.currentNodeId));
   const hereTribeId = activeNode?.tribeId || null;
-  const worldFactions = state.worldFactions || INITIAL_WORLD_FACTIONS;
+  const worldFactions = { ...INITIAL_WORLD_FACTIONS, ...(state.worldFactions || {}) };
   const factionFx = getWorldFactionEffects(state);
   const news = state.worldNews || [];
 
-  const anatolianPowers: WorldFactionId[] = ['selcuklu', 'germiyan', 'karaman', 'ahiler'];
-  const enemyEmpires: WorldFactionId[] = ['bizans', 'ilhanli'];
-  const totalFactions = Object.keys(state.tribes).length + Object.keys(worldFactions).length;
+  const anatolianPowers: WorldFactionId[] = ['ahiler', 'selcuklu', 'germiyan', 'karaman'];
+  const enemyFactions: WorldFactionId[] = ['haramiler', 'katalan', 'bizans', 'ilhanli'];
 
   const stanceMeta: Record<'baris' | 'gergin' | 'savas' | 'muttefik', { label: string; color: string }> = {
     muttefik: { label: 'Müttefik', color: '#4ade80' },
@@ -2563,39 +2563,71 @@ export const DiplomacySheet: React.FC<{
     savas: { label: 'Savaşta', color: '#f87171' },
   };
 
-  const renderGreatFactionCard = (fid: WorldFactionId) => {
+  const getDynamicStrength = (fid: WorldFactionId, baseStr: number) => {
+    if (fid === 'haramiler') {
+      const left = state.nodes.filter(
+        (n) => (n.id === 'kizildere_haydut' || n.id === 'sarpkaya_eskiya') && n.controlledBy === 'enemy'
+      ).length;
+      return left === 2 ? baseStr : left === 1 ? 32 : 0;
+    }
+    if (fid === 'katalan') {
+      const left = state.nodes.filter(
+        (n) => (n.id === 'karadag_maden' || n.id === 'demirkapi_kale') && n.controlledBy === 'enemy'
+      ).length;
+      return left === 2 ? baseStr : left === 1 ? 40 : 0;
+    }
+    if (fid === 'bizans') {
+      const left = state.nodes.filter(
+        (n) => (n.id === 'iznik_hisar' || n.id === 'demirkapi_kale') && n.controlledBy === 'enemy'
+      ).length;
+      return left === 0 ? 15 : baseStr;
+    }
+    if (fid === 'ilhanli') {
+      const mogolLeft = state.nodes.some((n) => n.id === 'mogol_karargah' && n.controlledBy === 'enemy');
+      return mogolLeft ? baseStr : 10;
+    }
+    return baseStr;
+  };
+
+  const renderCompactFaction = (fid: WorldFactionId) => {
     const f = worldFactions[fid];
     if (!f) return null;
     const sm = stanceMeta[f.stance];
     const badge = factionFx.perFactionBadge[fid];
+    const liveStr = getDynamicStrength(fid, f.strength);
+    const isOpen = expandedId === fid;
+
     return (
-      <div key={fid} className="item-card faction-card">
+      <div
+        key={fid}
+        className={`item-card faction-mini-card ${isOpen ? 'expanded' : ''}`}
+        onClick={() => setExpandedId(isOpen ? null : fid)}
+      >
         <div className="item-head">
           <div className="item-title">
             <span className="emoji">{f.icon}</span>
             <div>
               <strong>{f.name}</strong>
-              <small>👑 {f.leaderName} ({f.leaderTitle})</small>
+              <small>{f.leaderName} • Güç {liveStr}/100</small>
             </div>
           </div>
           <span className="pill-badge" style={{ borderColor: sm.color, color: sm.color }}>
-            {sm.label} ({f.relationWithPlayer >= 0 ? '+' : ''}{f.relationWithPlayer})
+            {liveStr === 0 ? 'Dağıldı' : `${sm.label} ${f.relationWithPlayer >= 0 ? '+' : ''}${f.relationWithPlayer}`}
           </span>
         </div>
-        <p className="item-desc">{f.description}</p>
+
         {badge && (
           <div className={`faction-effect-pill tone-${badge.tone}`}>
             ⚡ {badge.text}
           </div>
         )}
-        <div className="bars-row">
-          <div className="mini-bar" style={{ gridColumn: '1 / -1' }}>
-            <span>Nüfuz & Güç: {f.strength}/100 • <em>{f.activeStatus}</em></span>
-            <div className="bar-track">
-              <div className="bar-fill xp" style={{ width: `${f.strength}%`, background: f.color }} />
-            </div>
+
+        {isOpen && (
+          <div className="faction-expand-body">
+            <p className="item-desc">{f.description}</p>
+            <small className="faction-status-line">📍 Durum: {f.activeStatus}</small>
           </div>
-        </div>
+        )}
       </div>
     );
   };
@@ -2605,8 +2637,8 @@ export const DiplomacySheet: React.FC<{
       <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-header">
           <div>
-            <div className="eyebrow">ANADOLU SİYASETİ • TOPLAM {totalFactions} TARAF</div>
-            <h2>🏛️ Taraflar & Diplomasi</h2>
+            <div className="eyebrow">3 OBA • 4 BEYLİK • 4 DÜŞMAN</div>
+            <h2>🏛️ Taraflar</h2>
           </div>
           <div className="sheet-header-right">
             <span className="sheet-akce-pill">🪙 {state.akce}</span>
@@ -2614,70 +2646,70 @@ export const DiplomacySheet: React.FC<{
           </div>
         </div>
 
-        <div className="sheet-treasury-strip">
-          <span>⛺ <strong>3</strong> Türkmen Obası</span>
-          <span>👑 <strong>4</strong> Beylik & Ocak</span>
-          <span>⚔️ <strong>2</strong> Düşman Devlet</span>
-        </div>
-
         <div className="tab-strip">
-          <button className={tab === 'all' ? 'active' : ''} onClick={() => setTab('all')}>
-            🏛️ Tüm Taraflar ({totalFactions})
+          <button className={tab === 'obas' ? 'active' : ''} onClick={() => setTab('obas')}>
+            🤝 Obalar (3)
+          </button>
+          <button className={tab === 'beyliks' ? 'active' : ''} onClick={() => setTab('beyliks')}>
+            👑 Beylik (4)
+          </button>
+          <button className={tab === 'enemies' ? 'active' : ''} onClick={() => setTab('enemies')}>
+            ⚔️ Düşman (4)
           </button>
           <button className={tab === 'news' ? 'active' : ''} onClick={() => setTab('news')}>
-            🌍 Anadolu Haberleri ({news.length})
+            🌍 Haber
           </button>
         </div>
 
-        {tab === 'all' && (
+        {tab === 'obas' && (
           <div className="scroll-list">
-            <div className="info-note">
-              Anadolu’da senin dışında toplam <strong>9 taraf</strong> vardır: <strong>3 komşu Türkmen obası</strong> (yüz yüze diplomasi & savaş çağrısı), <strong>4 Anadolu beyliği/ocağı</strong> (kalıcı pasif etkiler) ve <strong>2 büyük düşman devlet</strong>.
-            </div>
-
-            <div className="section-label">⛺ Komşu Türkmen Obaları (3) — Yüz Yüze Diplomasi & Savaş Desteği</div>
             {(Object.keys(state.tribes) as TribeId[]).map((tid) => {
               const t = state.tribes[tid];
               const rel = getRelationLabel(t.relation);
               const isHere = hereTribeId === tid;
+              const isOpen = expandedId === tid;
               const tNode = state.nodes.find((n) => n.id === t.nodeId);
-              const pactBonus =
+              const pactShort =
                 tid === 'bozok'
-                  ? '+14 Akçe/gün, -%18 Pazar'
+                  ? '+14🪙/gün'
                   : tid === 'kizilkaya'
-                    ? '+8 Akçe & +1 Demir/gün, -%18 Pazar'
-                    : '+8 Akçe & +4 Azık/gün, -%18 Pazar';
+                    ? '+8🪙 +1⛓️/gün'
+                    : '+8🪙 +4🍞/gün';
+
               return (
-                <div key={tid} className={`item-card ${isHere ? 'hero-card' : ''}`}>
+                <div
+                  key={tid}
+                  className={`item-card faction-mini-card ${isHere ? 'hero-card' : ''}`}
+                  onClick={() => setExpandedId(isOpen ? null : tid)}
+                >
                   <div className="item-head">
                     <div className="item-title">
                       <span className="banner-dot" style={{ background: t.bannerColor }} />
                       <div>
                         <strong>{t.name}</strong>
-                        <small>👑 {t.beyName} • {t.specialty}</small>
+                        <small>{t.beyName}</small>
                       </div>
                     </div>
                     <span className="pill-badge" style={{ borderColor: rel.color, color: rel.color }}>
                       {rel.label} ({t.relation})
                     </span>
                   </div>
-                  <p className="item-desc">{t.description}</p>
 
                   <div className={`faction-effect-pill tone-${t.relation >= 60 || t.tradePact ? 'good' : 'neutral'}`}>
                     ⚡ {t.relation >= 60
-                      ? `Müttefik: Savaşta çağrılır (+${t.allyBonusPower} Güç) • Haritada dost devriye${t.tradePact ? ` • ${pactBonus}` : ''}`
+                      ? `Müttefik: Savaşta çağrılır (+${t.allyBonusPower} Güç) & Dost Devriye`
                       : t.tradePact
-                        ? `Anlaşmalı: ${pactBonus} (60+ ilişkide savaş desteği & dost devriye)`
-                        : `25+ ilişkide Ticaret (${pactBonus}) • 60+ ilişkide Savaş Desteği`}
+                        ? `Anlaşmalı: ${pactShort} • -%18 Pazar (60+ Müttefik)`
+                        : `25+ Ticaret (${pactShort}) • 60+ Savaş Desteği`}
                   </div>
 
-                  {isHere ? (
-                    <div className="promo-row">
+                  {isHere && (
+                    <div className="promo-row" onClick={(e) => e.stopPropagation()}>
                       <button className="btn-sm secondary" disabled={state.akce < 45} onClick={() => onAction(tid, 'gift')}>
                         🎁 Hediye (45🪙)
                       </button>
                       <button className="btn-sm secondary" disabled={state.azik < 12} onClick={() => onAction(tid, 'feast')}>
-                        🔥 Toy Kur (12🍞)
+                        🔥 Toy (12🍞)
                       </button>
                       {!t.tradePact && (
                         <button
@@ -2689,30 +2721,42 @@ export const DiplomacySheet: React.FC<{
                         </button>
                       )}
                     </div>
-                  ) : (
-                    <div className="face-to-face-note">
-                      📍 Yüz yüze görüşmek için <strong>{tNode?.name || t.name}</strong> içine girip <strong>{t.beyName}</strong> ile konuş.
+                  )}
+
+                  {isOpen && (
+                    <div className="faction-expand-body">
+                      <p className="item-desc">{t.description}</p>
+                      {!isHere && (
+                        <small className="faction-status-line">
+                          📍 Görüşmek için {tNode?.name || t.name} içine girip {t.beyName} ile konuş.
+                        </small>
+                      )}
                     </div>
                   )}
                 </div>
               );
             })}
+          </div>
+        )}
 
-            <div className="section-label">👑 Anadolu Beylikleri & Ocaklar (4) — Divan & Stratejik Etkiler</div>
-            {anatolianPowers.map(renderGreatFactionCard)}
+        {tab === 'beyliks' && (
+          <div className="scroll-list">
+            {anatolianPowers.map(renderCompactFaction)}
+            <small className="faction-tap-tip">💡 Detay görmek için herhangi bir tarafa dokun.</small>
+          </div>
+        )}
 
-            <div className="section-label">⚔️ Büyük Düşman Devletler (2) — Sınır Tehditleri</div>
-            {enemyEmpires.map(renderGreatFactionCard)}
+        {tab === 'enemies' && (
+          <div className="scroll-list">
+            {enemyFactions.map(renderCompactFaction)}
+            <small className="faction-tap-tip">💡 Kalelerini ve inlerini fethettikçe güçleri düşer.</small>
           </div>
         )}
 
         {tab === 'news' && (
           <div className="scroll-list">
-            <div className="info-note">
-              Anadolu’nun dört bir yanından ulakların getirdiği güncel savaş, anlaşma ve siyaset haberleri:
-            </div>
             {news.length === 0 ? (
-              <p className="empty-msg">Henüz yeni ulak haberi ulaşmadı. Günler ilerledikçe Anadolu’daki gelişmeler buraya düşer!</p>
+              <p className="empty-msg">Henüz yeni ulak haberi yok.</p>
             ) : (
               news.map((n) => (
                 <div key={n.id} className={`item-card world-news-card tone-${n.tone}`}>
