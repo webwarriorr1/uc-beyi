@@ -66,6 +66,7 @@ import {
 import {
   BUILDINGS,
   COMPANIONS,
+  CONSUMABLES,
   DAYS_PER_SEASON,
   GARRISON_SPECS,
   RANKS,
@@ -107,6 +108,7 @@ import {
   ObaSheet,
   QuestSheet,
   RankUpModal,
+  RecruitSheet,
   SquadSheet,
   StatInfoModal,
   StrongholdManageSheet,
@@ -132,7 +134,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 
-type ActiveSheet = null | 'oba' | 'squad' | 'character' | 'inventory' | 'market' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu' | 'arena' | 'stronghold';
+type ActiveSheet = null | 'oba' | 'squad' | 'character' | 'inventory' | 'market' | 'recruit' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu' | 'arena' | 'stronghold';
 
 const TIME_LABELS: Record<GameState['timeOfDay'], string> = {
   sabah: 'Sabah',
@@ -162,7 +164,7 @@ export function App() {
   const [characterInitialTab, setCharacterInitialTab] = useState<'overview' | 'relations' | 'lands' | 'glossary'>('overview');
   const [questInitialTab, setQuestInitialTab] = useState<'main' | 'npc' | 'done' | 'log'>('main');
   const [squadInitialTab, setSquadInitialTab] = useState<'troops' | 'companions' | 'ascension'>('troops');
-  const [marketInitialTab, setMarketInitialTab] = useState<'trade' | 'recruit' | 'gear'>('trade');
+  const [marketInitialTab, setMarketInitialTab] = useState<'trade' | 'gear'>('trade');
   const [activeMarch, setActiveMarch] = useState<ActiveMarch | null>(null);
   const marchTimerRef = React.useRef<number | null>(null);
   const clearMarchTimer = () => {
@@ -596,8 +598,7 @@ export function App() {
       setMarketInitialTab('trade');
       setSheet('market');
     } else if (action === 'open_recruit') {
-      setMarketInitialTab('recruit');
-      setSheet('market');
+      setSheet('recruit');
     } else if (action === 'open_camp') setSheet('camp');
     else if (action === 'open_arena') {
       if (state.lastTournamentDay === state.day) {
@@ -967,6 +968,17 @@ export function App() {
       setState((s) => ({ ...s, lastCompletedBuild: null }));
     }
   }, [state.lastCompletedBuild, inMenu, state.started, activeBattleNode, state.activeSkirmish]);
+
+  // Play celebration SFX & toast whenever a multi-day Cengname book finishes reading!
+  useEffect(() => {
+    if (inMenu || !state.started) return;
+    if (state.lastCompletedBook && !activeBattleNode && !state.activeSkirmish) {
+      const bk = state.lastCompletedBook;
+      sound.playQuestComplete();
+      flashSaveToast(`📖 KİTAP TAMAMLANDI: ${bk.title} — ${bk.statSummary}`, 4600);
+      setState((s) => ({ ...s, lastCompletedBook: null }));
+    }
+  }, [state.lastCompletedBook, inMenu, state.started, activeBattleNode, state.activeSkirmish]);
 
   // Play epic coronation fanfare when Uç Beyi Finale ceremony triggers!
   useEffect(() => {
@@ -1946,7 +1958,10 @@ export function App() {
                     <div className="eyebrow">HAYATTA KALMA & DİNLENME</div>
                     <h2>Kamp — {inOpenField ? 'Açık Arazi' : currentNode.name}</h2>
                   </div>
-                  <button className="icon-btn-sm" onClick={() => setSheet(null)}>✕</button>
+                  <div className="sheet-header-right">
+                    <span className="sheet-akce-pill">🪙 {state.akce}</span>
+                    <button className="icon-btn-sm" onClick={() => setSheet(null)}>✕</button>
+                  </div>
                 </div>
                 <p className="item-desc">
                   Dinlenme 2 Vakit (yarım gün) ilerler • Günlük gider: -{upkeep.akce}🪙 -{upkeep.azik}🍞{upkeep.kereste > 0 ? ` -${upkeep.kereste}🪵` : ''} • Gelir: +{income.akce}🪙 +{income.azik}🍞
@@ -2105,10 +2120,18 @@ export function App() {
               const bDef = BUILDINGS[bid];
               const nextLv = state.buildings[bid];
               const nextSpec = bDef.levels[nextLv];
+              const existingQueue = state.activeConstructions || [];
+              const prevQueueDays = existingQueue.reduce((sum, item) => sum + item.daysRemaining, 0);
               sound.playBuild();
               setState((s) => upgradeBuilding(s, bid));
               if (nextSpec) {
-                flashSaveToast(`🔨 ${bDef.name} (${nextSpec.title}) inşaatı başladı — ⏳ ${nextSpec.buildDays} gün`, 2800);
+                const cumDays = prevQueueDays + nextSpec.buildDays;
+                flashSaveToast(
+                  existingQueue.length > 0
+                    ? `🔨 ${bDef.name} kuyruğa eklendi (#${existingQueue.length + 1} sıra • Toplam ⏳ ${cumDays} gün)`
+                    : `🔨 ${bDef.name} (${nextSpec.title}) inşaatı başladı — ⏳ ${nextSpec.buildDays} gün`,
+                  3000
+                );
               }
             }}
             onLaunchCaravan={() => {
@@ -2243,27 +2266,44 @@ export function App() {
             initialTab={marketInitialTab}
             onBuySupply={(k, amt, cost) => {
               sound.playCoin();
+              const label = k === 'azik' ? '🍞 Azık' : k === 'kereste' ? '🪵 Kereste' : '⛓️ Demir';
               setState((s) => buySupply(s, k, amt, cost));
+              flashSaveToast(`🪙 +${amt} ${label} satın alındı (-${cost} Akçe)`, 2400);
             }}
             onBuyGood={(id: TradeGoodId, price: number) => {
               sound.playCoin();
               setState((s) => buyTradeGood(s, id, price));
+              flashSaveToast(`🪙 1x ${TRADE_GOODS[id].name} satın alındı (-${price} Akçe)`, 2400);
             }}
             onSellGood={(id: TradeGoodId, price: number) => {
               sound.playCoin();
               setState((s) => sellTradeGood(s, id, price));
+              flashSaveToast(`💰 1x ${TRADE_GOODS[id].name} satıldı (+${price} Akçe)`, 2400);
             }}
             onBuyConsumable={(cid, disc) => {
               sound.playCoin();
+              const cdef = CONSUMABLES[cid];
+              const price = Math.round(cdef.price * disc);
               setState((s) => buyConsumable(s, cid, disc));
-            }}
-            onRecruit={(role: SoldierRole, fromOwnOba: boolean) => {
-              sound.playRecruit(fromOwnOba);
-              setState((s) => recruitSoldier(s, role, (insideNode || currentNode).id));
+              flashSaveToast(`🪙 ${cdef.icon} ${cdef.name} satın alındı (-${price} Akçe)`, 2600);
             }}
             onBuyEquip={(item: EquipmentItem, discount: number) => {
               sound.playCoin();
+              const price = Math.round(item.value * discount);
               setState((s) => buyEquipment(s, item, discount));
+              flashSaveToast(`🪙 ⚔️ ${item.name} satın alındı (-${price} Akçe)`, 2600);
+            }}
+            onClose={() => setSheet(null)}
+          />
+        )}
+
+        {sheet === 'recruit' && (
+          <RecruitSheet
+            state={state}
+            node={insideNode || currentNode}
+            onRecruit={(role: SoldierRole, fromOwnOba: boolean) => {
+              sound.playRecruit(fromOwnOba);
+              setState((s) => recruitSoldier(s, role, (insideNode || currentNode).id));
             }}
             onClose={() => setSheet(null)}
           />

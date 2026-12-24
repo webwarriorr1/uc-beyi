@@ -26,6 +26,7 @@ interface Hotspot {
   x: number;
   label: string;
   actionLabel: string;
+  hint?: string;
   action: InteriorAction;
   npc: {
     robeColor: string;
@@ -133,7 +134,9 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
   }, [state.companions, node.id]);
 
   const hotspots = useMemo<Hotspot[]>(() => {
+    const otagInQueue = (state.activeConstructions || []).some((c) => c.buildingId === 'otag');
     if (node.type === 'oba') {
+      const needFirstOtag = state.buildings.otag === 0 && !otagInQueue;
       return [
         {
           id: 'campfire',
@@ -146,16 +149,19 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         {
           id: 'otag',
           x: 0.37,
-          label: 'Bey Otağı (İnşa)',
-          actionLabel: 'Obayı Geliştir',
+          label: needFirstOtag ? 'Bey Otağı (! İlk Yapı)' : 'Bey Otağı (İnşa)',
+          actionLabel: needFirstOtag ? '🏗️ Bey Otağı’nı Kur (!)' : 'Obayı Geliştir',
+          hint: needFirstOtag
+            ? '❗ Ünlem: Bey Otağı henüz kurulmadı — buradan ilk oba yapını inşa et!'
+            : undefined,
           action: 'open_oba',
-          npc: { robeColor: '#991b1b', trimColor: '#f59e0b', questIcon: state.buildings.otag === 0 ? '!' : null },
+          npc: { robeColor: '#991b1b', trimColor: '#f59e0b', questIcon: needFirstOtag ? '!' : null },
         },
         {
           id: 'forge',
           x: 0.62,
           label: (state.buildings.kisla || 0) > 0 ? `Oba Kışlası (Sv.${state.buildings.kisla})` : 'Oba Kışlası & Asker Ocağı',
-          actionLabel: 'Asker Topla (Sadık Er)',
+          actionLabel: '⚔️ Asker Topla (Sadık Er)',
           action: 'open_recruit',
           npc: { robeColor: '#44403c', trimColor: '#d97706' },
         },
@@ -176,17 +182,25 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       const list: Hotspot[] = [
         {
           id: 'tribe_market',
-          x: unrecruitedCompanion ? 0.16 : 0.2,
+          x: unrecruitedCompanion ? 0.12 : 0.14,
           label: 'Oba Pazarı',
-          actionLabel: 'Ticaret & Asker',
+          actionLabel: '🪙 Oba Pazarı',
           action: 'open_market',
           npc: { robeColor: '#78350f', trimColor: '#fbbf24', hasTurban: true },
+        },
+        {
+          id: 'tribe_recruit',
+          x: unrecruitedCompanion ? 0.28 : 0.34,
+          label: 'Asker Ocağı',
+          actionLabel: '⚔️ Asker Al',
+          action: 'open_recruit',
+          npc: { robeColor: '#44403c', trimColor: '#f59e0b', hasSword: true },
         },
       ];
       if (unrecruitedCompanion) {
         list.push({
           id: `comp_${unrecruitedCompanion.id}`,
-          x: 0.38,
+          x: 0.45,
           label: `${unrecruitedCompanion.name} (Yoldaş)`,
           actionLabel: `🤝 ${unrecruitedCompanion.name}’ı Kat`,
           action: 'talk_companion',
@@ -196,7 +210,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       list.push(
         {
           id: 'tribe_lord',
-          x: unrecruitedCompanion ? 0.6 : 0.5,
+          x: unrecruitedCompanion ? 0.64 : 0.58,
           label: node.lordName || 'Oba Beyi',
           actionLabel: `${node.lordName || 'Bey'} ile Konuş`,
           action: 'talk_lord',
@@ -204,7 +218,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         },
         {
           id: 'tribe_diplo',
-          x: 0.84,
+          x: 0.85,
           label: 'Toy Meydanı',
           actionLabel: 'Diplomasi & İttifak',
           action: 'open_diplomacy',
@@ -214,14 +228,14 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       return list;
     }
 
-    // City hotspots — if an unrecruited companion (e.g. Hekim Lokman in Söğüt!) is here, place them prominently in the square!
+    // City hotspots — Market (Çarşı Tüccarı) and Military Recruiting (Asker Ocağı) are completely separate!
     const hasComp = !!unrecruitedCompanion;
     const citySpots: Hotspot[] = [
       {
         id: 'bazaar',
         x: hasComp ? 0.09 : 0.11,
-        label: 'Çarşı Tüccarı',
-        actionLabel: 'Çarşı & Ticaret',
+        label: 'Çarşı & Pazar',
+        actionLabel: '🪙 Pazar & Silah',
         action: 'open_market',
         npc: { robeColor: '#9a3412', trimColor: '#fbbf24', hasTurban: true },
       },
@@ -264,10 +278,10 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       {
         id: 'smith',
         x: hasComp ? 0.78 : 0.76,
-        label: 'Asker Ocağı & Demirci',
-        actionLabel: 'Asker Al & Silah',
+        label: 'Asker Ocağı',
+        actionLabel: '⚔️ Asker Al',
         action: 'open_recruit',
-        npc: { robeColor: '#44403c', trimColor: '#f59e0b' },
+        npc: { robeColor: '#44403c', trimColor: '#f59e0b', hasSword: true },
       },
       {
         id: 'lord',
@@ -285,7 +299,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       }
     );
     return citySpots;
-  }, [node, state.tribes, state.buildings.otag, state.buildings.kisla, lordQuestIcon, bilgeQuestIcon, unrecruitedCompanion]);
+  }, [node, state.tribes, state.buildings.otag, state.buildings.kisla, state.activeConstructions, lordQuestIcon, bilgeQuestIcon, unrecruitedCompanion]);
 
   const hotspotsRef = useRef(hotspots);
   hotspotsRef.current = hotspots;
@@ -823,6 +837,10 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
           </button>
         ))}
       </div>
+
+      {nearHotspot?.hint && (
+        <div className="walk-hint-pill">{nearHotspot.hint}</div>
+      )}
 
       <div className="walk-controls">
         <button

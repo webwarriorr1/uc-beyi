@@ -1,5 +1,5 @@
 import { GameState } from '../types/game';
-import { INITIAL_QUESTS, RANKS, SEASON_INFO } from '../data/worldData';
+import { EMPTY_CONSUMABLES, INITIAL_QUESTS, RANKS, SEASON_INFO } from '../data/worldData';
 import { ensureCompanionsInSoldiers, rollWeatherForSeason, spawnRegionWarbands, syncRankAndQuests } from './gameLogic';
 
 export type SaveSlotId = 1 | 2 | 3;
@@ -104,9 +104,12 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
       parsed.state.equipped.helmet = null;
     }
     if (!parsed.state.consumables) {
-      parsed.state.consumables = { merhem: 2, bileme: 1, kimiz: 1, boru: 0, sandik: 1, cengname: 0 };
-    } else if (typeof parsed.state.consumables.cengname !== 'number') {
-      parsed.state.consumables.cengname = 0;
+      parsed.state.consumables = { ...EMPTY_CONSUMABLES, merhem: 2, bileme: 1, kimiz: 1, sandik: 1 };
+    } else {
+      parsed.state.consumables = { ...EMPTY_CONSUMABLES, ...parsed.state.consumables };
+    }
+    if (parsed.state.activeBookReading === undefined) {
+      parsed.state.activeBookReading = null;
     }
     if (!Array.isArray(parsed.state.unlockedTactics) || parsed.state.unlockedTactics.length === 0) {
       parsed.state.unlockedTactics = ['hucum'];

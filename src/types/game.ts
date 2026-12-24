@@ -43,7 +43,18 @@ export interface Soldier {
 }
 
 export type TradeGoodId = 'tuz' | 'kurk' | 'hali' | 'baharat' | 'demir_kulce';
-export type ConsumableId = 'merhem' | 'bileme' | 'kimiz' | 'boru' | 'sandik' | 'cengname';
+export type ConsumableId =
+  | 'merhem'
+  | 'bileme'
+  | 'kimiz'
+  | 'boru'
+  | 'sandik'
+  | 'cengname'
+  | 'cengname_kilic'
+  | 'cengname_kalkan'
+  | 'cengname_okculuk'
+  | 'cengname_komuta'
+  | 'cengname_tip';
 
 export interface ConsumableDef {
   id: ConsumableId;
@@ -52,6 +63,17 @@ export interface ConsumableDef {
   price: number;
   description: string;
   useLabel: string;
+  isBook?: boolean;
+  readDays?: number;
+  statTag?: string; // Short area/stat tag shown next to Cengname (e.g. "Kılıç & Saldırı")
+}
+
+export interface ActiveBookReading {
+  bookId: ConsumableId;
+  title: string;
+  statTag: string;
+  daysRemaining: number;
+  totalDays: number;
 }
 
 export interface EquipmentItem {
@@ -506,6 +528,8 @@ export interface GameState {
   buildings: Record<BuildingId, number>;
   activeConstructions?: BuildingConstruction[];
   lastCompletedBuild?: { id: BuildingId; name: string; title: string; level: number; ts: number } | null;
+  activeBookReading?: ActiveBookReading | null;
+  lastCompletedBook?: { title: string; statSummary: string; ts: number } | null;
   tribes: Record<TribeId, TribeState>;
   worldFactions?: Record<WorldFactionId, WorldFaction>;
   worldNews?: WorldNewsEntry[];

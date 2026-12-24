@@ -6,6 +6,7 @@ import {
   COMPANIONS,
   CONSUMABLES,
   DAYS_PER_SEASON,
+  EMPTY_CONSUMABLES,
   EQUIPMENT_CATALOG,
   GARRISON_SPECS,
   getRankDef,
@@ -581,8 +582,10 @@ export function createInitialState(): GameState {
     cargo: { tuz: 0, kurk: 0, hali: 0, baharat: 0, demir_kulce: 0 },
     equipped: { weapon: starterSword ? { ...starterSword, upgradeLevel: 0 } : null, armor: null, helmet: starterHelm ? { ...starterHelm, upgradeLevel: 0 } : null, mount: null },
     inventory: [],
-    consumables: { merhem: 2, bileme: 1, kimiz: 1, boru: 0, sandik: 1, cengname: 0 },
+    consumables: { ...EMPTY_CONSUMABLES, merhem: 2, bileme: 1, kimiz: 1, sandik: 1 },
     battleBuffs: { atkBoost: false, startKpBonus: 0 },
+    activeBookReading: null,
+    lastCompletedBook: null,
 
     activeRegionId: 'bati_uc',
     currentNodeId: 'player_oba',
@@ -1404,39 +1407,48 @@ export function advanceDay(state: GameState, phases = 1): GameState {
     });
     next.tribes = updatedTribes;
 
-    // Progress multi-day Oba constructions each new day!
+    // Progress Oba constructions SEQUENTIALLY (FIFO queue: first ordered finishes first, cumulative total time!)
     if (next.activeConstructions && next.activeConstructions.length > 0) {
-      const remaining: BuildingConstruction[] = [];
-      let latestDone = next.lastCompletedBuild || null;
-      const nextBuildings = { ...next.buildings };
-
-      for (const c of next.activeConstructions) {
-        const left = c.daysRemaining - 1;
-        if (left <= 0) {
-          const bDef = BUILDINGS[c.buildingId];
-          nextBuildings[c.buildingId] = Math.max(nextBuildings[c.buildingId], c.targetLevel);
-          const namBonus = 12 * c.targetLevel;
-          next.nam += namBonus;
-          next.moral = Math.min(100, next.moral + 4);
-          next.logs = addLog(
-            next,
-            `🏗️ İNŞAAT TAMAMLANDI! ${bDef.name} → ${c.title} (Sv.${c.targetLevel}) yükseldi (+${namBonus} Nam)!`,
-            'good'
-          );
-          latestDone = {
-            id: c.buildingId,
-            name: bDef.name,
-            title: c.title,
-            level: c.targetLevel,
-            ts: Date.now() + Math.random(),
-          };
-        } else {
-          remaining.push({ ...c, daysRemaining: left });
-        }
+      const [first, ...rest] = next.activeConstructions;
+      const left = first.daysRemaining - 1;
+      if (left <= 0) {
+        const bDef = BUILDINGS[first.buildingId];
+        const nextBuildings = {
+          ...next.buildings,
+          [first.buildingId]: Math.max(next.buildings[first.buildingId], first.targetLevel),
+        };
+        const namBonus = 12 * first.targetLevel;
+        next.buildings = nextBuildings;
+        next.nam += namBonus;
+        next.moral = Math.min(100, next.moral + 4);
+        next.logs = addLog(
+          next,
+          `🏗️ İNŞAAT TAMAMLANDI! ${bDef.name} → ${first.title} (Sv.${first.targetLevel}) yükseldi (+${namBonus} Nam)!${
+            rest.length > 0 ? ` Sırada: ${BUILDINGS[rest[0].buildingId].name} (${rest[0].daysRemaining} gün).` : ''
+          }`,
+          'good'
+        );
+        next.lastCompletedBuild = {
+          id: first.buildingId,
+          name: bDef.name,
+          title: first.title,
+          level: first.targetLevel,
+          ts: Date.now() + Math.random(),
+        };
+        next.activeConstructions = rest;
+      } else {
+        next.activeConstructions = [{ ...first, daysRemaining: left }, ...rest];
       }
-      next.buildings = nextBuildings;
-      next.activeConstructions = remaining;
-      next.lastCompletedBuild = latestDone;
+    }
+
+    // Progress multi-day Cengname book reading each new day!
+    if (next.activeBookReading) {
+      const left = next.activeBookReading.daysRemaining - 1;
+      if (left <= 0) {
+        next = completeBookReading(next, next.activeBookReading.bookId);
+      } else {
+        next.activeBookReading = { ...next.activeBookReading, daysRemaining: left };
+      }
     }
 
     // Expire overdue NPC character quests (accepted NPC quests have a real deadline!)
@@ -2031,7 +2043,7 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
     }
 
     if (e.giveConsumableId) {
-      const curCons = next.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0, cengname: 0 };
+      const curCons = { ...EMPTY_CONSUMABLES, ...(next.consumables || {}) };
       next.consumables = {
         ...curCons,
         [e.giveConsumableId]: (curCons[e.giveConsumableId] || 0) + 1,
@@ -2440,7 +2452,7 @@ export function resolveBattleOutcome(
     let lootedConsumable: ConsumableId | undefined;
     const dropPool: ConsumableId[] = ['sandik', 'merhem', 'bileme', 'kimiz', 'boru'];
     lootedConsumable = dropPool[Math.floor(Math.random() * dropPool.length)];
-    const curCons = next.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0 };
+    const curCons = { ...EMPTY_CONSUMABLES, ...(next.consumables || {}) };
     next.consumables = {
       ...curCons,
       [lootedConsumable]: (curCons[lootedConsumable] || 0) + 1,
@@ -2563,16 +2575,21 @@ export function upgradeBuilding(state: GameState, id: BuildingId): GameState {
     daysRemaining: totalDays,
     totalDays,
   };
+  const nextQueue = [...activeList, job];
+  const queuePos = nextQueue.length;
+  const cumulativeDays = nextQueue.reduce((sum, item) => sum + item.daysRemaining, 0);
 
   const next: GameState = {
     ...state,
     akce: state.akce - costAkce,
     kereste: state.kereste - costKereste,
     demir: state.demir - costDemir,
-    activeConstructions: [...activeList, job],
+    activeConstructions: nextQueue,
     logs: addLog(
       state,
-      `🔨 ${def.name} (${spec.title}) inşaatı başladı — ${totalDays} oyun günü sürecek.`,
+      queuePos > 1
+        ? `🔨 ${def.name} (${spec.title}) inşaat kuyruğuna eklendi (#${queuePos} sıra • Kendi süresi ${totalDays}g • Toplam ${cumulativeDays} gün).`
+        : `🔨 ${def.name} (${spec.title}) inşaatı başladı — ${totalDays} oyun günü sürecek.`,
       'info'
     ),
   };
@@ -3287,7 +3304,7 @@ export function resolveSkirmishOutcome(
     // Guaranteed useful loot drop (Chest / Merhem / Bileme / Kımız / Boru) + equipment chance!
     const dropPool: ConsumableId[] = ['sandik', 'merhem', 'bileme', 'kimiz', 'boru'];
     lootedConsumable = dropPool[Math.floor(Math.random() * dropPool.length)];
-    const curCons = next.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0 };
+    const curCons = { ...EMPTY_CONSUMABLES, ...(next.consumables || {}) };
     next.consumables = {
       ...curCons,
       [lootedConsumable]: (curCons[lootedConsumable] || 0) + 1,
@@ -3441,41 +3458,120 @@ export function forgeUpgradeEquipped(
   });
 }
 
-export function useConsumable(state: GameState, id: ConsumableId): { state: GameState; message: string } {
-  const curCons = state.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0, cengname: 0 };
-  if ((curCons[id] || 0) <= 0) return { state, message: '' };
+/** Applies permanent stat rewards when a multi-day Cengname book finishes reading! */
+function completeBookReading(state: GameState, bookId: ConsumableId): GameState {
+  const def = CONSUMABLES[bookId];
+  let next: GameState = { ...state, activeBookReading: null };
+  let statSummary = '';
 
-  const nextCons = { ...curCons, [id]: curCons[id] - 1 };
-
-  if (id === 'cengname') {
+  if (bookId === 'cengname_kilic') {
+    next.soldiers = next.soldiers.map((s) =>
+      s.isNonCombatant ? s : { ...s, atk: s.atk + 3 }
+    );
+    next.nam += 10;
+    statSummary = 'Tüm savaşçılar +3 Saldırı (ATK) • +10 Nam';
+  } else if (bookId === 'cengname_kalkan') {
+    next.soldiers = next.soldiers.map((s) =>
+      s.isNonCombatant ? s : { ...s, def: s.def + 3, maxHp: s.maxHp + 10, hp: Math.min(s.maxHp + 10, s.hp + 10) }
+    );
+    next.nam += 10;
+    statSummary = 'Tüm savaşçılar +3 Zırh (DEF) & +10 Azami Can • +10 Nam';
+  } else if (bookId === 'cengname_okculuk') {
+    next.soldiers = next.soldiers.map((s) => {
+      if (s.role === 'kemankes' || s.role === 'usta_kemankes') {
+        return { ...s, atk: s.atk + 5 };
+      }
+      if (s.isHero) {
+        return { ...s, atk: s.atk + 2, maxHp: s.maxHp + 15, hp: Math.min(s.maxHp + 15, s.hp + 15) };
+      }
+      return s;
+    });
+    next.nam += 10;
+    statSummary = 'Tüm Okçular +5 Saldırı • Bey +2 Saldırı & +15 Can • +10 Nam';
+  } else if (bookId === 'cengname_tip') {
+    next.soldiers = next.soldiers.map((s) => ({
+      ...s,
+      maxHp: s.maxHp + 18,
+      hp: Math.min(s.maxHp + 18, s.hp + 30),
+    }));
+    next.moral = Math.min(100, next.moral + 12);
+    next.nam += 8;
+    statSummary = 'Tüm birlik +18 Azami Can & +30 Şifa • +12 Dirlik • +8 Nam';
+  } else {
+    // cengname_komuta & legacy cengname: unlocks hidden War Tactic + Hero +2 ATK/+2 DEF + squad XP!
     const known: BattleFormation[] =
-      state.unlockedTactics && state.unlockedTactics.length > 0 ? [...state.unlockedTactics] : ['hucum'];
+      next.unlockedTactics && next.unlockedTactics.length > 0 ? [...next.unlockedTactics] : ['hucum'];
     const nextBookTactic = BOOK_TACTIC_ORDER.find((tid) => !known.includes(tid));
+    next.soldiers = next.soldiers.map((s) =>
+      s.isHero
+        ? { ...s, atk: s.atk + 2, def: s.def + 2 }
+        : s.isNonCombatant
+          ? s
+          : { ...s, xp: s.xp + 25 }
+    );
+    next.nam += 15;
     if (nextBookTactic) {
       known.push(nextBookTactic);
       const td = WAR_TACTICS[nextBookTactic];
-      const next = syncRankAndQuests({
-        ...state,
-        consumables: nextCons,
-        unlockedTactics: known,
-        nam: state.nam + 10,
-        pendingTacticUnlock: {
-          id: nextBookTactic,
-          reason: 'Cengname Risalesi’ni okuyarak kadim bir meydan taktiği öğrendin!',
-        },
-        logs: addLog(state, `📜 Cengname okundu! Yeni savaş taktiği öğrenildi: ${td.name} (${td.bonus})!`, 'good'),
-      });
-      return { state: next, message: `📜 Yeni Taktik Öğrendin: ${td.name}!` };
+      next.unlockedTactics = known;
+      next.pendingTacticUnlock = {
+        id: nextBookTactic,
+        reason: `${def?.name || 'Cengname'} mütalaa edilerek kadim bir meydan taktiği öğrenildi!`,
+      };
+      statSummary = `Yeni Taktik: ${td.name} • Bey +2 ATK/+2 DEF • Birlik +25 XP • +15 Nam`;
+    } else {
+      next.moral = Math.min(100, next.moral + 10);
+      statSummary = 'Bey +2 ATK/+2 DEF • Birlik +25 XP • +10 Dirlik • +15 Nam';
     }
-    const next = syncRankAndQuests({
+  }
+
+  next.lastCompletedBook = {
+    title: def?.name || 'Cengname',
+    statSummary,
+    ts: Date.now() + Math.random(),
+  };
+  next.logs = addLog(next, `📖 KİTAP TAMAMLANDI: ${def?.name || 'Cengname'} (${statSummary})!`, 'good');
+  return next;
+}
+
+export function useConsumable(state: GameState, id: ConsumableId): { state: GameState; message: string } {
+  const curCons = { ...EMPTY_CONSUMABLES, ...(state.consumables || {}) };
+  if ((curCons[id] || 0) <= 0) return { state, message: '' };
+
+  const def = CONSUMABLES[id];
+  // Multi-day Cengname war books: start reading over several in-game days instead of finishing instantly!
+  if (def?.isBook) {
+    if (state.activeBookReading) {
+      return {
+        state,
+        message: `📖 Şu an «${state.activeBookReading.title}» okunuyor (⏳ ${state.activeBookReading.daysRemaining} gün kaldı)!`,
+      };
+    }
+    const readDays = def.readDays || 3;
+    const nextCons = { ...curCons, [id]: curCons[id] - 1 };
+    const next: GameState = {
       ...state,
       consumables: nextCons,
-      nam: state.nam + 15,
-      soldiers: state.soldiers.map((s) => ({ ...s, xp: s.xp + 24 })),
-      logs: addLog(state, '📜 Cengname tekrar mütalaa edildi: Tüm birlik +24 XP, +15 Nam!', 'good'),
-    });
-    return { state: next, message: '📜 Birlik +24 XP ve +15 Nam kazandı!' };
+      activeBookReading: {
+        bookId: id,
+        title: def.name,
+        statTag: def.statTag || 'Savaş İlmi',
+        daysRemaining: readDays,
+        totalDays: readDays,
+      },
+      logs: addLog(
+        state,
+        `📖 «${def.name}» okunmaya başlandı — ${readDays} oyun günü içinde tamamlanacak (${def.statTag || 'Savaş İlmi'}).`,
+        'info'
+      ),
+    };
+    return {
+      state: next,
+      message: `📖 «${def.name}» okuması başladı! ⏳ ${readDays} oyun günü sürecek.`,
+    };
   }
+
+  const nextCons = { ...curCons, [id]: curCons[id] - 1 };
 
   if (id === 'merhem') {
     const next: GameState = {
@@ -3558,7 +3654,7 @@ export function buyConsumable(state: GameState, id: ConsumableId, discount = 1):
   if (!def || id === 'sandik') return state;
   const price = Math.round(def.price * discount);
   if (state.akce < price) return state;
-  const curCons = state.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0, cengname: 0 };
+  const curCons = { ...EMPTY_CONSUMABLES, ...(state.consumables || {}) };
   return {
     ...state,
     akce: state.akce - price,

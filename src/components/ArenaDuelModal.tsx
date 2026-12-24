@@ -551,11 +551,14 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
             </div>
             <h2>⚔️ Kılıç Turnuvası</h2>
           </div>
-          {phase === 'wager' && (
-            <button className="icon-btn-sm" onClick={onClose}>
-              <X size={18} />
-            </button>
-          )}
+          <div className="sheet-header-right">
+            <span className="sheet-akce-pill">🪙 {state.akce}</span>
+            {phase === 'wager' && (
+              <button className="icon-btn-sm" onClick={onClose}>
+                <X size={18} />
+              </button>
+            )}
+          </div>
         </div>
 
         {phase === 'wager' && (() => {

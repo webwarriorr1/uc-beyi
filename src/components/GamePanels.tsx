@@ -3,8 +3,10 @@ import {
   BEYLIK_CHARTERS,
   BUILDINGS,
   CARAVAN_COST,
+  CENGNAME_BOOK_IDS,
   COMPANIONS,
   CONSUMABLES,
+  EMPTY_CONSUMABLES,
   EQUIPMENT_CATALOG,
   GARRISON_SPECS,
   getRankDef,
@@ -87,6 +89,7 @@ export const DialogueModal: React.FC<{
             <h3>{dlg.speakerName}</h3>
             <span className="dlg-role">{dlg.speakerRole}</span>
           </div>
+          <span className="sheet-akce-pill" title="Güncel Akçe">🪙 {state.akce}</span>
         </div>
         <p className="dlg-text">{dlg.text}</p>
         <div className="dlg-choices">
@@ -1184,6 +1187,9 @@ export const ObaSheet: React.FC<{
   const yunusActive = state.companions?.includes('yunus');
   const canLaunchCaravan = hasReachedRank(state.rank, 'akinci_beyi');
   const curRankDef = getRankDef(state.rank);
+  const totalQueueDays = activeBuilds.reduce((sum, item) => sum + item.daysRemaining, 0);
+  const otagNotBuiltYet =
+    state.buildings.otag === 0 && !activeBuilds.some((b) => b.buildingId === 'otag');
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -1196,7 +1202,16 @@ export const ObaSheet: React.FC<{
             </div>
             <h2>{getObaStageName(state)}</h2>
           </div>
-          <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+          <div className="sheet-header-right">
+            <span className="sheet-akce-pill">🪙 {state.akce}</span>
+            <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+          </div>
+        </div>
+
+        <div className="sheet-treasury-strip">
+          <span>🪙 Akçe: <strong>{state.akce}</strong></span>
+          <span>🪵 Kereste: <strong>{state.kereste}</strong></span>
+          <span>⛓️ Demir: <strong>{state.demir}</strong></span>
         </div>
 
         <div className="economy-strip">
@@ -1211,9 +1226,15 @@ export const ObaSheet: React.FC<{
         </div>
 
         <div className="scroll-list">
+          {otagNotBuiltYet && (
+            <div className="res-highlight good" style={{ fontSize: 11.5 }}>
+              ❗ <strong>Bey Otağı Henüz Kurulmadı:</strong> Meydandaki ünlem (!) bu yapıyı işaret eder — aşağıdan ilk <strong>Bey Otağı</strong> inşaatını başlatarak bölük kapasiteni (+2) ve günlük vergini aç!
+            </div>
+          )}
+
           {activeBuilds.length > 0 && (
             <div className="res-highlight info" style={{ fontSize: 11.5 }}>
-              🔨 <strong>Devam Eden İnşaat ({activeBuilds.length}):</strong> Günler ilerledikçe (sefer veya dinlenme ile) ustalar inşaatı tamamlar!
+              🔨 <strong>Sıralı İnşaat Kuyruğu ({activeBuilds.length} yapı • Toplam ⏳ {totalQueueDays} gün):</strong> Ustalar yapıları sırayla inşa eder — ilk emir önce biter, sonraki emirler sırasını bekler!
             </div>
           )}
 
@@ -1253,7 +1274,12 @@ export const ObaSheet: React.FC<{
             const def = BUILDINGS[bid];
             const lv = state.buildings[bid];
             const isMax = lv >= def.maxLevel;
-            const activeJob = activeBuilds.find((c) => c.buildingId === bid);
+            const queueIdx = activeBuilds.findIndex((c) => c.buildingId === bid);
+            const activeJob = queueIdx >= 0 ? activeBuilds[queueIdx] : undefined;
+            const cumulativeWaitDays =
+              queueIdx >= 0
+                ? activeBuilds.slice(0, queueIdx + 1).reduce((sum, item) => sum + item.daysRemaining, 0)
+                : 0;
             const nextSpec = !isMax ? def.levels[lv] : null;
             const bDisc = state.companions?.includes('balaban') ? 0.85 : 1.0;
             const cAkce = nextSpec ? Math.round(nextSpec.costAkce * bDisc) : 0;
@@ -1271,14 +1297,21 @@ export const ObaSheet: React.FC<{
               state.akce >= cAkce &&
               state.kereste >= cKereste &&
               state.demir >= cDemir;
+            const nextTotalIfQueued = nextSpec ? totalQueueDays + nextSpec.buildDays : 0;
 
             return (
-              <div key={bid} className={`item-card ${activeJob ? 'promo-ready-card' : ''}`}>
+              <div
+                key={bid}
+                className={`item-card ${activeJob ? 'promo-ready-card' : bid === 'otag' && otagNotBuiltYet ? 'ready-card' : ''}`}
+              >
                 <div className="item-head">
                   <div className="item-title">
                     <BuildingArtwork id={bid} level={lv} underConstruction={!!activeJob} />
                     <div>
-                      <strong>{def.name}</strong>
+                      <strong>
+                        {def.name}
+                        {bid === 'otag' && otagNotBuiltYet && <span className="loyal-tag">❗ İlk Yapı</span>}
+                      </strong>
                       <small>{lv > 0 ? def.levels[lv - 1].title : 'Henüz kurulmadı'}</small>
                     </div>
                   </div>
@@ -1287,14 +1320,26 @@ export const ObaSheet: React.FC<{
                 {activeJob ? (
                   <div className="build-progress-box">
                     <div className="build-prog-row">
-                      <span>🔨 İnşa Sürüyor: <strong>{activeJob.title}</strong></span>
-                      <strong className="pos">⏳ {activeJob.daysRemaining} gün kaldı</strong>
+                      <span>
+                        {queueIdx === 0
+                          ? `🔨 #1 İnşa Ediliyor: `
+                          : `⏳ #${queueIdx + 1} Kuyrukta: `}
+                        <strong>{activeJob.title}</strong>
+                      </span>
+                      <strong className="pos">
+                        {queueIdx === 0
+                          ? `⏳ ${activeJob.daysRemaining} gün kaldı`
+                          : `⏳ Toplam ${cumulativeWaitDays} gün (kendi: ${activeJob.totalDays}g)`}
+                      </strong>
                     </div>
                     <div className="bar-track">
                       <div
                         className="bar-fill xp"
                         style={{
-                          width: `${Math.max(10, Math.round(((activeJob.totalDays - activeJob.daysRemaining) / Math.max(1, activeJob.totalDays)) * 100))}%`,
+                          width:
+                            queueIdx === 0
+                              ? `${Math.max(12, Math.round(((activeJob.totalDays - activeJob.daysRemaining) / Math.max(1, activeJob.totalDays)) * 100))}%`
+                              : '6%',
                         }}
                       />
                     </div>
@@ -1307,10 +1352,12 @@ export const ObaSheet: React.FC<{
                         <span className={state.akce < cAkce ? 'lack' : ''}>🪙 {cAkce}</span>
                         <span className={state.kereste < cKereste ? 'lack' : ''}>🪵 {cKereste}</span>
                         <span className={state.demir < cDemir ? 'lack' : ''}>⛓️ {cDemir}</span>
-                        <span className="days-chip">⏳ {nextSpec.buildDays} gün</span>
+                        <span className="days-chip">
+                          ⏳ {nextSpec.buildDays}g{activeBuilds.length > 0 ? ` (kuyrukla ${nextTotalIfQueued}g)` : ''}
+                        </span>
                       </div>
                       <button className="btn-sm primary" disabled={!canAfford} onClick={() => onUpgrade(bid)}>
-                        {lv === 0 ? 'İnşa Başlat' : 'Yükselt'}
+                        {activeBuilds.length > 0 ? 'Kuyruğa Ekle' : lv === 0 ? 'İnşa Başlat' : 'Yükselt'}
                       </button>
                     </div>
                   </>
@@ -1368,7 +1415,16 @@ export const StrongholdManageSheet: React.FC<{
             <div className="eyebrow" style={{ color: '#86efac' }}>🚩 FETHEDİLMİŞ YERLEŞKE • SENİN SANCAĞIN</div>
             <h2>{node.name}</h2>
           </div>
-          <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+          <div className="sheet-header-right">
+            <span className="sheet-akce-pill">🪙 {state.akce}</span>
+            <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+          </div>
+        </div>
+
+        <div className="sheet-treasury-strip">
+          <span>🪙 Akçe: <strong>{state.akce}</strong></span>
+          <span>🪵 Kereste: <strong>{state.kereste}</strong></span>
+          <span>⛓️ Demir: <strong>{state.demir}</strong></span>
         </div>
 
         <div className="economy-strip">
@@ -1571,7 +1627,10 @@ export const SquadSheet: React.FC<{
               <h2>{state.playerName}</h2>
             </div>
           </div>
-          <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+          <div className="sheet-header-right">
+            <span className="sheet-akce-pill">🪙 {state.akce}</span>
+            <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+          </div>
         </div>
 
         <div className="rank-bar-box">
@@ -1922,15 +1981,15 @@ export const SquadSheet: React.FC<{
 };
 
 /* ---------- 5. MARKET, TRADE & RECRUIT SHEET ---------- */
+/* ---------- 5A. MARKET SHEET (PAZAR & SİLAH/ZIRH — ASKER ALMADAN AYRI!) ---------- */
 export const MarketSheet: React.FC<{
   state: GameState;
   node: MapNode;
-  initialTab?: 'trade' | 'recruit' | 'gear';
+  initialTab?: 'trade' | 'gear';
   onBuySupply: (kind: 'azik' | 'demir' | 'kereste', amount: number, cost: number) => void;
   onBuyGood: (id: TradeGoodId, price: number) => void;
   onSellGood: (id: TradeGoodId, price: number) => void;
   onBuyConsumable: (id: ConsumableId, discount: number) => void;
-  onRecruit: (role: SoldierRole, fromOwnOba: boolean) => void;
   onBuyEquip: (item: EquipmentItem, discount: number) => void;
   onClose: () => void;
 }> = ({
@@ -1941,15 +2000,12 @@ export const MarketSheet: React.FC<{
   onBuyGood,
   onSellGood,
   onBuyConsumable,
-  onRecruit,
   onBuyEquip,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'trade' | 'recruit' | 'gear'>(initialTab);
-  const [recruitFeedback, setRecruitFeedback] = useState<{ msg: string; key: number } | null>(null);
-  const [lastRecruitedRole, setLastRecruitedRole] = useState<SoldierRole | null>(null);
+  const [tab, setTab] = useState<'trade' | 'gear'>(initialTab);
+  const [marketFeedback, setMarketFeedback] = useState<{ msg: string; kind: 'buy' | 'sell'; key: number } | null>(null);
   const tribe = node.tribeId ? state.tribes[node.tribeId] : null;
-  const isOwnOba = node.id === 'player_oba' || node.type === 'oba';
   const yunusActive = state.companions?.includes('yunus');
   const rankDef = getRankDef(state.rank);
   const discount =
@@ -1957,41 +2013,15 @@ export const MarketSheet: React.FC<{
     (yunusActive ? 0.88 : 1.0) *
     (1 - rankDef.marketDiscount);
   const sellBonus = yunusActive ? 1.15 : 1.0;
-  const cap = getSquadCap(state);
   const { used: cargoUsed, cap: cargoCap } = getCargoWeightAndCap(state);
   const cargoFull = cargoUsed + 2 > cargoCap;
 
-  // Own Oba offers ALL 7 unit classes (most loyal & harmonious!); other settlements offer limited regional pools
-  const recruitableRoles: SoldierRole[] = isOwnOba
-    ? ['acemi', 'alp', 'kemankes', 'usta_kemankes', 'akinci', 'sipahi', 'bolukbasi']
-    : node.tribeId === 'bozok'
-      ? ['acemi', 'akinci']
-      : node.tribeId === 'kizilkaya'
-        ? ['acemi', 'alp']
-        : node.tribeId === 'yaylaci'
-          ? ['acemi', 'kemankes']
-          : node.type === 'city'
-            ? ['acemi', 'alp', 'kemankes']
-            : ['acemi', 'alp'];
-  const kislaLv = state.buildings.kisla || 0;
-
-  const handleRecruitClick = (rid: SoldierRole) => {
-    const def = SOLDIER_ROLES[rid];
-    onRecruit(rid, isOwnOba);
-    setLastRecruitedRole(rid);
-    const key = Date.now();
-    setRecruitFeedback({
-      key,
-      msg: isOwnOba
-        ? `✓ +1 ${def.name} kendi obandan birliğe katıldı! (⛺ Sadık Er: +10 Can, +2 Saldırı, +2 Dirlik)`
-        : `✓ +1 ${def.name} birliğe katıldı!`,
-    });
+  const pushFeedback = (msg: string, kind: 'buy' | 'sell' = 'buy') => {
+    const key = Date.now() + Math.random();
+    setMarketFeedback({ msg, kind, key });
     window.setTimeout(() => {
-      setLastRecruitedRole((cur) => (cur === rid ? null : cur));
-    }, 650);
-    window.setTimeout(() => {
-      setRecruitFeedback((cur) => (cur?.key === key ? null : cur));
-    }, 2400);
+      setMarketFeedback((cur) => (cur?.key === key ? null : cur));
+    }, 2600);
   };
 
   return (
@@ -1999,18 +2029,30 @@ export const MarketSheet: React.FC<{
       <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-header">
           <div>
-            <div className="eyebrow">ÇARŞI & TEDARİK {tribe?.tradePact ? '• ANLAŞMA İNDİRİMİ' : ''}</div>
+            <div className="eyebrow">PAZAR & ÇARŞI {tribe?.tradePact ? '• ANLAŞMA İNDİRİMİ' : ''}</div>
             <h2>{node.name}</h2>
           </div>
-          <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+          <div className="sheet-header-right">
+            <span className="sheet-akce-pill">🪙 {state.akce}</span>
+            <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+          </div>
         </div>
+
+        <div className="sheet-treasury-strip">
+          <span>🪙 Hazinen: <strong>{state.akce} Akçe</strong></span>
+          <span>🎒 Yük: <strong>{cargoUsed}/{cargoCap}</strong></span>
+          <span>🍞 Azık: <strong>{state.azik}</strong></span>
+        </div>
+
+        {marketFeedback && (
+          <div key={marketFeedback.key} className="res-highlight good feedback-pop" style={{ marginBottom: 4 }}>
+            {marketFeedback.msg}
+          </div>
+        )}
 
         <div className="tab-strip">
           <button className={tab === 'trade' ? 'active' : ''} onClick={() => setTab('trade')}>
-            <Coins size={14} /> Pazar
-          </button>
-          <button className={tab === 'recruit' ? 'active' : ''} onClick={() => setTab('recruit')}>
-            <Swords size={14} /> Asker Al
+            <Coins size={14} /> Pazar & Kitaplar
           </button>
           <button className={tab === 'gear' ? 'active' : ''} onClick={() => setTab('gear')}>
             <Sparkles size={14} /> Silah & Zırh
@@ -2021,35 +2063,53 @@ export const MarketSheet: React.FC<{
           <div className="scroll-list">
             <div className="section-label">Temel İhtiyaçlar</div>
             <div className="supply-row">
-              <button
-                className="supply-btn"
-                disabled={state.akce < Math.round(20 * discount)}
-                onClick={() => onBuySupply('azik', 10, Math.round(20 * discount))}
-              >
-                <span>🍞 +10 Azık</span>
-                <strong>{Math.round(20 * discount)} 🪙</strong>
-              </button>
-              <button
-                className="supply-btn"
-                disabled={state.akce < Math.round(26 * discount)}
-                onClick={() => onBuySupply('kereste', 5, Math.round(26 * discount))}
-              >
-                <span>🪵 +5 Kereste</span>
-                <strong>{Math.round(26 * discount)} 🪙</strong>
-              </button>
-              <button
-                className="supply-btn"
-                disabled={state.akce < Math.round(32 * discount)}
-                onClick={() => onBuySupply('demir', 4, Math.round(32 * discount))}
-              >
-                <span>⛓️ +4 Demir</span>
-                <strong>{Math.round(32 * discount)} 🪙</strong>
-              </button>
+              {(() => {
+                const pAzik = Math.round(20 * discount);
+                const pKer = Math.round(26 * discount);
+                const pDem = Math.round(32 * discount);
+                return (
+                  <>
+                    <button
+                      className="supply-btn"
+                      disabled={state.akce < pAzik}
+                      onClick={() => {
+                        onBuySupply('azik', 10, pAzik);
+                        pushFeedback(`✓ +10 Azık satın alındı (-${pAzik}🪙)`);
+                      }}
+                    >
+                      <span>🍞 +10 Azık</span>
+                      <strong>{pAzik} 🪙</strong>
+                    </button>
+                    <button
+                      className="supply-btn"
+                      disabled={state.akce < pKer}
+                      onClick={() => {
+                        onBuySupply('kereste', 5, pKer);
+                        pushFeedback(`✓ +5 Kereste satın alındı (-${pKer}🪙)`);
+                      }}
+                    >
+                      <span>🪵 +5 Kereste</span>
+                      <strong>{pKer} 🪙</strong>
+                    </button>
+                    <button
+                      className="supply-btn"
+                      disabled={state.akce < pDem}
+                      onClick={() => {
+                        onBuySupply('demir', 4, pDem);
+                        pushFeedback(`✓ +4 Demir satın alındı (-${pDem}🪙)`);
+                      }}
+                    >
+                      <span>⛓️ +4 Demir</span>
+                      <strong>{pDem} 🪙</strong>
+                    </button>
+                  </>
+                );
+              })()}
             </div>
 
-            <div className="section-label">Savaş, Kamp & Savaş Risaleleri (Envanterde Kullanılır)</div>
+            <div className="section-label">Savaş & Kamp Malzemeleri (Envanterde Kullanılır)</div>
             <div className="supply-row">
-              {(['merhem', 'bileme', 'kimiz', 'boru', 'cengname'] as ConsumableId[]).map((cid) => {
+              {(['merhem', 'bileme', 'kimiz', 'boru'] as ConsumableId[]).map((cid) => {
                 const cdef = CONSUMABLES[cid];
                 const price = Math.round(cdef.price * discount);
                 return (
@@ -2057,7 +2117,10 @@ export const MarketSheet: React.FC<{
                     key={cid}
                     className="supply-btn"
                     disabled={state.akce < price}
-                    onClick={() => onBuyConsumable(cid, discount)}
+                    onClick={() => {
+                      onBuyConsumable(cid, discount);
+                      pushFeedback(`✓ ${cdef.icon} ${cdef.name} satın alındı (-${price}🪙)`);
+                    }}
                   >
                     <span>{cdef.icon} {cdef.name.split(' ')[0]}</span>
                     <strong>{price} 🪙</strong>
@@ -2065,6 +2128,42 @@ export const MarketSheet: React.FC<{
                 );
               })}
             </div>
+
+            <div className="section-label">📚 Cengname Savaş Kitapları (Okuma Süreli — Kalıcı Gelişim)</div>
+            {CENGNAME_BOOK_IDS.map((cid) => {
+              const cdef = CONSUMABLES[cid];
+              const price = Math.round(cdef.price * discount);
+              const owned = state.consumables?.[cid] || 0;
+              return (
+                <div key={cid} className="item-card compact">
+                  <div className="item-head">
+                    <div className="item-title">
+                      <span className="emoji">{cdef.icon}</span>
+                      <div>
+                        <strong>
+                          {cdef.name}
+                          {owned > 0 && <span className="loyal-tag">Sende: ×{owned}</span>}
+                        </strong>
+                        <small>
+                          <span className="cengname-stat-badge">{cdef.statTag}</span> • ⏳ {cdef.readDays || 3} oyun günü
+                        </small>
+                      </div>
+                    </div>
+                    <button
+                      className="btn-sm primary"
+                      disabled={state.akce < price}
+                      onClick={() => {
+                        onBuyConsumable(cid, discount);
+                        pushFeedback(`✓ ${cdef.icon} ${cdef.name} satın alındı (-${price}🪙) • Envanterden oku!`);
+                      }}
+                    >
+                      Al {price}🪙
+                    </button>
+                  </div>
+                  <p className="item-desc">{cdef.description}</p>
+                </div>
+              );
+            })}
 
             {node.marketPrices && (
               <>
@@ -2096,11 +2195,21 @@ export const MarketSheet: React.FC<{
                           <button
                             className="btn-sm primary"
                             disabled={state.akce < buyPrice || cargoFull}
-                            onClick={() => onBuyGood(gid, buyPrice)}
+                            onClick={() => {
+                              onBuyGood(gid, buyPrice);
+                              pushFeedback(`✓ 1x ${def.name} satın alındı (-${buyPrice}🪙)`);
+                            }}
                           >
                             {cargoFull ? 'Yük Dolu' : `Al ${buyPrice}🪙`}
                           </button>
-                          <button className="btn-sm secondary" disabled={owned <= 0} onClick={() => onSellGood(gid, sellPrice)}>
+                          <button
+                            className="btn-sm secondary"
+                            disabled={owned <= 0}
+                            onClick={() => {
+                              onSellGood(gid, sellPrice);
+                              pushFeedback(`💰 1x ${def.name} satıldı (+${sellPrice}🪙)`, 'sell');
+                            }}
+                          >
                             Sat {sellPrice}🪙
                           </button>
                         </div>
@@ -2110,96 +2219,6 @@ export const MarketSheet: React.FC<{
                 })}
               </>
             )}
-          </div>
-        )}
-
-        {tab === 'recruit' && (
-          <div className="scroll-list">
-            <div className={`info-note ${recruitFeedback ? 'cap-pulse' : ''}`}>
-              Bölük Kapasitesi: <strong>{state.soldiers.length} / {cap}</strong>
-              {isOwnOba ? (
-                <div className="oba-recruit-bonus">
-                  ⛺ <strong>KENDİ OBANIN KIŞLASI (Sv.{kislaLv}/3):</strong> Tüm birlik türleri • <strong>-%15 Maliyet</strong> • <strong>+10 Can, +2 Saldırı, +1 Zırh & +2 Dirlik</strong>
-                  <div style={{ marginTop: 3, opacity: 0.92 }}>
-                    🏕️ Rütbeli asker hazır bulunma şansı: Orta sınıf <strong>%{getRankedRecruitChance(state, 'alp', true)}</strong> • Elit sınıf <strong>%{getRankedRecruitChance(state, 'sipahi', true)}</strong> (Kışla yükseldikçe artar!)
-                  </div>
-                </div>
-              ) : (
-                <div className="other-recruit-note">
-                  Yöresel gönüllü listesi ({recruitableRoles.length} tür). Rütbeli asker çıkma şansı Oba Kışlası seviyenle (Sv.{kislaLv}) artar; en sadık erler <strong>kendi obandan</strong> toplanır.
-                </div>
-              )}
-            </div>
-
-            {recruitFeedback && (
-              <div key={recruitFeedback.key} className="res-highlight good feedback-pop">
-                {recruitFeedback.msg}
-              </div>
-            )}
-
-            {recruitableRoles.map((rid) => {
-              const def = SOLDIER_ROLES[rid];
-              const unitMeta = getUnitTypeMeta(rid);
-              const cost = getRecruitCost(rid, isOwnOba);
-              const rankLocked = !hasReachedRank(state.rank, def.minRank);
-              const reqRankDef = def.minRank ? getRankDef(def.minRank) : null;
-              const bldLocked =
-                !!def.requiresBuilding && (state.buildings[def.requiresBuilding.id] || 0) < def.requiresBuilding.level;
-              const availableToday = isRankedRecruitAvailableToday(state, node.id, rid);
-              const availChance = getRankedRecruitChance(state, rid, isOwnOba);
-              const full = state.soldiers.length >= cap;
-              const bonusAtk = isOwnOba ? def.atk + 2 : def.atk;
-              const bonusDef = isOwnOba ? def.def + 1 : def.def;
-              const bonusHp = isOwnOba ? def.maxHp + 10 : def.maxHp;
-              return (
-                <div
-                  key={rid}
-                  className={`item-card ${lastRecruitedRole === rid ? 'recruited-flash' : ''}`}
-                  style={rankLocked || !availableToday ? { opacity: 0.72 } : undefined}
-                >
-                  <div className="item-head">
-                    <div>
-                      <strong>
-                        {def.name}
-                        {isOwnOba && <span className="loyal-tag">⛺ Sadık</span>}
-                        {rid !== 'acemi' && (
-                          <span className="loyal-tag" style={{ marginLeft: 4 }}>
-                            %{availChance}
-                          </span>
-                        )}
-                      </strong>
-                      <small>
-                        {unitMeta.icon} {bonusAtk} • 🛡 {bonusDef} • ❤️ {bonusHp} • {def.upkeepAkce}🪙/gün
-                      </small>
-                    </div>
-                    <button
-                      className="btn-sm primary"
-                      disabled={full || rankLocked || bldLocked || !availableToday || state.akce < cost}
-                      onClick={() => handleRecruitClick(rid)}
-                    >
-                      {rankLocked && reqRankDef
-                        ? `🔒 ${reqRankDef.title}`
-                        : bldLocked
-                          ? `${BUILDINGS[def.requiresBuilding!.id].name} gerek`
-                          : !availableToday
-                            ? 'Bugün Yok'
-                            : full
-                              ? 'Dolu'
-                              : lastRecruitedRole === rid
-                                ? '✓ Alındı!'
-                                : `Al ${cost} 🪙`}
-                    </button>
-                  </div>
-                  <p className="item-desc">
-                    {rankLocked && reqRankDef ? `🔒 ${reqRankDef.icon} ${reqRankDef.title} (${reqRankDef.minNam} Nam) gerek. ` : ''}
-                    {!rankLocked && !bldLocked && !availableToday
-                      ? `🏕️ Bugün talim meydanında hazır rütbeli ${def.name} yok (Oba Kışlasını yükselterek %${availChance} şansı artırabilir veya ertesi gün tekrar bakabilirsin). `
-                      : ''}
-                    {def.roleHint}
-                  </p>
-                </div>
-              );
-            })}
           </div>
         )}
 
@@ -2214,7 +2233,14 @@ export const MarketSheet: React.FC<{
                       <strong>{item.name}</strong>
                       <small>+{item.atkBonus} Saldırı • +{item.defBonus} Zırh</small>
                     </div>
-                    <button className="btn-sm primary" disabled={state.akce < price} onClick={() => onBuyEquip(item, discount)}>
+                    <button
+                      className="btn-sm primary"
+                      disabled={state.akce < price}
+                      onClick={() => {
+                        onBuyEquip(item, discount);
+                        pushFeedback(`✓ ⚔️ ${item.name} satın alındı (-${price}🪙) • Envantere eklendi!`);
+                      }}
+                    >
                       Al {price}🪙
                     </button>
                   </div>
@@ -2224,6 +2250,165 @@ export const MarketSheet: React.FC<{
             })}
           </div>
         )}
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 5B. DEDICATED RECRUIT SHEET (ASKER OCAĞI — PAZARDAN TAMAMEN AYRI!) ---------- */
+export const RecruitSheet: React.FC<{
+  state: GameState;
+  node: MapNode;
+  onRecruit: (role: SoldierRole, fromOwnOba: boolean) => void;
+  onClose: () => void;
+}> = ({ state, node, onRecruit, onClose }) => {
+  const [recruitFeedback, setRecruitFeedback] = useState<{ msg: string; key: number } | null>(null);
+  const [lastRecruitedRole, setLastRecruitedRole] = useState<SoldierRole | null>(null);
+  const isOwnOba = node.id === 'player_oba' || node.type === 'oba';
+  const cap = getSquadCap(state);
+  const kislaLv = state.buildings.kisla || 0;
+
+  // Own Oba offers ALL 7 unit classes (most loyal & harmonious!); other settlements offer limited regional pools
+  const recruitableRoles: SoldierRole[] = isOwnOba
+    ? ['acemi', 'alp', 'kemankes', 'usta_kemankes', 'akinci', 'sipahi', 'bolukbasi']
+    : node.tribeId === 'bozok'
+      ? ['acemi', 'akinci']
+      : node.tribeId === 'kizilkaya'
+        ? ['acemi', 'alp']
+        : node.tribeId === 'yaylaci'
+          ? ['acemi', 'kemankes']
+          : node.type === 'city'
+            ? ['acemi', 'alp', 'kemankes']
+            : ['acemi', 'alp'];
+
+  const handleRecruitClick = (rid: SoldierRole) => {
+    const def = SOLDIER_ROLES[rid];
+    const cost = getRecruitCost(rid, isOwnOba);
+    onRecruit(rid, isOwnOba);
+    setLastRecruitedRole(rid);
+    const key = Date.now();
+    setRecruitFeedback({
+      key,
+      msg: isOwnOba
+        ? `✓ +1 ${def.name} kendi obandan birliğe katıldı (-${cost}🪙 • ⛺ Sadık Er: +10 Can, +2 Saldırı, +2 Dirlik)`
+        : `✓ +1 ${def.name} birliğe katıldı (-${cost}🪙)!`,
+    });
+    window.setTimeout(() => {
+      setLastRecruitedRole((cur) => (cur === rid ? null : cur));
+    }, 650);
+    window.setTimeout(() => {
+      setRecruitFeedback((cur) => (cur?.key === key ? null : cur));
+    }, 2400);
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-header">
+          <div>
+            <div className="eyebrow">
+              ⚔️ ASKER OCAĞI • {isOwnOba ? 'KENDİ OBANIN KIŞLASI' : node.name.toLocaleUpperCase('tr-TR')}
+            </div>
+            <h2>Asker Topla</h2>
+          </div>
+          <div className="sheet-header-right">
+            <span className="sheet-akce-pill">🪙 {state.akce}</span>
+            <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+          </div>
+        </div>
+
+        <div className="sheet-treasury-strip">
+          <span>🪙 Hazinen: <strong>{state.akce} Akçe</strong></span>
+          <span>🛡️ Bölük: <strong>{state.soldiers.length}/{cap}</strong></span>
+          <span>🏕️ Kışla: <strong>Sv.{kislaLv}/3</strong></span>
+        </div>
+
+        {recruitFeedback && (
+          <div key={recruitFeedback.key} className="res-highlight good feedback-pop" style={{ marginBottom: 4 }}>
+            {recruitFeedback.msg}
+          </div>
+        )}
+
+        <div className="scroll-list">
+          <div className={`info-note ${recruitFeedback ? 'cap-pulse' : ''}`}>
+            {isOwnOba ? (
+              <div className="oba-recruit-bonus">
+                ⛺ <strong>KENDİ OBANIN KIŞLASI (Sv.{kislaLv}/3):</strong> Tüm birlik türleri • <strong>-%15 Maliyet</strong> • <strong>+10 Can, +2 Saldırı, +1 Zırh & +2 Dirlik</strong>
+                <div style={{ marginTop: 3, opacity: 0.92 }}>
+                  🏕️ Rütbeli asker hazır bulunma şansı: Orta sınıf <strong>%{getRankedRecruitChance(state, 'alp', true)}</strong> • Elit sınıf <strong>%{getRankedRecruitChance(state, 'sipahi', true)}</strong> (Kışla yükseldikçe artar!)
+                </div>
+              </div>
+            ) : (
+              <div className="other-recruit-note">
+                Yöresel gönüllü listesi ({recruitableRoles.length} tür). Rütbeli asker çıkma şansı Oba Kışlası seviyenle (Sv.{kislaLv}) artar; en sadık erler <strong>kendi obandan</strong> toplanır.
+              </div>
+            )}
+          </div>
+
+          {recruitableRoles.map((rid) => {
+            const def = SOLDIER_ROLES[rid];
+            const unitMeta = getUnitTypeMeta(rid);
+            const cost = getRecruitCost(rid, isOwnOba);
+            const rankLocked = !hasReachedRank(state.rank, def.minRank);
+            const reqRankDef = def.minRank ? getRankDef(def.minRank) : null;
+            const bldLocked =
+              !!def.requiresBuilding && (state.buildings[def.requiresBuilding.id] || 0) < def.requiresBuilding.level;
+            const availableToday = isRankedRecruitAvailableToday(state, node.id, rid);
+            const availChance = getRankedRecruitChance(state, rid, isOwnOba);
+            const full = state.soldiers.length >= cap;
+            const bonusAtk = isOwnOba ? def.atk + 2 : def.atk;
+            const bonusDef = isOwnOba ? def.def + 1 : def.def;
+            const bonusHp = isOwnOba ? def.maxHp + 10 : def.maxHp;
+            return (
+              <div
+                key={rid}
+                className={`item-card ${lastRecruitedRole === rid ? 'recruited-flash' : ''}`}
+                style={rankLocked || !availableToday ? { opacity: 0.72 } : undefined}
+              >
+                <div className="item-head">
+                  <div>
+                    <strong>
+                      {def.name}
+                      {isOwnOba && <span className="loyal-tag">⛺ Sadık</span>}
+                      {rid !== 'acemi' && (
+                        <span className="loyal-tag" style={{ marginLeft: 4 }}>
+                          %{availChance}
+                        </span>
+                      )}
+                    </strong>
+                    <small>
+                      {unitMeta.icon} {bonusAtk} • 🛡 {bonusDef} • ❤️ {bonusHp} • {def.upkeepAkce}🪙/gün
+                    </small>
+                  </div>
+                  <button
+                    className="btn-sm primary"
+                    disabled={full || rankLocked || bldLocked || !availableToday || state.akce < cost}
+                    onClick={() => handleRecruitClick(rid)}
+                  >
+                    {rankLocked && reqRankDef
+                      ? `🔒 ${reqRankDef.title}`
+                      : bldLocked
+                        ? `${BUILDINGS[def.requiresBuilding!.id].name} gerek`
+                        : !availableToday
+                          ? 'Bugün Yok'
+                          : full
+                            ? 'Dolu'
+                            : lastRecruitedRole === rid
+                              ? '✓ Alındı!'
+                              : `Al ${cost} 🪙`}
+                  </button>
+                </div>
+                <p className="item-desc">
+                  {rankLocked && reqRankDef ? `🔒 ${reqRankDef.icon} ${reqRankDef.title} (${reqRankDef.minNam} Nam) gerek. ` : ''}
+                  {!rankLocked && !bldLocked && !availableToday
+                    ? `🏕️ Bugün talim meydanında hazır rütbeli ${def.name} yok (Oba Kışlasını yükselterek %${availChance} şansı artırabilir veya ertesi gün tekrar bakabilirsin). `
+                    : ''}
+                  {def.roleHint}
+                </p>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -2256,7 +2441,15 @@ export const DiplomacySheet: React.FC<{
             <div className="eyebrow">YAŞAYAN ANADOLU & YÜZ YÜZE DİPLOMASİ</div>
             <h2>Beylikler & Diplomasi</h2>
           </div>
-          <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+          <div className="sheet-header-right">
+            <span className="sheet-akce-pill">🪙 {state.akce}</span>
+            <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+          </div>
+        </div>
+
+        <div className="sheet-treasury-strip">
+          <span>🪙 Akçe: <strong>{state.akce}</strong></span>
+          <span>🍞 Azık: <strong>{state.azik}</strong></span>
         </div>
 
         <div className="tab-strip">
@@ -2423,8 +2616,9 @@ export const InventorySheet: React.FC<{
   const hero = state.soldiers.find((s) => s.isHero);
   const { used, cap } = getCargoWeightAndCap(state);
   const weightPct = Math.min(100, Math.round((used / Math.max(1, cap)) * 100));
-  const cons = state.consumables || { merhem: 0, bileme: 0, kimiz: 0, boru: 0, sandik: 0 };
+  const cons = { ...EMPTY_CONSUMABLES, ...(state.consumables || {}) };
   const totalConsumables = Object.values(cons).reduce((a, b) => a + b, 0);
+  const activeBook = state.activeBookReading || null;
 
   const handleUse = (cid: ConsumableId) => {
     const msg = onUseConsumable(cid);
@@ -2464,7 +2658,16 @@ export const InventorySheet: React.FC<{
             <div className="eyebrow">BEY KUŞANIMI & HEYBE</div>
             <h2>Envanter</h2>
           </div>
-          <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+          <div className="sheet-header-right">
+            <span className="sheet-akce-pill">🪙 {state.akce}</span>
+            <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+          </div>
+        </div>
+
+        <div className="sheet-treasury-strip">
+          <span>🪙 Akçe: <strong>{state.akce}</strong></span>
+          <span>🪵 Kereste: <strong>{state.kereste}</strong></span>
+          <span>⛓️ Demir: <strong>{state.demir}</strong></span>
         </div>
 
         {/* M&B Paper-Doll Hero Equipment Panel */}
@@ -2572,26 +2775,75 @@ export const InventorySheet: React.FC<{
         <div className="scroll-list">
           {(filter === 'all' || filter === 'usable') && (
             <>
-              <div className="section-label">Kullanılabilir Eşyalar & Ganimet Sandıkları</div>
+              {activeBook && (
+                <div className="item-card promo-ready-card book-reading-card">
+                  <div className="build-progress-box">
+                    <div className="build-prog-row">
+                      <span>
+                        📖 Okunuyor: <strong>{activeBook.title}</strong>{' '}
+                        <span className="cengname-stat-badge">{activeBook.statTag}</span>
+                      </span>
+                      <strong className="pos">⏳ {activeBook.daysRemaining}/{activeBook.totalDays} gün kaldı</strong>
+                    </div>
+                    <div className="bar-track">
+                      <div
+                        className="bar-fill xp"
+                        style={{
+                          width: `${Math.max(12, Math.round(((activeBook.totalDays - activeBook.daysRemaining) / Math.max(1, activeBook.totalDays)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                    <small style={{ color: '#d6c7ae', fontSize: 10.5 }}>
+                      Günler ilerledikçe (sefer veya dinlenme ile) kitap tamamlanır ve özelliği kalıcı eklenir!
+                    </small>
+                  </div>
+                </div>
+              )}
+
+              <div className="section-label">Kullanılabilir Eşyalar, Cengname Kitapları & Sandıklar</div>
               {totalConsumables === 0 ? (
-                <p className="empty-msg">Şu an kullanılabilir eşyan yok. Haritadaki düşman birliklerini yenerek Ganimet Sandığı veya pazardan Merhem/Bileme Taşı alabilirsin!</p>
+                <p className="empty-msg">Şu an kullanılabilir eşyan yok. Haritadaki düşman birliklerini yenerek Ganimet Sandığı veya pazardan Cengname kitapları ve Merhem alabilirsin!</p>
               ) : (
-                (['cengname', 'sandik', 'merhem', 'bileme', 'kimiz', 'boru'] as ConsumableId[])
+                ([
+                  'cengname_kilic',
+                  'cengname_kalkan',
+                  'cengname_okculuk',
+                  'cengname_komuta',
+                  'cengname_tip',
+                  'cengname',
+                  'sandik',
+                  'merhem',
+                  'bileme',
+                  'kimiz',
+                  'boru',
+                ] as ConsumableId[])
                   .filter((cid) => (cons[cid] || 0) > 0)
                   .map((cid) => {
                     const cdef = CONSUMABLES[cid];
+                    const isBook = !!cdef.isBook;
+                    const blockedByReading = isBook && !!activeBook;
                     return (
-                      <div key={cid} className={`item-card ${cid === 'sandik' || cid === 'cengname' ? 'ready-card' : ''}`}>
+                      <div key={cid} className={`item-card ${cid === 'sandik' || isBook ? 'ready-card' : ''}`}>
                         <div className="item-head">
                           <div className="item-title">
                             <span className="emoji">{cdef.icon}</span>
                             <div>
-                              <strong>{cdef.name} ×{cons[cid]}</strong>
-                              <small>{cdef.description}</small>
+                              <strong>
+                                {cdef.name} ×{cons[cid]}
+                              </strong>
+                              <small>
+                                {cdef.statTag ? <span className="cengname-stat-badge">{cdef.statTag}</span> : null}
+                                {cdef.statTag ? ' ' : ''}
+                                {cdef.description}
+                              </small>
                             </div>
                           </div>
-                          <button className="btn-sm primary" onClick={() => handleUse(cid)}>
-                            {cdef.useLabel}
+                          <button
+                            className="btn-sm primary"
+                            disabled={blockedByReading}
+                            onClick={() => handleUse(cid)}
+                          >
+                            {blockedByReading ? 'Okuma Sürüyor' : cdef.useLabel}
                           </button>
                         </div>
                       </div>
