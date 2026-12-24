@@ -136,6 +136,15 @@ export interface ActiveDecree {
   totalDays: number;
 }
 
+export interface DivanDecisionSummary {
+  id: string;
+  title: string;
+  speakerName: string;
+  choiceLabel: string;
+  narrative: string;
+  effects: { label: string; tone: 'good' | 'warn' | 'info' }[];
+}
+
 export interface WorldFaction {
   id: WorldFactionId;
   name: string;
@@ -603,6 +612,7 @@ export interface GameState {
 
   // Active overlays
   activeDialogue: DialogueEvent | null;
+  lastDivanDecision?: DivanDecisionSummary | null;
   activeBattleNodeId: string | null;
   activeSkirmish: SkirmishTarget | null;
   lastBattleResult: BattleResultSummary | null;

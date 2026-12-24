@@ -70,11 +70,12 @@ export const DialogueModal: React.FC<{
   const dlg = state.activeDialogue;
   if (!dlg) return null;
 
-  const isDivanScene = dlg.sceneKind === 'divan' || dlg.id.startsWith('divan_');
+  const isDivanScene =
+    dlg.sceneKind === 'divan' || dlg.id.startsWith('divan_') || dlg.id.startsWith('tp_');
 
   return (
     <div className="modal-backdrop">
-      <div className="sheet-card dialogue-card">
+      <div className={`sheet-card dialogue-card ${isDivanScene ? 'is-divan-modal' : ''}`}>
         {isDivanScene ? (
           <DivanSceneCanvas
             state={state}
@@ -109,6 +110,64 @@ export const DialogueModal: React.FC<{
             </button>
           ))}
         </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 1B. ANIMATED OTAĞ DIVAN DECISION SUMMARY MODAL ---------- */
+export const DivanDecisionModal: React.FC<{
+  decision: NonNullable<GameState['lastDivanDecision']>;
+  onClose: () => void;
+}> = ({ decision, onClose }) => {
+  useEffect(() => {
+    sound.playBuildComplete();
+    const timer = window.setTimeout(() => {
+      sound.playVictory();
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [decision.id]);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="sheet-card divan-decision-card" onClick={(e) => e.stopPropagation()}>
+        <div className="wax-seal-wrap">
+          <div className="wax-seal-badge">
+            <span className="wax-seal-icon">📜</span>
+          </div>
+        </div>
+
+        <div className="divan-decision-head">
+          <div className="eyebrow">BEY OTAĞI FERMANI MÜHÜRLENDİ</div>
+          <h2>{decision.title}</h2>
+          <div className="divan-decision-choice-tag">⚖️ {decision.choiceLabel}</div>
+        </div>
+
+        <p className="divan-decision-narrative">{decision.narrative}</p>
+
+        {decision.effects.length > 0 && (
+          <div className="decision-effects-grid">
+            {decision.effects.map((fx, idx) => (
+              <div
+                key={`${fx.label}-${idx}`}
+                className={`decision-fx-pill tone-${fx.tone}`}
+                style={{ animationDelay: `${160 + idx * 75}ms` }}
+              >
+                {fx.label}
+              </div>
+            ))}
+          </div>
+        )}
+
+        <button
+          className="btn-primary full"
+          onClick={() => {
+            sound.playClick();
+            onClose();
+          }}
+        >
+          ⚔️ Ferman Yerine Getirilsin!
+        </button>
       </div>
     </div>
   );
@@ -1211,14 +1270,144 @@ const BuildingArtwork: React.FC<{ id: BuildingId; level: number; underConstructi
   );
 };
 
-/* ---------- 3. OBA & HİSAR SHEET ---------- */
+/* ---------- 2B. BEY OTAĞI — DİVAN, FERMANLAR & MÜHÜRLER ---------- */
+export const DivanHallSheet: React.FC<{
+  state: GameState;
+  onConveneDivan: () => void;
+  onClose: () => void;
+}> = ({ state, onConveneDivan, onClose }) => {
+  const curRankDef = getRankDef(state.rank);
+  const traits = state.beylikTraits || [];
+  const pending = state.pendingDivan;
+  const daysLeft =
+    pending && state.pendingDivanDeadlineDay
+      ? Math.max(1, state.pendingDivanDeadlineDay - state.day)
+      : null;
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="sheet-card tall divan-hall-card" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-header">
+          <div>
+            <div className="eyebrow">
+              BEY OTAĞI • {curRankDef.icon} {curRankDef.title.toLocaleUpperCase('tr-TR')}
+            </div>
+            <h2>🏛️ Otağ Divanı & Fermanlar</h2>
+          </div>
+          <div className="sheet-header-right">
+            <span className="sheet-akce-pill">🪙 {state.akce}</span>
+            <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+          </div>
+        </div>
+
+        <div className="scroll-list">
+          {pending ? (
+            <div className="item-card ready-card hero-card divan-hall-preview">
+              <DivanSceneCanvas
+                state={state}
+                speakerName={pending.speakerName}
+                speakerRole={pending.speakerRole}
+                guestTag={pending.divanGuestTag}
+              />
+              <div className="item-head" style={{ marginTop: 10 }}>
+                <div className="item-title">
+                  <span className="emoji">{pending.id.startsWith('tp_') ? '✨' : '📜'}</span>
+                  <div>
+                    <strong>{pending.title}</strong>
+                    <small>
+                      {pending.speakerName} Otağda huzurunu bekliyor
+                      {daysLeft !== null ? ` • ⏳ ${daysLeft} gün kaldı` : ''}
+                    </small>
+                  </div>
+                </div>
+              </div>
+              <small style={{ color: '#86efac', fontSize: 11.5, display: 'block', margin: '6px 0 8px' }}>
+                🏛️ Kendi otağında divan toplama prestiji: <strong>+10 Nam, +5 Dirlik</strong> + ferman/mühür kararları!
+              </small>
+              <button className="btn-primary full" onClick={onConveneDivan}>
+                📜 Divanı Topla & Karar Ver!
+              </button>
+            </div>
+          ) : (
+            <div className="item-card">
+              <div className="item-head">
+                <div className="item-title">
+                  <span className="emoji">🔥</span>
+                  <div>
+                    <strong>Otağ Şu An Sakin</strong>
+                    <small>
+                      Yeni elçiler, beylik dönüm noktaları veya büyük kararlar geldiğinde burada otağ divanını toplayabilirsin.
+                    </small>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* AKTİF OTAĞ FERMANI */}
+          <div className="section-mini-title">📜 Aktif Otağ Fermanı</div>
+          {state.activeDecree ? (
+            <div className="item-card ready-card">
+              <div className="item-head">
+                <div className="item-title">
+                  <span className="emoji">{state.activeDecree.icon}</span>
+                  <div>
+                    <strong>{state.activeDecree.title}</strong>
+                    <small>{state.activeDecree.summary}</small>
+                  </div>
+                </div>
+                <span className="mini-tag good">⏳ {state.activeDecree.daysRemaining}g</span>
+              </div>
+            </div>
+          ) : (
+            <div className="item-card">
+              <small style={{ color: '#a8a29e' }}>
+                Şu an yürürlükte bir geçici ferman yok. Otağ Divanı toplandığında sefere, ekonomiye veya obaya yön veren fermanlar çıkarabilirsin.
+              </small>
+            </div>
+          )}
+
+          {/* KALICI BEYLİK MÜHÜRLERİ / YEMİNLERİ */}
+          <div className="section-mini-title">👑 Kalıcı Beylik Mühürleri ({traits.length})</div>
+          {traits.length > 0 ? (
+            traits.map((tid) => {
+              const def = BEYLIK_TRAIT_DEFS[tid];
+              if (!def) return null;
+              return (
+                <div key={tid} className="item-card hero-card">
+                  <div className="item-head">
+                    <div className="item-title">
+                      <span className="emoji">{def.icon}</span>
+                      <div>
+                        <strong>{def.title}</strong>
+                        <small>{def.bonus}</small>
+                      </div>
+                    </div>
+                    <span className="mini-tag good">Kalıcı</span>
+                  </div>
+                </div>
+              );
+            })
+          ) : (
+            <div className="item-card">
+              <small style={{ color: '#a8a29e' }}>
+                Henüz kalıcı bir beylik mührü vurulmadı. Hikâye dönüm noktalarında vereceğin kararlar beyliğine oyun boyu süren mühürler kazandırır.
+              </small>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 3. OBA İMARI, İNŞA & KERVAN SHEET ---------- */
 export const ObaSheet: React.FC<{
   state: GameState;
   onUpgrade: (id: BuildingId) => void;
   onLaunchCaravan: () => void;
-  onConveneDivan?: () => void;
   onClose: () => void;
-}> = ({ state, onUpgrade, onLaunchCaravan, onConveneDivan, onClose }) => {
+}> = ({ state, onUpgrade, onLaunchCaravan, onClose }) => {
   const income = getDailyPassiveIncome(state);
   const upkeep = getDailyUpkeep(state);
   const caravans = state.caravans || [];
@@ -1236,10 +1425,10 @@ export const ObaSheet: React.FC<{
         <div className="sheet-header">
           <div>
             <div className="eyebrow">
-              KALICI ÜS & İNŞA • {curRankDef.icon} {curRankDef.title.toLocaleUpperCase('tr-TR')}
+              OBA MİMARI • İNŞA & KERVAN • {curRankDef.icon} {curRankDef.title.toLocaleUpperCase('tr-TR')}
               {curRankDef.dailyTributeAkce > 0 ? ` (+${curRankDef.dailyTributeAkce}🪙/gün)` : ''}
             </div>
-            <h2>{getObaStageName(state)}</h2>
+            <h2>🔨 {getObaStageName(state)} İmarı</h2>
           </div>
           <div className="sheet-header-right">
             <span className="sheet-akce-pill">🪙 {state.akce}</span>
@@ -1265,40 +1454,9 @@ export const ObaSheet: React.FC<{
         </div>
 
         <div className="scroll-list">
-          {state.pendingDivan && onConveneDivan && (
-            <div className="item-card ready-card hero-card">
-              <div className="item-head">
-                <div className="item-title">
-                  <span className="emoji">{state.pendingDivan.id.startsWith('tp_') ? '✨' : '📜'}</span>
-                  <div>
-                    <strong>{state.pendingDivan.title}</strong>
-                    <small>
-                      {state.pendingDivan.speakerName} Bey Otağı’nda seni bekliyor!
-                      {state.pendingDivanDeadlineDay
-                        ? ` • ⏳ ${Math.max(1, state.pendingDivanDeadlineDay - state.day)} gün`
-                        : ''}
-                    </small>
-                  </div>
-                </div>
-                <button className="btn-sm primary" onClick={onConveneDivan}>
-                  📜 Divanı Topla!
-                </button>
-              </div>
-              <small style={{ color: '#86efac', fontSize: 11 }}>
-                🏛️ Otağda bizzat divan toplama prestiji: <strong>+10 Nam, +5 Dirlik</strong> + kalıcı ferman/mühür kararları!
-              </small>
-            </div>
-          )}
-
-          {state.activeDecree && (
-            <div className="res-highlight info" style={{ fontSize: 11.5 }}>
-              {state.activeDecree.icon} <strong>Aktif Ferman ({state.activeDecree.daysRemaining}g kaldı): {state.activeDecree.title}</strong> — {state.activeDecree.summary}
-            </div>
-          )}
-
           {otagNotBuiltYet && (
             <div className="res-highlight good" style={{ fontSize: 11.5 }}>
-              ❗ <strong>Bey Otağı Henüz Kurulmadı:</strong> Meydandaki ünlem (!) bu yapıyı işaret eder — aşağıdan ilk <strong>Bey Otağı</strong> inşaatını başlatarak bölük kapasiteni (+2) ve günlük vergini aç!
+              ❗ <strong>İlk Yapı Bekliyor:</strong> Oba Mimarı’ndaki ünlem (!) bu yapıyı işaret eder — aşağıdan ilk <strong>Bey Otağı</strong> inşaatını başlatarak bölük kapasiteni (+2) ve günlük vergini aç!
             </div>
           )}
 

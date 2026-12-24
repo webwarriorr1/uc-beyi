@@ -13,6 +13,7 @@ export type InteriorAction =
   | 'talk_turgut'
   | 'talk_crier'
   | 'talk_companion'
+  | 'open_divan_hall'
   | 'open_oba'
   | 'open_market'
   | 'open_recruit'
@@ -141,44 +142,55 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       return [
         {
           id: 'campfire',
-          x: 0.14,
-          label: 'Demirkan (Kamp Ateşi)',
+          x: 0.11,
+          label: 'Demirkan (Kamp)',
           actionLabel: 'Dinlen & Kamp',
           action: 'open_camp',
           npc: { robeColor: '#7c2d12', trimColor: '#fbbf24' },
         },
         {
-          id: 'otag',
-          x: 0.37,
-          label: hasDivan
-            ? 'Bey Otağı (📜 Divan Hazır!)'
-            : needFirstOtag
-              ? 'Bey Otağı (! İlk Yapı)'
-              : 'Bey Otağı (İnşa)',
-          actionLabel: hasDivan
-            ? '📜 Bey Otağı’nda Divanı Topla'
-            : needFirstOtag
-              ? '🏗️ Bey Otağı’nı Kur (!)'
-              : 'Obayı Geliştir',
+          id: 'divan_otag',
+          x: 0.30,
+          label: hasDivan ? 'Bey Otağı (📜 Divan!)' : 'Bey Otağı (Divan)',
+          actionLabel: hasDivan ? '📜 Divanı Topla (!)' : '🏛️ Otağ & Fermanlar',
           hint: hasDivan
             ? `📜 ${state.pendingDivan!.speakerName} Bey Otağı’nda seni bekliyor — içeri girip Divanı topla (+10 Nam, +5 Dirlik)!`
-            : needFirstOtag
-              ? '❗ Ünlem: Bey Otağı henüz kurulmadı — buradan ilk oba yapını inşa et!'
-              : undefined,
+            : undefined,
+          action: 'open_divan_hall',
+          npc: {
+            robeColor: '#991b1b',
+            trimColor: '#f59e0b',
+            hasTurban: true,
+            questIcon: hasDivan ? '!' : null,
+          },
+        },
+        {
+          id: 'oba_architect',
+          x: 0.50,
+          label: needFirstOtag ? 'Oba Mimarı (! İlk Yapı)' : 'Oba Mimarı (İnşa)',
+          actionLabel: needFirstOtag ? '🏗️ İlk Yapıyı Kur (!)' : '🔨 İnşa & Kervan',
+          hint: needFirstOtag
+            ? '❗ Ünlem: İlk Bey Otağı yapısını Oba Mimarı’ndan inşa et!'
+            : undefined,
           action: 'open_oba',
-          npc: { robeColor: '#991b1b', trimColor: '#f59e0b', questIcon: hasDivan || needFirstOtag ? '!' : null },
+          npc: {
+            robeColor: '#1e3a5f',
+            trimColor: '#eab308',
+            hasBeard: true,
+            questIcon: needFirstOtag ? '!' : null,
+          },
         },
         {
           id: 'forge',
-          x: 0.62,
-          label: (state.buildings.kisla || 0) > 0 ? `Oba Kışlası (Sv.${state.buildings.kisla})` : 'Oba Kışlası & Asker Ocağı',
+          x: 0.70,
+          label: (state.buildings.kisla || 0) > 0 ? `Oba Kışlası (Sv.${state.buildings.kisla})` : 'Oba Kışlası',
           actionLabel: '⚔️ Asker Topla (Sadık Er)',
           action: 'open_recruit',
-          npc: { robeColor: '#44403c', trimColor: '#d97706' },
+          npc: { robeColor: '#44403c', trimColor: '#d97706', hasSword: true },
         },
         {
           id: 'bilge',
-          x: 0.86,
+          x: 0.89,
           label: 'Aksakallı Dede',
           actionLabel: 'Bilge ile Konuş',
           action: 'talk_bilge',

@@ -225,109 +225,171 @@ export const DivanSceneCanvas: React.FC<DivanSceneCanvasProps> = ({
 
       const flicker = 0.9 + Math.sin(t * 7.2) * 0.06 + Math.sin(t * 13.4) * 0.04;
 
-      // 1. Rich Otağ Yurt Dome Background
-      const wallG = ctx.createRadialGradient(w * 0.5, h * 0.62, 16, w * 0.5, h * 0.45, w * 0.68);
-      wallG.addColorStop(0, '#5a2b16');
-      wallG.addColorStop(0.55, '#2f160d');
-      wallG.addColorStop(1, '#140a07');
+      // 1. Grand Otağ Yurt Dome Background with Open Tündük Skylight Beam
+      const wallG = ctx.createRadialGradient(w * 0.5, h * 0.62, 18, w * 0.5, h * 0.45, w * 0.72);
+      wallG.addColorStop(0, '#683219');
+      wallG.addColorStop(0.52, '#34180e');
+      wallG.addColorStop(1, '#120806');
       ctx.fillStyle = wallG;
       ctx.fillRect(0, 0, w, h);
 
+      // Soft warm light cone descending from the Otağ dome skylight (Tündük)
+      const beamG = ctx.createLinearGradient(w * 0.5, 0, w * 0.5, h * 0.72);
+      beamG.addColorStop(0, 'rgba(254, 240, 138, 0.14)');
+      beamG.addColorStop(0.55, 'rgba(251, 191, 36, 0.05)');
+      beamG.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = beamG;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.4, 0);
+      ctx.lineTo(w * 0.6, 0);
+      ctx.lineTo(w * 0.78, h * 0.72);
+      ctx.lineTo(w * 0.22, h * 0.72);
+      ctx.closePath();
+      ctx.fill();
+
       // Curved Yurt Wooden Lattice Ribs (Tündük & Uuk)
-      ctx.strokeStyle = 'rgba(217, 155, 76, 0.22)';
-      ctx.lineWidth = 1.4;
-      for (let i = -5; i <= 5; i++) {
+      ctx.strokeStyle = 'rgba(217, 155, 76, 0.26)';
+      ctx.lineWidth = 1.5;
+      for (let i = -6; i <= 6; i++) {
         ctx.beginPath();
         ctx.moveTo(w * 0.5 + i * 10, 0);
-        ctx.quadraticCurveTo(w * 0.5 + i * 38, h * 0.24, w * 0.5 + i * 56, h * 0.54);
+        ctx.quadraticCurveTo(w * 0.5 + i * 42, h * 0.24, w * 0.5 + i * 62, h * 0.52);
         ctx.stroke();
       }
-
-      // Hanging Seljuk Turquoise & Crimson Tapestry behind the Bey's Throne
-      const tapW = Math.min(126, w * 0.36);
-      const tapX = w * 0.5 - tapW * 0.5;
-      const tapG = ctx.createLinearGradient(tapX, 8, tapX, h * 0.52);
-      tapG.addColorStop(0, '#0f5c57');
-      tapG.addColorStop(0.5, '#7f1d1d');
-      tapG.addColorStop(1, '#450a0a');
-      ctx.fillStyle = tapG;
-      ctx.fillRect(tapX, 6, tapW, h * 0.48);
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(tapX + 3, 9, tapW - 6, h * 0.44);
-
-      // Golden Kayı / Crescent motif on tapestry
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.65)';
-      ctx.lineWidth = 1.6;
+      // Horizontal felt-yurt rim band
+      ctx.strokeStyle = 'rgba(245, 185, 66, 0.35)';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(w * 0.5, 24, 7, 0.3, Math.PI * 1.7);
+      ctx.moveTo(0, h * 0.48);
+      ctx.lineTo(w, h * 0.48);
       ctx.stroke();
+
+      // Hanging Seljuk Turquoise & Crimson Royal Tapestry behind the Bey's Throne
+      const tapW = Math.min(148, w * 0.4);
+      const tapX = w * 0.5 - tapW * 0.5;
+      const tapG = ctx.createLinearGradient(tapX, 24, tapX, h * 0.52);
+      tapG.addColorStop(0, '#0f5c57');
+      tapG.addColorStop(0.48, '#7f1d1d');
+      tapG.addColorStop(1, '#3f0a0a');
+      ctx.fillStyle = tapG;
+      ctx.fillRect(tapX, 26, tapW, h * 0.44);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(tapX + 3, 29, tapW - 6, h * 0.4);
+
+      // Ceremonial Crossed Swords & Round Turkmen Shield mounted on the Tapestry!
+      const crestY = 48;
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5 - 18, crestY + 12);
+      ctx.lineTo(w * 0.5 + 18, crestY - 12);
+      ctx.moveTo(w * 0.5 + 18, crestY + 12);
+      ctx.lineTo(w * 0.5 - 18, crestY - 12);
+      ctx.stroke();
+      ctx.fillStyle = '#92400e';
+      ctx.beginPath();
+      ctx.arc(w * 0.5, crestY, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(w * 0.5, crestY, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Swaying Hanging Brass Oil Lanterns (Left & Right)
+      const lanternSway = Math.sin(t * 1.6) * 2.5;
+      [w * 0.24, w * 0.76].forEach((lx) => {
+        const ly = 56;
+        ctx.strokeStyle = 'rgba(217, 155, 76, 0.6)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(lx, 26);
+        ctx.lineTo(lx + lanternSway, ly - 8);
+        ctx.stroke();
+        const lg = ctx.createRadialGradient(lx + lanternSway, ly, 2, lx + lanternSway, ly, 36 * flicker);
+        lg.addColorStop(0, 'rgba(254, 240, 138, 0.72)');
+        lg.addColorStop(0.45, 'rgba(245, 158, 11, 0.24)');
+        lg.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        ctx.fillStyle = lg;
+        ctx.beginPath();
+        ctx.arc(lx + lanternSway, ly, 36 * flicker, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#b45309';
+        ctx.beginPath();
+        ctx.roundRect(lx + lanternSway - 4.5, ly - 7, 9, 13, 3);
+        ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(lx + lanternSway - 2.2, ly - 4, 4.4, 7);
+      });
 
       // Side fluttering banners (left & right)
       const sway = Math.sin(t * 2.1) * 3;
       const drawBanner = (bx: number, col: string) => {
         ctx.fillStyle = col;
         ctx.beginPath();
-        ctx.moveTo(bx - 10, 12);
-        ctx.lineTo(bx + 10, 12);
-        ctx.lineTo(bx + 10 + sway * 0.4, 52);
-        ctx.lineTo(bx + sway * 0.6, 60);
-        ctx.lineTo(bx - 10 + sway * 0.4, 52);
+        ctx.moveTo(bx - 12, 30);
+        ctx.lineTo(bx + 12, 30);
+        ctx.lineTo(bx + 12 + sway * 0.4, 82);
+        ctx.lineTo(bx + sway * 0.6, 94);
+        ctx.lineTo(bx - 12 + sway * 0.4, 82);
         ctx.closePath();
         ctx.fill();
         ctx.strokeStyle = '#fde047';
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 1.2;
         ctx.stroke();
       };
-      drawBanner(w * 0.14, rankDef.primaryColor);
-      drawBanner(w * 0.86, guest.banner);
+      drawBanner(w * 0.11, rankDef.primaryColor);
+      drawBanner(w * 0.89, guest.banner);
 
-      // 2. Woven Anatolian Carpet Floor
-      const floorY = h * 0.52;
+      // 2. Woven Anatolian Carpet Floor with Geometric Medallions
+      const floorY = h * 0.49;
       const floorG = ctx.createLinearGradient(0, floorY, 0, h);
-      floorG.addColorStop(0, '#4a1d17');
-      floorG.addColorStop(0.6, '#361310');
-      floorG.addColorStop(1, '#1d0b09');
+      floorG.addColorStop(0, '#542119');
+      floorG.addColorStop(0.55, '#3b1511');
+      floorG.addColorStop(1, '#1b0907');
       ctx.fillStyle = floorG;
       ctx.fillRect(0, floorY, w, h - floorY);
 
-      // Concentric kilim carpet border on floor
-      ctx.strokeStyle = 'rgba(245, 185, 66, 0.28)';
-      ctx.lineWidth = 1.5;
+      // Concentric ornate kilim carpet borders on floor
+      ctx.strokeStyle = 'rgba(245, 185, 66, 0.34)';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.ellipse(w * 0.5, h * 0.74, w * 0.43, h * 0.21, 0, 0, Math.PI * 2);
+      ctx.ellipse(w * 0.5, h * 0.74, w * 0.45, h * 0.22, 0, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(45, 212, 191, 0.2)';
+      ctx.strokeStyle = 'rgba(45, 212, 191, 0.25)';
       ctx.beginPath();
       ctx.ellipse(w * 0.5, h * 0.74, w * 0.34, h * 0.15, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      // 3. Seated Council Members arranged in a semicircle on left & right wings
+      // 3. Seated Council Members arranged in a majestic semicircle on left & right wings
       const leftSeats = councilSeats.filter((_, i) => i % 2 === 0).slice(0, 3);
       const rightSeats = councilSeats.filter((_, i) => i % 2 === 1).slice(0, 3);
 
       leftSeats.forEach((m, idx) => {
-        const sx = w * (0.31 - idx * 0.1);
-        const sy = h * (0.59 + idx * 0.075);
+        const sx = w * (0.3 - idx * 0.095);
+        const sy = h * (0.58 + idx * 0.08);
         const breath = Math.sin(t * 2.2 + idx * 1.3) * 0.9;
-        drawSeatedFigure(ctx, sx, sy, 0.86 + idx * 0.04, {
+        drawSeatedFigure(ctx, sx, sy, 0.96 + idx * 0.05, {
           ...m,
           breath,
         });
       });
 
       rightSeats.forEach((m, idx) => {
-        const sx = w * (0.69 + idx * 0.1);
-        const sy = h * (0.59 + idx * 0.075);
+        const sx = w * (0.7 + idx * 0.095);
+        const sy = h * (0.58 + idx * 0.08);
         const breath = Math.sin(t * 2.1 + idx * 1.7 + 0.8) * 0.9;
-        drawSeatedFigure(ctx, sx, sy, 0.86 + idx * 0.04, {
+        drawSeatedFigure(ctx, sx, sy, 0.96 + idx * 0.05, {
           ...m,
           breath,
         });
       });
 
       // 4. The Player (Bey) seated prominently on the elevated center throne cushion
-      drawSeatedFigure(ctx, w * 0.5, h * 0.55, 1.04, {
+      drawSeatedFigure(ctx, w * 0.5, h * 0.54, 1.16, {
         robe: rankDef.primaryColor,
         trim: rankDef.trimColor,
         headwear: rankDef.tier >= 3 ? 'crown' : 'bork',
@@ -379,12 +441,13 @@ export const DivanSceneCanvas: React.FC<DivanSceneCanvasProps> = ({
         ctx.fill();
       });
 
-      // 6. Standing Petitioner / Envoy addressing the Divan in front-right/left of brazier
-      const gx = w * 0.37;
+      // 6. Standing Petitioner / Envoy addressing the Divan in front-left of brazier
+      const gx = w * 0.36;
       const gy = h * 0.88;
-      const gesture = Math.sin(t * 3.4) * 2.4;
+      const gesture = Math.sin(t * 3.4) * 2.6;
       ctx.save();
       ctx.translate(gx, gy);
+      ctx.scale(1.14, 1.14);
       // Shadow
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
       ctx.beginPath();
@@ -422,6 +485,11 @@ export const DivanSceneCanvas: React.FC<DivanSceneCanvasProps> = ({
       ctx.beginPath();
       ctx.ellipse(0, -33, 8, 4.6, 0, 0, Math.PI * 2);
       ctx.fill();
+      // Speaker nameplate under envoy
+      ctx.font = '700 7.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fde68a';
+      ctx.fillText(speakerName.split(' ')[0], 0, 15);
       ctx.restore();
 
       // Top atmospheric ribbon

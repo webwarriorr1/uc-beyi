@@ -2421,6 +2421,72 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
     }
 
     next.logs = addLog(next, `${e.logText}${extraEffectNote}`, (e.moral || 0) < 0 ? 'warn' : 'good');
+
+    // If this choice was made inside an Otağ Divan / Turning Point, show the celebratory Animated Decree Summary!
+    const isDivanDecision =
+      dialogue.sceneKind === 'divan' ||
+      dialogue.id.startsWith('divan_') ||
+      dialogue.id.startsWith('tp_');
+    if (isDivanDecision) {
+      const fxList: { label: string; tone: 'good' | 'warn' | 'info' }[] = [];
+      if (e.activateDecree) {
+        const dDef = DECREE_DEFS[e.activateDecree];
+        if (dDef) fxList.push({ label: `${dDef.icon} Ferman: ${dDef.title} (${dDef.durationDays}g)`, tone: 'info' });
+      }
+      if (e.grantTrait) {
+        const tDef = BEYLIK_TRAIT_DEFS[e.grantTrait];
+        if (tDef) fxList.push({ label: `${tDef.icon} KALICI MÜHÜR: ${tDef.title}`, tone: 'good' });
+      }
+      if (e.weakenEnemyNodes && e.weakenEnemyNodes.nodeIds.length > 0) {
+        const names = e.weakenEnemyNodes.nodeIds
+          .map((nid) => next.nodes.find((n) => n.id === nid)?.name || nid)
+          .join(', ');
+        fxList.push({
+          label: `🗡️ ${names} Kalıcı -%${Math.round(e.weakenEnemyNodes.pct * 100)} Güç`,
+          tone: 'good',
+        });
+      }
+      if (e.spawnTreasureCaravan) {
+        fxList.push({ label: '🏴 Haritada Özel Hazine Kervanı Belirdi!', tone: 'info' });
+      }
+      if (e.spawnEliteChallenger) {
+        fxList.push({ label: '⚔️ Haritada Meydan Okuma Alayı Belirdi!', tone: 'info' });
+      }
+      if (e.akce) fxList.push({ label: `${e.akce > 0 ? '+' : ''}${e.akce}🪙 Akçe`, tone: e.akce > 0 ? 'good' : 'warn' });
+      if (e.nam) fxList.push({ label: `${e.nam > 0 ? '+' : ''}${e.nam}👑 Nam`, tone: e.nam > 0 ? 'good' : 'warn' });
+      if (e.moral) fxList.push({ label: `${e.moral > 0 ? '+' : ''}${e.moral}🔥 Dirlik`, tone: e.moral > 0 ? 'good' : 'warn' });
+      if (e.azik) fxList.push({ label: `${e.azik > 0 ? '+' : ''}${e.azik}🍞 Azık`, tone: e.azik > 0 ? 'good' : 'warn' });
+      if (e.demir) fxList.push({ label: `${e.demir > 0 ? '+' : ''}${e.demir}⛓️ Demir`, tone: e.demir > 0 ? 'good' : 'warn' });
+      if (e.kereste) fxList.push({ label: `${e.kereste > 0 ? '+' : ''}${e.kereste}🪵 Kereste`, tone: e.kereste > 0 ? 'good' : 'warn' });
+      if (e.addRecruit) fxList.push({ label: '🛡️ +1 Yeni Gönüllü Asker', tone: 'good' });
+      if (e.healAll) fxList.push({ label: '🌿 Tüm Birlik Tam İyileşti', tone: 'good' });
+      if (e.giveConsumableId && CONSUMABLES[e.giveConsumableId]) {
+        const c = CONSUMABLES[e.giveConsumableId];
+        fxList.push({ label: `${c.icon} +1 ${c.name}`, tone: 'good' });
+      }
+      if (e.allTribesRelationDelta) {
+        fxList.push({
+          label: `🤝 Tüm Obalar ${e.allTribesRelationDelta > 0 ? '+' : ''}${e.allTribesRelationDelta} İlişki`,
+          tone: e.allTribesRelationDelta > 0 ? 'good' : 'warn',
+        });
+      }
+      if (e.factionId && e.factionRelationDelta) {
+        const fName = (next.worldFactions || INITIAL_WORLD_FACTIONS)[e.factionId]?.name || e.factionId;
+        fxList.push({
+          label: `👑 ${fName.split(' ')[0]} ${e.factionRelationDelta > 0 ? '+' : ''}${e.factionRelationDelta} İlişki`,
+          tone: e.factionRelationDelta > 0 ? 'good' : 'warn',
+        });
+      }
+
+      next.lastDivanDecision = {
+        id: `dec_${Date.now()}`,
+        title: dialogue.title,
+        speakerName: dialogue.speakerName,
+        choiceLabel: choice.label,
+        narrative: `${e.logText}${extraEffectNote}`,
+        effects: fxList,
+      };
+    }
   }
 
   return syncRankAndQuests(next);

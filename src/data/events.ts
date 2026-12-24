@@ -2742,6 +2742,36 @@ export function simulateWorldDiplomacy(state: GameState): {
         return {};
       },
     }),
+    () => ({
+      news: {
+        icon: '🏴',
+        headline: 'Sınır Haramileri kervan geçitlerinde yeni pusu noktaları kurdu!',
+        detail: 'Kızıl Dere ve Sarpkaya çeteleri tüccarları tedirgin ediyor; devriyeler alarma geçti.',
+        tone: 'war',
+      },
+      mutate: () => {
+        if (baseFactions.haramiler) {
+          baseFactions.haramiler.strength = Math.min(85, baseFactions.haramiler.strength + 3);
+          baseFactions.haramiler.activeStatus = 'Söğüt–Karahisar geçitlerinde pusu kuruyor';
+        }
+        return {};
+      },
+    }),
+    () => ({
+      news: {
+        icon: '⚔️',
+        headline: 'Latin Paralı Alayı, Bizans altınıyla İç Bozkır geçitlerine akın yaptı!',
+        detail: 'Kaptan Roger’ın ağır zırhlı paralı askerleri Kızılkaya demircileriyle çatıştı.',
+        tone: 'war',
+      },
+      mutate: () => {
+        if (baseFactions.katalan) {
+          baseFactions.katalan.strength = Math.min(92, baseFactions.katalan.strength + 2);
+          baseFactions.katalan.activeStatus = 'Karadağ ve Demirkapı hattında devriye geziyor';
+        }
+        return { tribePatch: { id: 'kizilkaya', relDelta: 3 } };
+      },
+    }),
   ];
 
   const picked = scenarios[Math.floor(Math.random() * scenarios.length)]();

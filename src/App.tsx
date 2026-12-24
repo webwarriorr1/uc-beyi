@@ -107,6 +107,8 @@ import {
   CharacterSheet,
   DialogueModal,
   DiplomacySheet,
+  DivanDecisionModal,
+  DivanHallSheet,
   InventorySheet,
   MarketSheet,
   ObaSheet,
@@ -139,7 +141,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 
-type ActiveSheet = null | 'oba' | 'squad' | 'character' | 'inventory' | 'market' | 'recruit' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu' | 'arena' | 'stronghold';
+type ActiveSheet = null | 'oba' | 'divan_hall' | 'squad' | 'character' | 'inventory' | 'market' | 'recruit' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu' | 'arena' | 'stronghold';
 
 const TIME_LABELS: Record<GameState['timeOfDay'], string> = {
   sabah: 'Sabah',
@@ -599,6 +601,7 @@ export function App() {
   const handleInteriorAction = (action: InteriorAction) => {
     if (!insideNode) return;
     if (action === 'open_oba') setSheet('oba');
+    else if (action === 'open_divan_hall') setSheet('divan_hall');
     else if (action === 'open_market') {
       setMarketInitialTab('trade');
       setSheet('market');
@@ -2262,6 +2265,13 @@ export function App() {
                 onComplete: () => setState((s) => launchPlayerCaravan(s)),
               });
             }}
+            onClose={() => setSheet(null)}
+          />
+        )}
+
+        {sheet === 'divan_hall' && (
+          <DivanHallSheet
+            state={state}
             onConveneDivan={() => {
               sound.playGate();
               setSheet(null);
@@ -2538,6 +2548,14 @@ export function App() {
         {/* DIALOGUES (NPC Quest Givers, Bilge, Enemy Parley, Mid-Journey Road Events) */}
         {state.activeDialogue && !activeBattleNode && !state.activeSkirmish && (
           <DialogueModal state={state} onChoice={handleDialogueChoice} />
+        )}
+
+        {/* ANIMATED OTAĞ DIVAN DECISION SUMMARY MODAL */}
+        {state.lastDivanDecision && !state.activeDialogue && !activeBattleNode && !state.activeSkirmish && (
+          <DivanDecisionModal
+            decision={state.lastDivanDecision}
+            onClose={() => setState((s) => ({ ...s, lastDivanDecision: null }))}
+          />
         )}
 
         {/* BATTLE REPORT */}
