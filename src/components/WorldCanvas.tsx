@@ -677,7 +677,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             p2.sx,
             p2.sy,
             1,
-            selRoamEntity.kind === 'patrol' || selRoamEntity.faction === 'enemy'
+            (selRoamEntity.kind === 'patrol' && selRoamEntity.faction !== 'ally') || selRoamEntity.faction === 'enemy'
           );
         }
       }
@@ -1210,9 +1210,56 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         const distToPlayer = Math.hypot(dxP, dyP) || 0.0001;
 
         if (worldTimeScale > 0) {
+          const isAllyPatrol = r.kind === 'patrol' && r.faction === 'ally';
+          const isEnemyPatrol = r.kind === 'patrol' && r.faction !== 'ally';
           const baseSpeed = (r.kind === 'caravan' ? 0.017 : 0.023 + Math.min(0.012, r.speed * 0.7)) * worldTimeScale;
-          const isWeaker = r.kind === 'patrol' && playerPower >= r.power * 1.22;
-          const isStronger = r.kind === 'patrol' && r.power >= playerPower * 1.15;
+          const isWeaker = isEnemyPatrol && playerPower >= r.power * 1.22;
+          const isStronger = isEnemyPatrol && r.power >= playerPower * 1.15;
+
+          // Friendly / Allied patrols calmly guard the region & push nearby weaker bandits away!
+          if (isAllyPatrol) {
+            sim.behavior = 'patrol';
+            let targetBanditSim: RoamerSim | null = null;
+            let bestBanditDist = 0.22;
+            for (const other of activeRoamers) {
+              if (other.kind === 'patrol' && other.faction !== 'ally' && other.power <= r.power * 1.05) {
+                const oSim = roamerSimRef.current[other.id];
+                if (oSim) {
+                  const db = Math.hypot(oSim.x - sim.x, oSim.y - sim.y);
+                  if (db < bestBanditDist) {
+                    bestBanditDist = db;
+                    targetBanditSim = oSim;
+                  }
+                }
+              }
+            }
+            let desiredVx = 0;
+            let desiredVy = 0;
+            if (targetBanditSim && bestBanditDist > 0.045) {
+              const bdx = targetBanditSim.x - sim.x;
+              const bdy = targetBanditSim.y - sim.y;
+              const bLen = Math.hypot(bdx, bdy) || 1;
+              desiredVx = (bdx / bLen) * baseSpeed * 1.22;
+              desiredVy = (bdy / bLen) * baseSpeed * 1.22;
+            } else {
+              const dest = sim.goingToB ? nTo : nFrom;
+              const dtx = dest.x - sim.x;
+              const dty = dest.y - sim.y;
+              const dDest = Math.hypot(dtx, dty);
+              if (dDest < 0.04) {
+                sim.goingToB = !sim.goingToB;
+              } else {
+                desiredVx = (dtx / dDest) * baseSpeed;
+                desiredVy = (dty / dDest) * baseSpeed;
+              }
+            }
+            const smooth = Math.min(1, dt * 6.5);
+            sim.vx += (desiredVx - sim.vx) * smooth;
+            sim.vy += (desiredVy - sim.vy) * smooth;
+            sim.x = Math.max(0.08, Math.min(0.92, sim.x + sim.vx * dt));
+            sim.y = Math.max(0.12, Math.min(0.89, sim.y + sim.vy * dt));
+            if (Math.abs(sim.vx) > 0.008) sim.dir = sim.vx >= 0 ? 1 : -1;
+          } else {
 
           // State transitions WITH wide hysteresis & lock duration so units NEVER vibrate on a boundary!
           if (sim.behavior === 'flee') {
@@ -1339,6 +1386,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
               march ? march.fromX : playerNormX,
               march ? march.fromY : playerNormY
             );
+          }
           }
         }
 
@@ -1591,6 +1639,41 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           ctx.fillStyle = isEnemyCaravan ? '#fee2e2' : '#fef3c7';
           ctx.textAlign = 'center';
           ctx.fillText(cTag, pt.x, pt.y + 23.5);
+        } else if (r.faction === 'ally') {
+          // Friendly / Allied Patrol in vibrant emerald-green or allied tribe banner colors!
+          const allyColor = r.tribeId ? st.tribes[r.tribeId]?.bannerColor || '#059669' : '#15803d';
+          ctx.fillStyle = 'rgba(34, 197, 94, 0.22)';
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y - 2, 16 + Math.sin(t * 4) * 2.2, 0, Math.PI * 2);
+          ctx.fill();
+          drawAnimatedWarrior(ctx, {
+            x: pt.x,
+            y: pt.y + 2,
+            scale: 0.78,
+            facing: dir,
+            mounted: true,
+            isEnemy: false,
+            primaryColor: allyColor,
+            trimColor: '#fde047',
+            walkPhase: worldPaused ? 0 : t * (isPlayerMoving ? 14 : 7),
+            bannerPhase: t * 2.4,
+            attackSwing: 0,
+            hitFlash: 0,
+            hasBanner: true,
+          });
+          const aTag = `🛡️ ${r.power}`;
+          ctx.font = '800 9.5px Inter, sans-serif';
+          const tw = ctx.measureText(aTag).width + 12;
+          ctx.fillStyle = 'rgba(6, 78, 59, 0.94)';
+          ctx.beginPath();
+          ctx.roundRect(pt.x - tw / 2, pt.y + 8, tw, 15, 6);
+          ctx.fill();
+          ctx.strokeStyle = '#4ade80';
+          ctx.lineWidth = 1.35;
+          ctx.stroke();
+          ctx.fillStyle = '#dcfce7';
+          ctx.textAlign = 'center';
+          ctx.fillText(aTag, pt.x, pt.y + 18.5);
         } else {
           const fv = getEnemyFactionVisuals(r.name);
           const isChasing = sim.behavior === 'chase';

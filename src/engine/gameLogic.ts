@@ -8,6 +8,7 @@ import {
   CONSUMABLES,
   DAYS_PER_SEASON,
   DECREE_DEFS,
+  DIFFICULTY_DEFS,
   EMPTY_CONSUMABLES,
   EQUIPMENT_CATALOG,
   GARRISON_SPECS,
@@ -48,6 +49,7 @@ import {
   CompanionId,
   ConsumableId,
   DialogueChoice,
+  DifficultyId,
   EquipmentItem,
   GameState,
   LogEntry,
@@ -340,13 +342,16 @@ export function spawnRegionWarbands(
   regionId: RegionId,
   existing: RoamingEntity[],
   rank: RankId = 'adsiz_alp',
-  playerPower = 60
+  playerPower = 60,
+  tribes?: GameState['tribes'],
+  buildings?: GameState['buildings']
 ): RoamingEntity[] {
   const regionNodes = nodes.filter((n) => n.regionId === regionId);
   if (regionNodes.length < 2) return existing;
 
   const list = [...existing];
-  const patrolsHere = list.filter((r) => r.regionId === regionId && r.kind === 'patrol');
+  const patrolsHere = list.filter((r) => r.regionId === regionId && r.kind === 'patrol' && r.faction !== 'ally');
+  const allyPatrolsHere = list.filter((r) => r.regionId === regionId && r.kind === 'patrol' && r.faction === 'ally');
   const caravansHere = list.filter((r) => r.regionId === regionId && r.kind === 'caravan');
   const rIdx = getRankIndex(rank);
 
@@ -441,7 +446,9 @@ export function spawnRegionWarbands(
     }
   }
 
-  const remainingPatrolsHere = list.filter((r) => r.regionId === regionId && r.kind === 'patrol');
+  const remainingPatrolsHere = list.filter(
+    (r) => r.regionId === regionId && r.kind === 'patrol' && r.faction !== 'ally'
+  );
   const eliteCount = remainingPatrolsHere.filter((p) => p.isElite).length;
   let needed = Math.max(0, targetPatrols - remainingPatrolsHere.length);
   let elitesNeeded = Math.max(0, targetElites - eliteCount);
@@ -571,10 +578,85 @@ export function spawnRegionWarbands(
     enemyCaravansNeeded--;
   }
 
+  // Spawn Friendly / Allied Patrols from Allied Tribes (relation >= 60) & Player Garrisoned Strongholds / Oba Kışla!
+  const desiredAllies: { key: string; name: string; originNodeId: string; power: number; tribeId?: TribeId }[] = [];
+  if (tribes) {
+    (Object.keys(tribes) as TribeId[]).forEach((tid) => {
+      const tr = tribes[tid];
+      if (tr.regionId === regionId && tr.relation >= 60) {
+        desiredAllies.push({
+          key: `tribe_${tid}`,
+          name: `${tr.name.replace(' Obası', '')} Müttefik Devriyesi`,
+          originNodeId: tr.nodeId,
+          power: Math.round(tr.allyBonusPower + rIdx * 14),
+          tribeId: tid,
+        });
+      }
+    });
+  }
+  const playerGarrisonNode = regionNodes.find(
+    (n) =>
+      n.controlledBy === 'player' &&
+      ((n.id === 'player_oba' && ((buildings?.kisla || 0) >= 1 || rIdx >= 1)) ||
+        (n.id !== 'player_oba' && (n.garrisonLevel || 0) >= 1))
+  );
+  if (playerGarrisonNode) {
+    desiredAllies.push({
+      key: `player_${playerGarrisonNode.id}`,
+      name:
+        playerGarrisonNode.id === 'player_oba'
+          ? 'Sungur Sancak Devriyesi'
+          : `${playerGarrisonNode.name} Garnizon Devriyesi`,
+      originNodeId: playerGarrisonNode.id,
+      power: Math.max(46, Math.round(playerPower * 0.65 + (playerGarrisonNode.garrisonLevel || 1) * 14)),
+    });
+  }
+
+  // Trim friendly patrols if their source ally/garrison no longer qualifies
+  if (allyPatrolsHere.length > desiredAllies.length) {
+    let dropAlly = allyPatrolsHere.length - desiredAllies.length;
+    const dropIds = new Set<string>();
+    for (const ap of allyPatrolsHere) {
+      if (dropAlly <= 0) break;
+      dropIds.add(ap.id);
+      dropAlly--;
+    }
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (dropIds.has(list[i].id)) list.splice(i, 1);
+    }
+  }
+
+  const remainingAllies = list.filter(
+    (r) => r.regionId === regionId && r.kind === 'patrol' && r.faction === 'ally'
+  );
+  for (const spec of desiredAllies) {
+    const alreadyExists = remainingAllies.some((a) => a.name === spec.name || (spec.tribeId && a.tribeId === spec.tribeId));
+    if (!alreadyExists && remainingAllies.length < 2) {
+      const others = regionNodes.filter((n) => n.id !== spec.originNodeId);
+      const dest = others[Math.floor(Math.random() * others.length)] || regionNodes[0];
+      const spawned: RoamingEntity = {
+        id: `roam_ally_${regionId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'patrol',
+        faction: 'ally',
+        tribeId: spec.tribeId,
+        regionId,
+        name: spec.name,
+        power: spec.power,
+        fromNodeId: spec.originNodeId,
+        toNodeId: dest.id,
+        progress: 0.15 + Math.random() * 0.7,
+        speed: 0.0095 + Math.random() * 0.003,
+      };
+      list.push(spawned);
+      remainingAllies.push(spawned);
+    }
+  }
+
   return list;
 }
 
-export function createInitialState(): GameState {
+export function createInitialState(difficulty: DifficultyId = 'normal'): GameState {
+  const diffDef = DIFFICULTY_DEFS[difficulty] || DIFFICULTY_DEFS.normal;
   const starterSword = EQUIPMENT_CATALOG.find((e) => e.id === 'pasli_kilic') || null;
   const starterHelm = EQUIPMENT_CATALOG.find((e) => e.id === 'kurt_bork') || null;
   const initNodes = INITIAL_NODES.map((n) => ({ ...n, connections: [...n.connections] }));
@@ -585,6 +667,7 @@ export function createInitialState(): GameState {
 
   return {
     started: false,
+    difficulty,
     day: 1,
     season: 'ilkbahar',
     timeOfDay: 'sabah',
@@ -592,7 +675,7 @@ export function createInitialState(): GameState {
     playerName: 'Alptekin',
     rank: 'adsiz_alp',
 
-    akce: 110,
+    akce: 110 + diffDef.startAkceBonus,
     azik: 22,
     demir: 4,
     kereste: 8,
@@ -688,6 +771,7 @@ export function createInitialState(): GameState {
       },
     ],
 
+    knownMarketPrices: {},
     muted: false,
     pipMode: false,
   };
@@ -1118,6 +1202,10 @@ export function syncRankAndQuests(state: GameState): GameState {
       progress = Math.min(q.targetCount, Math.max(0, next.battlesWon - base));
     } else if (q.kind === 'hoard_akce') {
       progress = Math.min(q.targetCount, next.akce);
+    } else if (q.kind === 'conquer_count') {
+      progress = Math.min(q.targetCount, getConqueredStrongholdsCount(next));
+    } else if (q.kind === 'reach_rank' && q.targetRankId) {
+      progress = hasReachedRank(next.rank, q.targetRankId) ? 1 : 0;
     }
     const completed = progress >= q.targetCount;
     return { ...q, accepted, startValue, progress, completed };
@@ -1292,7 +1380,15 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       .filter((r) => r.progress < 0.85)
       .map((r) => ({ ...r, progress: r.progress + 0.25 }));
     const curPow = computeQuickSquadPower(next);
-    currentRoamers = spawnRegionWarbands(next.nodes, next.activeRegionId, currentRoamers, next.rank, curPow);
+    currentRoamers = spawnRegionWarbands(
+      next.nodes,
+      next.activeRegionId,
+      currentRoamers,
+      next.rank,
+      curPow,
+      next.tribes,
+      next.buildings
+    );
     next.roamingEntities = currentRoamers;
 
     // Autonomous Living World Diplomacy Simulation (every 2-3 days independent beyliks/empires act!)
@@ -1612,6 +1708,12 @@ export function travelToNode(state: GameState, targetNodeId: string): GameState 
 
   const travel = getDistanceTravelDetails(next, distNorm);
   next = advanceDay(next, travel.phases);
+  if (target.marketPrices) {
+    next.knownMarketPrices = {
+      ...(next.knownMarketPrices || {}),
+      [target.id]: { nodeName: target.name, day: next.day, prices: { ...target.marketPrices } },
+    };
+  }
   next.logs = addLog(
     next,
     `${target.name} konumuna ulaşıldı (${travel.label}).`,
@@ -1633,6 +1735,12 @@ export function enterSettlement(state: GameState, nodeId: string): GameState {
     ...state,
     playerMapPos: null,
     insideNodeId: nodeId,
+    knownMarketPrices: node.marketPrices
+      ? {
+          ...(state.knownMarketPrices || {}),
+          [node.id]: { nodeName: node.name, day: state.day, prices: { ...node.marketPrices } },
+        }
+      : state.knownMarketPrices,
   };
   next = syncRankAndQuests(next);
   return next;
@@ -2240,6 +2348,29 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
       }
     }
 
+    if (e.spawnEliteChallenger) {
+      const regNodes = next.nodes.filter((n) => n.regionId === next.activeRegionId);
+      if (regNodes.length >= 2) {
+        const a = regNodes[0];
+        const b = regNodes[regNodes.length - 1];
+        const pow = Math.max(260, Math.round(computeQuickSquadPower(next) * 1.12));
+        const challenger: RoamingEntity = {
+          id: `roam_sultan_chal_${Date.now()}`,
+          kind: 'patrol',
+          faction: 'enemy',
+          regionId: next.activeRegionId,
+          name: 'Büyük Beylik Meydan Okuma Alayı',
+          power: pow,
+          fromNodeId: a.id,
+          toNodeId: b.id,
+          progress: 0.45,
+          speed: 0.011,
+          isElite: true,
+        };
+        next.roamingEntities = [...(next.roamingEntities || []), challenger];
+      }
+    }
+
     next.logs = addLog(next, `${e.logText}${extraEffectNote}`, (e.moral || 0) < 0 ? 'warn' : 'good');
   }
 
@@ -2361,12 +2492,28 @@ function applyHeavyDefeatPenalties(
   captivityDays: number;
 } {
   const next: GameState = { ...state };
-  const akceLossPct = preTier === 'kilpayi_maglubiyet' ? 0.26 : preTier === 'agir_yenilgi' ? 0.55 : 0.42;
-  const azikLossPct = preTier === 'kilpayi_maglubiyet' ? 0.22 : preTier === 'agir_yenilgi' ? 0.45 : 0.35;
-  const moralLoss = preTier === 'kilpayi_maglubiyet' ? 12 : preTier === 'agir_yenilgi' ? 28 : 20;
-  const cargoLossPct = preTier === 'kilpayi_maglubiyet' ? 0.35 : preTier === 'agir_yenilgi' ? 0.75 : 0.55;
-  const baseDeathChance = preTier === 'kilpayi_maglubiyet' ? 0.26 : preTier === 'agir_yenilgi' ? 0.45 : 0.36;
-  const captureChance = preTier === 'kilpayi_maglubiyet' ? 0.16 : preTier === 'agir_yenilgi' ? 0.42 : 0.28;
+  const diffMult = (DIFFICULTY_DEFS[state.difficulty || 'normal'] || DIFFICULTY_DEFS.normal).defeatLossMult;
+  const akceLossPct = Math.min(
+    0.72,
+    (preTier === 'kilpayi_maglubiyet' ? 0.26 : preTier === 'agir_yenilgi' ? 0.55 : 0.42) * diffMult
+  );
+  const azikLossPct = Math.min(
+    0.65,
+    (preTier === 'kilpayi_maglubiyet' ? 0.22 : preTier === 'agir_yenilgi' ? 0.45 : 0.35) * diffMult
+  );
+  const moralLoss = Math.round((preTier === 'kilpayi_maglubiyet' ? 12 : preTier === 'agir_yenilgi' ? 28 : 20) * diffMult);
+  const cargoLossPct = Math.min(
+    0.85,
+    (preTier === 'kilpayi_maglubiyet' ? 0.35 : preTier === 'agir_yenilgi' ? 0.75 : 0.55) * diffMult
+  );
+  const baseDeathChance = Math.min(
+    0.55,
+    (preTier === 'kilpayi_maglubiyet' ? 0.26 : preTier === 'agir_yenilgi' ? 0.45 : 0.36) * diffMult
+  );
+  const captureChance = Math.min(
+    0.5,
+    (preTier === 'kilpayi_maglubiyet' ? 0.16 : preTier === 'agir_yenilgi' ? 0.42 : 0.28) * diffMult
+  );
 
   const akceDelta = -Math.round(next.akce * akceLossPct);
   const azikDelta = -Math.min(next.azik, Math.max(3, Math.round(next.azik * azikLossPct)));
@@ -2597,7 +2744,8 @@ export function resolveBattleOutcome(
     const namMult =
       (resultTier === 'mutlak_zafer' ? 1.2 : resultTier === 'pirus_zaferi' ? 0.8 : 1.0) *
       0.78 *
-      (next.beylikTraits?.includes('demir_intikam') ? 1.15 : 1.0);
+      (next.beylikTraits?.includes('demir_intikam') ? 1.15 : 1.0) *
+      (DIFFICULTY_DEFS[next.difficulty || 'normal']?.namMult || 1.0);
     const moralGain =
       (resultTier === 'mutlak_zafer' ? 16 : resultTier === 'pirus_zaferi' ? 3 : 12) +
       (next.beylikTraits?.includes('bagimsiz_sancak') ? 5 : 0);
@@ -2984,10 +3132,12 @@ export function claimQuestReward(state: GameState, questId: string): GameState {
   const q = state.quests.find((item) => item.id === questId);
   if (!q || !q.completed || q.claimed) return state;
 
+  const diffNamMult = DIFFICULTY_DEFS[state.difficulty || 'normal']?.namMult || 1.0;
+  const awardedNam = Math.round(q.rewardNam * diffNamMult);
   let next: GameState = {
     ...state,
     akce: state.akce + q.rewardAkce,
-    nam: state.nam + q.rewardNam,
+    nam: state.nam + awardedNam,
     moral: Math.min(100, nextMoral(state.moral, 8)),
     quests: state.quests.map((item) => (item.id === questId ? { ...item, claimed: true } : item)),
   };
@@ -3424,7 +3574,8 @@ export function resolveSkirmishOutcome(
     const namMult =
       (resultTier === 'mutlak_zafer' ? 1.2 : resultTier === 'pirus_zaferi' ? 0.8 : 1.0) *
       0.72 *
-      (next.beylikTraits?.includes('demir_intikam') ? 1.15 : 1.0);
+      (next.beylikTraits?.includes('demir_intikam') ? 1.15 : 1.0) *
+      (DIFFICULTY_DEFS[next.difficulty || 'normal']?.namMult || 1.0);
     const moralGain =
       (resultTier === 'mutlak_zafer' ? 12 : resultTier === 'pirus_zaferi' ? 2 : 8) +
       (next.beylikTraits?.includes('bagimsiz_sancak') ? 5 : 0);

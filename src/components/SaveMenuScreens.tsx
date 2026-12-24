@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { SCENE_ASSETS } from '../data/worldData';
+import { DIFFICULTY_DEFS, SCENE_ASSETS } from '../data/worldData';
+import { DifficultyId } from '../types/game';
 import {
   formatSavedTime,
   SaveSlotId,
@@ -27,7 +28,7 @@ interface MainMenuScreenProps {
   muted: boolean;
   onToggleMute: () => void;
   onContinue: (slotId: SaveSlotId) => void;
-  onStartNew: (slotId: SaveSlotId, playerName: string) => void;
+  onStartNew: (slotId: SaveSlotId, playerName: string, difficulty: DifficultyId) => void;
   onDeleteSlot: (slotId: SaveSlotId) => void;
 }
 
@@ -42,6 +43,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
 }) => {
   const [creatingSlot, setCreatingSlot] = useState<SaveSlotId | null>(null);
   const [nameInput, setNameInput] = useState('Alptekin');
+  const [difficultyInput, setDifficultyInput] = useState<DifficultyId>('normal');
   const [confirmDelete, setConfirmDelete] = useState<SaveSlotId | null>(null);
 
   const lastSlot = lastSlotId ? slots[lastSlotId] : null;
@@ -51,7 +53,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
     if (!creatingSlot) return;
     const cleanName = nameInput.trim() || 'Alptekin';
     sound.playSave();
-    onStartNew(creatingSlot, cleanName);
+    onStartNew(creatingSlot, cleanName, difficultyInput);
     setCreatingSlot(null);
   };
 
@@ -133,6 +135,28 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                         autoFocus
                       />
                     </label>
+                    <div className="diff-picker">
+                      <span className="diff-label">Zorluk Seçimi:</span>
+                      <div className="diff-chips">
+                        {(['easy', 'normal', 'hard'] as DifficultyId[]).map((did) => {
+                          const d = DIFFICULTY_DEFS[did];
+                          return (
+                            <button
+                              key={did}
+                              type="button"
+                              className={`wager-chip ${difficultyInput === did ? 'active' : ''}`}
+                              onClick={() => {
+                                sound.playClick();
+                                setDifficultyInput(did);
+                              }}
+                            >
+                              {d.icon} {d.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <small className="diff-hint">{DIFFICULTY_DEFS[difficultyInput].summary}</small>
+                    </div>
                     <button type="submit" className="btn-primary full">
                       Sefere Başla
                     </button>
@@ -148,7 +172,8 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                     onClick={() => {
                       sound.playClick();
                       setConfirmDelete(null);
-                      setNameInput(slotId === 1 ? 'Alptekin' : slotId === 2 ? 'Osman' : 'Ertuğrul');
+                      setNameInput(slotId === 1 ? 'Alptekin' : slotId === 2 ? 'Tuğrul' : 'Baybars');
+                      setDifficultyInput('normal');
                       setCreatingSlot(slotId);
                     }}
                   >
@@ -171,6 +196,11 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                         <span className="slot-num">YUVA {slotId}</span>
                         <strong>{info.playerName}</strong>
                         <span className="slot-rank">{info.rankTitle}</span>
+                        {info.difficulty && info.difficulty !== 'normal' && (
+                          <span className="slot-rank">
+                            {DIFFICULTY_DEFS[info.difficulty].icon} {DIFFICULTY_DEFS[info.difficulty].label}
+                          </span>
+                        )}
                       </div>
                       <small className="slot-meta">
                         Gün {info.day} {info.seasonIcon} • {info.locationName} • 🪙 {info.akce} • ⚔️ {info.soldierCount}

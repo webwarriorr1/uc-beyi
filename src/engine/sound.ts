@@ -282,6 +282,22 @@ function addMehterZil(out: Float32Array, startSec: number, durSec: number, gain:
   }
 }
 
+/** Subtle continuous warm Anatolian fifth drone pad (keeps ambient loops rich & seamless) */
+function addWarmDrone(out: Float32Array, rootFreq: number, gain: number) {
+  const len = out.length;
+  const fifth = rootFreq * 1.498;
+  for (let n = 0; n < len; n++) {
+    const t = n / SR;
+    // Gentle breathing swell that wraps cleanly at loop boundaries
+    const swell = 0.72 + 0.28 * Math.sin((2 * Math.PI * n) / len);
+    const s =
+      Math.sin(2 * Math.PI * rootFreq * t) * 0.52 +
+      Math.sin(2 * Math.PI * fifth * t) * 0.28 +
+      Math.sin(2 * Math.PI * rootFreq * 2 * t) * 0.14;
+    out[n] += s * swell * gain;
+  }
+}
+
 /** Seamless warm hall/valley reverb */
 function applyWrapReverb(buf: Float32Array, wet = 0.28) {
   const len = buf.length;
@@ -336,9 +352,10 @@ function renderSceneVariant(scene: AmbienceScene, variant: 0 | 1 | 2, weather: W
     addFluteNote(out, 8.4 * beat, G3, 3.0 * beat, 0.14, 'ney');
     addFluteNote(out, 11.8 * beat, F3, 1.8 * beat, 0.12, 'ney');
     addFluteNote(out, 13.6 * beat, D3, 2.6 * beat, 0.14, 'ney');
-    // Subtle deep Bendir heartbeat
+    // Subtle deep Bendir heartbeat + warm seamless Kopuz drone pad
     [0, 8].forEach((b) => addFrameDrum(out, b * beat, 'dum', 0.15));
     [4, 12].forEach((b) => addFrameDrum(out, b * beat, 'kos', 0.11));
+    addWarmDrone(out, D2, 0.055);
     applyWrapReverb(out, 0.44);
     return out;
   }
@@ -347,6 +364,7 @@ function renderSceneVariant(scene: AmbienceScene, variant: 0 | 1 | 2, weather: W
   if (scene === 'map') {
     const total = Math.floor(14.0 * SR);
     const out = new Float32Array(total);
+    addWarmDrone(out, variant === 2 ? G2 : variant === 1 ? A2 : D2, 0.045);
 
     if (variant === 0) {
       // Track 1: Bozkır Ney & Vadi Kuşları
@@ -418,6 +436,7 @@ function renderSceneVariant(scene: AmbienceScene, variant: 0 | 1 | 2, weather: W
       [0.4, 0.52, 1.9, 3.1, 3.24, 4.8, 6.2, 7.6, 7.72, 9.3, 10.9, 12.4, 14.1].forEach((sec, i) => {
         if (sec < total / SR) addWoodCrackle(out, sec, 0.16 + (i % 3) * 0.04);
       });
+      addWarmDrone(out, G2, 0.04);
       applyWrapReverb(out, 0.3);
       return out;
     }
@@ -717,6 +736,8 @@ class SoundEngine {
 
   private marchTimer: number | null = null;
   private marchStep = 0;
+  private rotateTimer: number | null = null;
+  private musicBus: BiquadFilterNode | null = null;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -1003,7 +1024,27 @@ class SoundEngine {
     this.startSceneTrack(nextScene, weather, sceneChanged);
   }
 
+  private getMusicBus(ctx: AudioContext): AudioNode {
+    if (this.musicBus) return this.musicBus;
+    // Gentle analog warmth low-pass so looped Anatolian instruments never sound brittle
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 6400;
+    lp.Q.value = 0.55;
+    lp.connect(ctx.destination);
+    this.musicBus = lp;
+    return lp;
+  }
+
+  private clearRotateTimer() {
+    if (this.rotateTimer !== null) {
+      window.clearTimeout(this.rotateTimer);
+      this.rotateTimer = null;
+    }
+  }
+
   private stopMusic(fadeSec = 0.35) {
+    this.clearRotateTimer();
     this.currentPlayingKey = null;
     if (!this.activeSource || !this.activeGain) return;
     const oldSrc = this.activeSource;
@@ -1051,17 +1092,27 @@ class SoundEngine {
     src.loop = true;
 
     const gain = ctx.createGain();
-    const targetVol = scene === 'battle' ? 0.34 : scene === 'city' ? 0.25 : 0.28;
+    const targetVol = scene === 'battle' ? 0.33 : scene === 'city' ? 0.24 : 0.28;
     const now = ctx.currentTime;
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(targetVol, now + 0.8);
+    gain.gain.linearRampToValueAtTime(targetVol, now + 1.15);
 
     src.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getMusicBus(ctx));
     src.start(now);
 
     this.activeSource = src;
     this.activeGain = gain;
+
+    // Smoothly rotate to the next authentic track in this scene every ~28s so long sessions stay fresh!
+    this.clearRotateTimer();
+    if (scene !== 'menu') {
+      this.rotateTimer = window.setTimeout(() => {
+        if (!this._muted && this.scene === scene) {
+          this.startSceneTrack(scene, this.weather, true);
+        }
+      }, 28000);
+    }
   }
 
   private playSnippet(pcm: Float32Array, volume = 0.5) {

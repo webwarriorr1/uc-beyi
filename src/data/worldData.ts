@@ -7,6 +7,7 @@ import {
   ConsumableDef,
   ConsumableId,
   DecreeId,
+  DifficultyId,
   EquipmentItem,
   MapNode,
   PortraitKey,
@@ -1097,6 +1098,51 @@ export const INITIAL_TRIBES: Record<TribeId, TribeState> = {
   },
 };
 
+export const DIFFICULTY_DEFS: Record<
+  DifficultyId,
+  {
+    id: DifficultyId;
+    label: string;
+    icon: string;
+    enemyPowerMult: number;
+    namMult: number;
+    defeatLossMult: number;
+    startAkceBonus: number;
+    summary: string;
+  }
+> = {
+  easy: {
+    id: 'easy',
+    label: 'Rahat',
+    icon: '🌿',
+    enemyPowerMult: 0.85,
+    namMult: 1.0,
+    defeatLossMult: 0.7,
+    startAkceBonus: 45,
+    summary: '+45 başlangıç Akçesi • Düşman gücü -%15 • Daha hafif yenilgi bedeli',
+  },
+  normal: {
+    id: 'normal',
+    label: 'Uç Beyi',
+    icon: '⚔️',
+    enemyPowerMult: 1.0,
+    namMult: 1.0,
+    defeatLossMult: 1.0,
+    startAkceBonus: 0,
+    summary: 'Dengeli standart Anadolu seferi deneyimi',
+  },
+  hard: {
+    id: 'hard',
+    label: 'Demir İrade',
+    icon: '🔥',
+    enemyPowerMult: 1.18,
+    namMult: 1.2,
+    defeatLossMult: 1.18,
+    startAkceBonus: 0,
+    summary: 'Düşman gücü +%18 • Çetin kuşatmalar • Tüm zafer & görevlerden +%20 Nam',
+  },
+};
+
 export const DECREE_DEFS: Record<
   DecreeId,
   { id: DecreeId; title: string; icon: string; durationDays: number; summary: string }
@@ -1741,6 +1787,47 @@ export const INITIAL_QUESTS: Quest[] = [
     rewardNam: 80,
     rewardItemId: 'bey_kugusu',
     unlockAfterQuestId: 'main_4_iznik',
+    accepted: false,
+    completed: false,
+    claimed: false,
+  },
+  {
+    id: 'main_6_sultan_unify',
+    category: 'main',
+    title: 'Bölüm XI: Anadolu’da Tek Hakimiyet',
+    giverName: 'Aksakallı Dede',
+    giverRole: 'Uç Beyliği Başdanışmanı',
+    giverNodeId: 'player_oba',
+    portrait: 'bilge',
+    description: 'Uç Beyi oldun ama Anadolu’da hâlâ düşman kaleleri ve rakip beyliklerin gölgesi duruyor! Büyük Anadolu Sultanlığına giden yolda en az 6 düşman yerleşkesini/kalesini sancağın altına alarak tüm sınırları birleştir.',
+    shortObjective: 'Toplam 6 düşman yerleşkesini fethet',
+    kind: 'conquer_count',
+    targetCount: 6,
+    progress: 0,
+    rewardAkce: 550,
+    rewardNam: 140,
+    unlockAfterQuestId: 'main_5_final',
+    accepted: false,
+    completed: false,
+    claimed: false,
+  },
+  {
+    id: 'main_7_sultan_crown',
+    category: 'main',
+    title: 'Bölüm XII: Anadolu Sultanlığı Cülusu',
+    giverName: 'Pir Umur Dede',
+    giverRole: 'Ahilik & Erenler Ocağı Piri',
+    giverNodeId: 'player_oba',
+    portrait: 'bilge',
+    description: 'Tüm Anadolu senin adını anıyor! Namını, hazineni, obanı ve zaferlerini zirveye taşıyarak «Anadolu Sultanı» makamına yüksel — o gün bütün beylikler önünde eğilecek!',
+    shortObjective: 'Anadolu Sultanı (6. Aşama) rütbesine ulaş',
+    kind: 'reach_rank',
+    targetRankId: 'sultan',
+    targetCount: 1,
+    progress: 0,
+    rewardAkce: 1000,
+    rewardNam: 200,
+    unlockAfterQuestId: 'main_6_sultan_unify',
     accepted: false,
     completed: false,
     claimed: false,

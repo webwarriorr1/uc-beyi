@@ -7,6 +7,7 @@ import {
   CENGNAME_BOOK_IDS,
   COMPANIONS,
   CONSUMABLES,
+  DIFFICULTY_DEFS,
   EMPTY_CONSUMABLES,
   EQUIPMENT_CATALOG,
   GARRISON_SPECS,
@@ -765,7 +766,7 @@ export const CharacterSheet: React.FC<{
               <div className="item-head">
                 <strong>🔥 Dirlik Durumu: {dirlikFx.label} ({state.moral}/100)</strong>
                 <span className="lv-pill" style={{ color: dirlikFx.color, borderColor: dirlikFx.color }}>
-                  {dirlikFx.combatMult >= 1 ? `+${Math.round((dirlikFx.combatMult - 1) * 100)}% Güç` : `${Math.round((dirlikFx.combatMult - 1) * 100)}% Güç`}
+                  {DIFFICULTY_DEFS[state.difficulty || 'normal'].icon} {DIFFICULTY_DEFS[state.difficulty || 'normal'].label}
                 </span>
               </div>
               <p className="item-desc">{dirlikFx.summary}</p>
@@ -2253,6 +2254,25 @@ export const MarketSheet: React.FC<{
                         ? { txt: 'PAHALI 💰', cls: 'rich' }
                         : { txt: 'NORMAL', cls: 'norm' };
 
+                  // Trade Ledger comparison against other visited markets!
+                  const knownEntries = Object.entries(state.knownMarketPrices || {}).filter(
+                    ([nid]) => nid !== node.id
+                  );
+                  let bestSell: { name: string; price: number; profit: number } | null = null;
+                  let bestBuy: { name: string; price: number } | null = null;
+                  for (const [, entry] of knownEntries) {
+                    const p = entry.prices[gid];
+                    if (typeof p !== 'number') continue;
+                    const estSellThere = Math.round(p * 0.94 * sellBonus);
+                    const profit = estSellThere - buyPrice;
+                    if (profit >= 4 && (!bestSell || profit > bestSell.profit)) {
+                      bestSell = { name: entry.nodeName, price: estSellThere, profit };
+                    }
+                    if (p + 4 < rawPrice && (!bestBuy || p < bestBuy.price)) {
+                      bestBuy = { name: entry.nodeName, price: p };
+                    }
+                  }
+
                   return (
                     <div key={gid} className="item-card compact">
                       <div className="item-head">
@@ -2286,9 +2306,38 @@ export const MarketSheet: React.FC<{
                           </button>
                         </div>
                       </div>
+                      {(bestSell || bestBuy) && (
+                        <small className="ledger-inline-hint">
+                          {bestSell
+                            ? `📜 Kârlı Satış: ${bestSell.name} (~${bestSell.price}🪙 • +${bestSell.profit}🪙 kâr)`
+                            : `📜 Daha Ucuz: ${bestBuy!.name} (~${bestBuy!.price}🪙)`}
+                        </small>
+                      )}
                     </div>
                   );
                 })}
+
+                {/* Compact Visited Markets Price Ledger */}
+                {Object.keys(state.knownMarketPrices || {}).length > 0 && (
+                  <>
+                    <div className="section-label">📜 Tüccar Fiyat Defteri (Ziyaret Edilen Pazarlar)</div>
+                    <div className="item-card compact ledger-box">
+                      {Object.entries(state.knownMarketPrices || {}).map(([nid, rec]) => (
+                        <div key={nid} className="ledger-row">
+                          <strong>
+                            {rec.nodeName}
+                            {nid === node.id ? ' (Buradasın)' : ''}
+                          </strong>
+                          <small>
+                            {(Object.keys(TRADE_GOODS) as TradeGoodId[])
+                              .map((gid) => `${TRADE_GOODS[gid].icon}${rec.prices[gid] ?? '-'}`)
+                              .join(' • ')}
+                          </small>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
               </>
             )}
           </div>

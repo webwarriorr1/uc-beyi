@@ -1,4 +1,4 @@
-import { GameState } from '../types/game';
+import { DifficultyId, GameState } from '../types/game';
 import { EMPTY_CONSUMABLES, INITIAL_QUESTS, RANKS, SEASON_INFO } from '../data/worldData';
 import { ensureCompanionsInSoldiers, rollWeatherForSeason, spawnRegionWarbands, syncRankAndQuests } from './gameLogic';
 
@@ -14,6 +14,7 @@ export interface SaveSlotSummary {
   locationName: string;
   akce: number;
   soldierCount: number;
+  difficulty?: DifficultyId;
   savedAt: number; // epoch ms
   autoSaved: boolean;
 }
@@ -45,6 +46,7 @@ export function buildSlotSummary(
     locationName: curNode?.name || 'Senin Oban',
     akce: state.akce,
     soldierCount: state.soldiers.length,
+    difficulty: state.difficulty || 'normal',
     savedAt: Date.now(),
     autoSaved,
   };
@@ -117,6 +119,12 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
     if (parsed.state.activeDecree === undefined) {
       parsed.state.activeDecree = null;
     }
+    if (!parsed.state.difficulty) {
+      parsed.state.difficulty = 'normal';
+    }
+    if (!parsed.state.knownMarketPrices) {
+      parsed.state.knownMarketPrices = {};
+    }
     if (parsed.state.tribes?.yaylaci?.beyName === 'Selcan Hatun') {
       parsed.state.tribes.yaylaci.beyName = 'Aybüke Hatun';
     }
@@ -141,12 +149,15 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
       lordName: n.lordName === 'Selcan Hatun' ? 'Aybüke Hatun' : n.lordName,
       enemyTitle: n.enemyTitle ? n.enemyTitle.replace(/ə/g, 'i') : n.enemyTitle,
     }));
-    // Ensure live rank-scaled enemy warbands exist on loaded saves too!
+    // Ensure live rank-scaled enemy & friendly patrols exist on loaded saves too!
     parsed.state.roamingEntities = spawnRegionWarbands(
       parsed.state.nodes,
       parsed.state.activeRegionId,
       parsed.state.roamingEntities || [],
-      parsed.state.rank
+      parsed.state.rank,
+      60,
+      parsed.state.tribes,
+      parsed.state.buildings
     );
     if (typeof parsed.state.roamingBattlesWon !== 'number') {
       parsed.state.roamingBattlesWon = 0;

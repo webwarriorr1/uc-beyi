@@ -3,6 +3,7 @@ import { BattleCombatStats, BattleFormation, GameState, MapNode, SkirmishTarget,
 import { computeQuickSquadPower, getAlliancePressureInfo, getDirlikEffects } from '../engine/gameLogic';
 import {
   BATTLEFIELD_ASSETS,
+  DIFFICULTY_DEFS,
   getEnemyFactionVisuals,
   getRankDef,
   hasReachedRank,
@@ -114,8 +115,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
   const rawEnemyPower = node?.enemyPower || skirmish?.enemyPower || 48;
   const rawEnemyCount = node?.enemyCount || skirmish?.enemyCount || 5;
   const isFortress = targetTerrain === 'kale' || node?.type === 'fortress';
+  const diffMult = DIFFICULTY_DEFS[state.difficulty || 'normal']?.enemyPowerMult || 1.0;
   // Ensure even older saves with lower fortress stats get authentic challenging castle garrisons!
-  const enemyPower = isFortress ? Math.max(rawEnemyPower, 240) : rawEnemyPower;
+  const baseEnemyPower = isFortress ? Math.max(rawEnemyPower, 240) : rawEnemyPower;
+  const enemyPower = Math.max(20, Math.round(baseEnemyPower * diffMult));
   const enemyRawCount = isFortress ? Math.max(rawEnemyCount, 12) : rawEnemyCount;
   const enemyFaction = getEnemyFactionVisuals(targetName, node?.type);
   const battlefieldBg = pickBattlefieldBackground(
@@ -2004,6 +2007,207 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         stageRef.current.bgSrc === BATTLEFIELD_ASSETS.steppeRain ||
         stageRef.current.bgSrc === BATTLEFIELD_ASSETS.siegeKeep ||
         stageRef.current.bgSrc === BATTLEFIELD_ASSETS.campAssault;
+
+      // ================= FORTRESS SIEGE ARCHITECTURE, BATTERING RAM & GATE INTEGRITY =================
+      if (isFortress) {
+        const curStageIdx = stageRef.current.index;
+        const aliveEnemiesNow = fightersRef.current.filter((f) => f.side === 'enemy' && f.hp > 0);
+        const curEnemyHpSum = aliveEnemiesNow.reduce((acc, f) => acc + f.hp, 0);
+        const maxEnemyHpSum = Math.max(1, initMaxEnemyHpRef.current);
+        const gateRatio = Math.max(0, Math.min(1, curEnemyHpSum / maxEnemyHpSum));
+
+        if (curStageIdx === 0) {
+          // Stage 0: Outer Stone Fortress Wall, Crenellations, Fortified Gate, Battlement Archers & Koçbaşı!
+          const wallX = w * 0.81;
+          const wallTop = h * 0.2;
+          const wallBot = groundTop + groundH * 0.92;
+          const wallW = w - wallX;
+
+          // Stone Curtain Wall
+          const stoneG = ctx.createLinearGradient(wallX, 0, w, 0);
+          stoneG.addColorStop(0, '#44403c');
+          stoneG.addColorStop(0.35, '#57534e');
+          stoneG.addColorStop(1, '#292524');
+          ctx.fillStyle = stoneG;
+          ctx.fillRect(wallX, wallTop, wallW, wallBot - wallTop);
+
+          // Stone masonry courses
+          ctx.strokeStyle = 'rgba(20, 16, 12, 0.42)';
+          ctx.lineWidth = 1;
+          for (let y = wallTop + 14; y < wallBot; y += 14) {
+            ctx.beginPath();
+            ctx.moveTo(wallX, y);
+            ctx.lineTo(w, y);
+            ctx.stroke();
+          }
+
+          // Top Crenellations / Battlements along the wall crest
+          ctx.fillStyle = '#57534e';
+          for (let x = wallX - 2; x < w; x += 18) {
+            ctx.fillRect(x, wallTop - 13, 11, 14);
+          }
+
+          // Archer silhouettes perched on battlements (glow bright when Tower Volley is charging!)
+          const volleyCharging = !!towerChargeRef.current;
+          for (let i = 0; i < 3; i++) {
+            const ax = wallX + 12 + i * 20;
+            const ay = wallTop - 12;
+            ctx.fillStyle = volleyCharging ? '#f97316' : '#1c1917';
+            ctx.beginPath();
+            ctx.arc(ax, ay - 6, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillRect(ax - 2.5, ay - 3, 5, 8);
+            // Tiny drawn bow silhouette
+            ctx.strokeStyle = volleyCharging ? '#fde047' : '#d6d3d1';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(ax - 4, ay - 2, 5, Math.PI * 0.65, Math.PI * 1.35);
+            ctx.stroke();
+          }
+
+          // Flickering Wall Torches
+          const torchFlicker = 0.75 + 0.25 * Math.sin(now * 0.015);
+          [wallTop + 26, groundTop + groundH * 0.14].forEach((ty) => {
+            const tg = ctx.createRadialGradient(wallX + 6, ty, 2, wallX + 6, ty, 18 * torchFlicker);
+            tg.addColorStop(0, 'rgba(253, 224, 71, 0.92)');
+            tg.addColorStop(0.5, 'rgba(249, 115, 22, 0.45)');
+            tg.addColorStop(1, 'rgba(249, 115, 22, 0)');
+            ctx.fillStyle = tg;
+            ctx.beginPath();
+            ctx.arc(wallX + 6, ty, 18 * torchFlicker, 0, Math.PI * 2);
+            ctx.fill();
+          });
+
+          // Fortified Arched Oak & Iron Gate
+          const gateY = groundTop + groundH * 0.34;
+          const gateH = groundH * 0.48;
+          const gateW = 24;
+          ctx.fillStyle = '#3b2414';
+          ctx.beginPath();
+          ctx.roundRect(wallX - 4, gateY, gateW, gateH, [10, 10, 0, 0]);
+          ctx.fill();
+          ctx.strokeStyle = '#78716c';
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+          // Iron bands & progressive damage cracks on the gate!
+          ctx.strokeStyle = '#1c1917';
+          ctx.lineWidth = 1.8;
+          for (let b = 0; b < 3; b++) {
+            const by = gateY + gateH * (0.28 + b * 0.25);
+            ctx.beginPath();
+            ctx.moveTo(wallX - 3, by);
+            ctx.lineTo(wallX + gateW - 5, by);
+            ctx.stroke();
+          }
+          if (gateRatio < 0.75) {
+            ctx.strokeStyle = gateRatio < 0.35 ? '#f97316' : '#0c0a09';
+            ctx.lineWidth = gateRatio < 0.35 ? 2.2 : 1.4;
+            ctx.beginPath();
+            ctx.moveTo(wallX + 2, gateY + gateH * 0.25);
+            ctx.lineTo(wallX + 10, gateY + gateH * 0.48);
+            ctx.lineTo(wallX + 4, gateY + gateH * 0.72);
+            ctx.stroke();
+          }
+
+          // Gate Integrity Bar Pill right above the gate
+          const gatePct = Math.round(gateRatio * 100);
+          const barW = 58;
+          const barX = wallX - 18;
+          const barY = gateY - 22;
+          ctx.fillStyle = 'rgba(15, 11, 8, 0.85)';
+          ctx.beginPath();
+          ctx.roundRect(barX, barY, barW, 16, 6);
+          ctx.fill();
+          ctx.fillStyle = gateRatio > 0.5 ? '#f59e0b' : '#ef4444';
+          ctx.beginPath();
+          ctx.roundRect(barX + 3, barY + 11, (barW - 6) * gateRatio, 3.2, 2);
+          ctx.fill();
+          ctx.font = '800 8.5px Inter, sans-serif';
+          ctx.fillStyle = '#fef3c7';
+          ctx.textAlign = 'center';
+          ctx.fillText(`🏰 Kapı %${gatePct}`, barX + barW / 2, barY + 8.5);
+
+          // Animated Wooden Koçbaşı (Battering Ram) rhythmically slamming the gate!
+          const ramCycle = (now * 0.0026) % (Math.PI * 2);
+          const ramThrust = Math.pow(Math.max(0, Math.sin(ramCycle)), 3);
+          const ramBaseX = wallX - 58 + ramThrust * 20;
+          const ramY = gateY + gateH * 0.58;
+
+          // Ram shadow
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+          ctx.beginPath();
+          ctx.ellipse(ramBaseX + 18, ramY + 13, 26, 6, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Protective wooden canopy roof over Koçbaşı
+          ctx.fillStyle = '#5c3a21';
+          ctx.strokeStyle = '#29170b';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(ramBaseX - 6, ramY - 12);
+          ctx.lineTo(ramBaseX + 34, ramY - 16);
+          ctx.lineTo(ramBaseX + 38, ramY - 3);
+          ctx.lineTo(ramBaseX - 8, ramY - 1);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Heavy iron-tipped battering log inside the frame
+          ctx.fillStyle = '#78350f';
+          ctx.fillRect(ramBaseX - 4, ramY - 2, 42, 7);
+          ctx.fillStyle = '#cbd5e1';
+          ctx.beginPath();
+          ctx.moveTo(ramBaseX + 38, ramY - 3);
+          ctx.lineTo(ramBaseX + 46, ramY + 1.5);
+          ctx.lineTo(ramBaseX + 38, ramY + 6);
+          ctx.closePath();
+          ctx.fill();
+
+          // Spoked timber wheels
+          [ramBaseX + 4, ramBaseX + 26].forEach((wx) => {
+            ctx.fillStyle = '#451a03';
+            ctx.strokeStyle = '#92400e';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.arc(wx, ramY + 9, 6.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          });
+
+          // Emit wood/stone impact sparks right as the Koçbaşı strikes the gate!
+          if (ramThrust > 0.92 && Math.random() < 0.35 && !pausedRef.current) {
+            sparksRef.current.push({
+              x: 0.8,
+              y: 0.56,
+              vx: -0.06 - Math.random() * 0.06,
+              vy: -0.05 - Math.random() * 0.06,
+              life: 0.32,
+              color: Math.random() < 0.5 ? '#fde047' : '#d6b88d',
+              size: 2.5 + Math.random() * 2,
+            });
+          }
+        } else {
+          // Stages 1 & 2 (Inner Courtyard & Tekfur Keep): Upper Stone Battlements & Flickering Siege Braziers!
+          const rimY = Math.max(24, groundTop - 18);
+          ctx.fillStyle = 'rgba(41, 37, 36, 0.72)';
+          ctx.fillRect(0, rimY, w, 14);
+          ctx.fillStyle = 'rgba(68, 64, 60, 0.82)';
+          for (let x = 8; x < w; x += 28) {
+            ctx.fillRect(x, rimY - 8, 14, 9);
+          }
+          const brazierPulse = 0.75 + 0.25 * Math.sin(now * 0.013);
+          [w * 0.2, w * 0.52, w * 0.84].forEach((bx) => {
+            const bgFlame = ctx.createRadialGradient(bx, rimY - 4, 2, bx, rimY - 4, 18 * brazierPulse);
+            bgFlame.addColorStop(0, 'rgba(253, 224, 71, 0.88)');
+            bgFlame.addColorStop(0.55, 'rgba(239, 68, 68, 0.38)');
+            bgFlame.addColorStop(1, 'rgba(239, 68, 68, 0)');
+            ctx.fillStyle = bgFlame;
+            ctx.beginPath();
+            ctx.arc(bx, rimY - 4, 18 * brazierPulse, 0, Math.PI * 2);
+            ctx.fill();
+          });
+        }
+      }
 
       // Visual Shield Wall Barrier Line (visibly changes cyan -> amber -> cracks as durability drops!)
       const liveInfPlayer = fightersRef.current.filter(

@@ -1,6 +1,7 @@
 export type Season = 'ilkbahar' | 'yaz' | 'sonbahar' | 'kis';
 export type TimeOfDay = 'sabah' | 'ogle' | 'aksam' | 'gece';
 export type WeatherType = 'acik' | 'yagmur' | 'sis' | 'kar' | 'tipi' | 'sicak';
+export type DifficultyId = 'easy' | 'normal' | 'hard';
 
 export type RegionId = 'bati_uc' | 'ic_bozkir' | 'kuzey_sinir';
 
@@ -203,7 +204,8 @@ export interface RoamingEntity {
   progress: number; // 0..1
   speed: number;
   isElite?: boolean;
-  faction?: 'neutral' | 'enemy';
+  faction?: 'neutral' | 'enemy' | 'ally';
+  tribeId?: TribeId;
   supplyTargetNodeId?: string;
   cargoGoodId?: TradeGoodId;
 }
@@ -325,9 +327,12 @@ export interface Quest {
     | 'reach_squad_size'
     | 'reach_nam'
     | 'win_battles'
-    | 'hoard_akce';
+    | 'hoard_akce'
+    | 'conquer_count'
+    | 'reach_rank';
   targetNodeId?: string;
   targetBuildingId?: BuildingId;
+  targetRankId?: RankId;
   targetCount: number;
   progress: number;
   rewardAkce: number;
@@ -417,6 +422,7 @@ export interface DialogueChoice {
     grantTrait?: BeylikTraitId;
     weakenEnemyNodes?: { nodeIds: string[]; pct: number };
     spawnTreasureCaravan?: boolean;
+    spawnEliteChallenger?: boolean;
     logText: string;
   };
 }
@@ -507,6 +513,7 @@ export interface LogEntry {
 
 export interface GameState {
   started: boolean;
+  difficulty?: DifficultyId;
   day: number;
   season: Season;
   timeOfDay: TimeOfDay;
@@ -597,7 +604,11 @@ export interface GameState {
   lastAutoClaimedQuest?: { title: string; akce: number; nam: number; itemName?: string; ts: number } | null;
   logs: LogEntry[];
 
-  // Settings
+  // Settings & Trade Ledger
+  knownMarketPrices?: Record<
+    string,
+    { nodeName: string; day: number; prices: Partial<Record<TradeGoodId, number>> }
+  >;
   muted: boolean;
   pipMode: boolean;
 }

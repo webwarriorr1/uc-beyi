@@ -857,7 +857,15 @@ export function buildQuestCompletionDialogue(state: GameState, q: Quest): Dialog
       break;
     case 'main_5_final':
       reaction =
-        `"Noyan dağıldı, baban Bey Sungur’un iki yarım mührü yeniden tek bir sancakta birleşti! Artık kimsenin gölgesinde değil, kendi adaletin ve kılıcınla Anadolu’nun Uç Beyisin ${state.playerName}!"`;
+        `"Noyan dağıldı, baban Bey Sungur’un iki yarım mührü yeniden tek bir sancakta birleşti! Artık kimsenin gölgesinde değil, kendi adaletin ve kılıcınla Anadolu’nun Uç Beyisin ${state.playerName}! Şimdi önünde son büyük taht var: Anadolu Sultanlığı!"`;
+      break;
+    case 'main_6_sultan_unify':
+      reaction =
+        `"Altı kale ve sancak artık senin tuğunu taşıyor ${state.playerName}! Bizans’ın da Moğol’un da omurgası kırıldı — bütün Anadolu senin Sultanlığını ilan etmeni bekliyor!"`;
+      break;
+    case 'main_7_sultan_crown':
+      reaction =
+        `"Selam olsun Büyük Anadolu Sultanı ${state.playerName}! Küllenmiş bir ocaktan doğan sancağın artık bütün Anadolu’ya adalet ve kudret saçıyor — adın asırlar boyu destanlarda anılacak!"`;
       break;
     case 'npc_hasan_letter':
       eventVisual = 'envoy';
@@ -2444,6 +2452,59 @@ export function rollTurningPointEvent(state: GameState): { milestoneId: string; 
               allTribesRelationDelta: 18,
               activateDecree: 'demir_seferi',
               logText: 'Otağdan büyük direniş çağrısı yaptın: tüm birlik iyileşti, İmar Fermanı ilan edildi!',
+            },
+          },
+        ],
+      },
+    };
+  }
+
+  // 5. Post-Uç Beyi Endgame: Great Beyliks Sultanate Challenge (Unlocks once Uç Beyi!)
+  if (!seen.includes('tp_sultan_challenge') && rankIdx >= 4) {
+    return {
+      milestoneId: 'tp_sultan_challenge',
+      event: {
+        id: 'tp_sultan_challenge',
+        title: '👑 SULTANLIK İMTİHANI — Büyük Anadolu Beylikleri',
+        speakerName: 'Germiyan & Karaman Ulu Heyeti',
+        speakerRole: 'Büyük Anadolu Beylikleri',
+        portrait: 'komutan',
+        sceneKind: 'divan',
+        divanGuestTag: '👑 ANADOLU SULTANLIĞI YOLUNDA BÜYÜK İMTİHAN',
+        text:
+          `"Ulu Uç Beyim ${state.playerName}, Kızıl Bozkır’ı ve Tekfurları dize getirdin — ama Anadolu Sultanlığı tacı kolay verilmez! Germiyan ve Karaman beyleri ya büyük bir Anadolu Toyu kurup ittifakla birleşmeni, ya da meydanda en seçkin alaylarına karşı kudretini ispatlamanı ister!"`,
+        choices: [
+          {
+            id: 'tp_sultan_feast',
+            label: '🤝 Büyük Anadolu Toyu Kur & Beylikleri Birleştir (-180 Akçe)',
+            hint: '+90 Nam, Germiyan +35, Karaman +35, Tüm Obalar +25 İlişki, 10g Kervan Yasası!',
+            tone: 'diplomatic',
+            disabled: state.akce < 180,
+            action: 'event_effect',
+            effect: {
+              akce: -180,
+              nam: 90,
+              moral: 18,
+              factionId: 'germiyan',
+              factionRelationDelta: 35,
+              allTribesRelationDelta: 25,
+              activateDecree: 'kervan_koruma',
+              logText: '👑 Büyük Anadolu Toyu kuruldu! Germiyan, Karaman ve tüm obalar Sultanlık yolunda sana el verdi (+90 Nam)!',
+            },
+          },
+          {
+            id: 'tp_sultan_duel_army',
+            label: '⚔️ Kılıçla İspatla — Meydan Okuma Alayını Çağır!',
+            hint: 'Haritada seçkin «Büyük Beylik Meydan Okuma Alayı» belirir • 8g Seferberlik • +65 Nam & +1 Cengname!',
+            tone: 'bold',
+            action: 'event_effect',
+            effect: {
+              nam: 65,
+              moral: 14,
+              giveConsumableId: 'cengname_komuta',
+              activateDecree: 'seferberlik',
+              spawnEliteChallenger: true,
+              logText: '⚔️ Büyük Beyliklere meydan okudun! Haritada «Büyük Beylik Meydan Okuma Alayı» belirdi!',
             },
           },
         ],

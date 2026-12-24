@@ -70,6 +70,7 @@ import {
   COMPANIONS,
   CONSUMABLES,
   DAYS_PER_SEASON,
+  DIFFICULTY_DEFS,
   GARRISON_SPECS,
   RANKS,
   REGIONS,
@@ -86,6 +87,7 @@ import {
   BuildingId,
   CompanionId,
   DialogueChoice,
+  DifficultyId,
   EquipmentItem,
   GameState,
   MapNode,
@@ -814,6 +816,51 @@ export function App() {
           },
         };
       });
+    } else if (entity.faction === 'ally') {
+      sound.playQuestAccept();
+      setState((s) => ({
+        ...s,
+        activeDialogue: {
+          id: `roam_ally_${entity.id}_${s.day}`,
+          title: `🛡️ ${entity.name}`,
+          speakerName: entity.tribeId ? `${s.tribes[entity.tribeId]?.name} Kolbaşısı` : 'Sancak Devriyesi Komutanı',
+          speakerRole: 'Dost Sınır Devriyesi',
+          portrait: 'komutan',
+          eventVisual: 'envoy',
+          text: `"Selam olsun ${s.playerName}! ${entity.name} olarak yolları eşkıyalardan temizliyoruz (Güç: ${entity.power}). Birliğin için biraz azık paylaşalım mı, yoksa ortak moral nidasıyla yola devam mı edelim?"`,
+          choices: [
+            {
+              id: 'ally_patrol_morale',
+              label: '🔥 Omuz Omuza Selamlaş & Dinçleş',
+              hint: '+6 Dirlik • Tüm askerlere +12 Can',
+              tone: 'diplomatic',
+              action: 'event_effect',
+              effect: {
+                moral: 6,
+                partialHeal: 12,
+                logText: `${entity.name} ile selamlaştın — birlik moral buldu (+6 Dirlik, +12 Can)!`,
+              },
+            },
+            {
+              id: 'ally_patrol_food',
+              label: '🍞 Yol Erzağı Paylaş',
+              hint: '+4 Azık, +3 Dirlik',
+              tone: 'quest',
+              action: 'event_effect',
+              effect: {
+                azik: 4,
+                moral: 3,
+                logText: `${entity.name} yol erzağından pay verdi (+4 Azık, +3 Dirlik)!`,
+              },
+            },
+            {
+              id: 'ally_patrol_bye',
+              label: 'Nöbetiniz mübarek olsun, yola devam!',
+              action: 'close',
+            },
+          ],
+        },
+      }));
     } else {
       if (intercepted) sound.playAlert();
       else sound.playHorn();
@@ -842,11 +889,13 @@ export function App() {
     const estTravel = getDistanceTravelDetails(state, dist);
     const estMs = Math.max(1200, Math.round((dist / (0.18 * playerMapSpeedMult)) * 1000));
     const actionLabel =
-      entity.kind === 'caravan'
-        ? entity.faction === 'enemy'
-          ? 'İkmal kervanına baskın'
-          : 'Kervana yaklaşılıyor'
-        : 'Takip ediliyor';
+      entity.faction === 'ally'
+        ? 'Dost birliğe yaklaşılıyor'
+        : entity.kind === 'caravan'
+          ? entity.faction === 'enemy'
+            ? 'İkmal kervanına baskın'
+            : 'Kervana yaklaşılıyor'
+          : 'Takip ediliyor';
     setActiveMarch({
       fromX: playerOrigin.x,
       fromY: playerOrigin.y,
@@ -1141,11 +1190,19 @@ export function App() {
   const handleContinueSlot = (slotId: SaveSlotId) => {
     const loaded = loadFromSlot(slotId);
     if (!loaded) return;
-    // Top up roaming enemy density cleanly for existing saves so the map immediately feels alive!
+    // Top up roaming enemy & friendly patrol density cleanly for existing saves!
     const pow = computeQuickSquadPower(loaded);
     let populatedRoamers = loaded.roamingEntities || [];
     (['bati_uc', 'ic_bozkir', 'kuzey_sinir'] as RegionId[]).forEach((rid) => {
-      populatedRoamers = spawnRegionWarbands(loaded.nodes, rid, populatedRoamers, loaded.rank, pow);
+      populatedRoamers = spawnRegionWarbands(
+        loaded.nodes,
+        rid,
+        populatedRoamers,
+        loaded.rank,
+        pow,
+        loaded.tribes,
+        loaded.buildings
+      );
     });
     const hydrated: GameState = { ...loaded, roamingEntities: populatedRoamers };
     runTransition(
@@ -1165,18 +1222,24 @@ export function App() {
     );
   };
 
-  const handleStartNewInSlot = (slotId: SaveSlotId, playerName: string) => {
+  const handleStartNewInSlot = (
+    slotId: SaveSlotId,
+    playerName: string,
+    difficulty: DifficultyId = 'normal'
+  ) => {
+    const baseInit = createInitialState(difficulty);
     const fresh: GameState = {
-      ...createInitialState(),
+      ...baseInit,
       started: true,
       playerName,
-      soldiers: createInitialState().soldiers.map((s) =>
+      soldiers: baseInit.soldiers.map((s) =>
         s.isHero ? { ...s, name: `${playerName} (Sen)` } : s
       ),
     };
+    const dDef = DIFFICULTY_DEFS[difficulty] || DIFFICULTY_DEFS.normal;
     runTransition(
       'SANCAK AÇILIYOR',
-      `${playerName} için yeni Anadolu seferi başlıyor...`,
+      `${playerName} için yeni Anadolu seferi (${dDef.icon} ${dDef.label}) başlıyor...`,
       () => {
         setActiveSlot(slotId);
         setState(fresh);
@@ -1732,30 +1795,35 @@ export function App() {
               {activeSelectedRoaming && mapView === 'region' && !activeMarch && (() => {
                 const { entity, normX, normY } = activeSelectedRoaming;
                 const isCaravan = entity.kind === 'caravan';
+                const isAllyPatrol = entity.faction === 'ally';
                 const isEnemyCaravan = isCaravan && entity.faction === 'enemy';
-                const isEnemyUnit = !isCaravan || isEnemyCaravan;
+                const isEnemyUnit = !isAllyPatrol && (!isCaravan || isEnemyCaravan);
                 const dist = Math.hypot(normX - playerOrigin.x, normY - playerOrigin.y);
                 const estTravel = getDistanceTravelDetails(state, dist);
                 const cargoLabel = entity.cargoGoodId ? TRADE_GOODS[entity.cargoGoodId]?.name : null;
-                const strengthHint = !isEnemyUnit
-                  ? `Tüccar kafilesi${cargoLabel ? ` • Yük: ${cargoLabel}` : ''} — ticaret, refakat veya baskın yapılabilir.`
-                  : squadPower >= entity.power * 1.22
-                    ? 'Senden zayıf görünüyor — yaklaştığında kaçmaya çalışabilir!'
-                    : entity.power >= squadPower * 1.15
-                      ? 'Senden güçlü bir birlik — dikkatli ol, üzerine yürüyebilir!'
-                      : 'Güçleriniz birbirine yakın — çetin bir çarpışma olabilir.';
+                const strengthHint = isAllyPatrol
+                  ? 'Sancağına dost devriye — sınır yollarında eşkıyaları kovalıyor; yaklaşıp selamlaşabilir ve yol erzağı/moral alabilirsin.'
+                  : !isEnemyUnit
+                    ? `Tüccar kafilesi${cargoLabel ? ` • Yük: ${cargoLabel}` : ''} — ticaret, refakat veya baskın yapılabilir.`
+                    : squadPower >= entity.power * 1.22
+                      ? 'Senden zayıf görünüyor — yaklaştığında kaçmaya çalışabilir!'
+                      : entity.power >= squadPower * 1.15
+                        ? 'Senden güçlü bir birlik — dikkatli ol, üzerine yürüyebilir!'
+                        : 'Güçleriniz birbirine yakın — çetin bir çarpışma olabilir.';
                 return (
                   <div className="node-popover">
                     <div className="pop-head">
                       <div>
-                        <span className={`pop-badge ${isEnemyUnit ? 'enemy' : 'neutral'}`}>
-                          {isEnemyCaravan
-                            ? '🏴 Düşman İkmal Kervanı'
-                            : isCaravan
-                              ? '🐪 Tüccar Kervanı'
-                              : entity.isElite
-                                ? '⚔️ Seçkin Düşman Birliği'
-                                : '⚔️ Gezgin Düşman Birliği'}
+                        <span className={`pop-badge ${isEnemyUnit ? 'enemy' : isAllyPatrol ? 'player' : 'neutral'}`}>
+                          {isAllyPatrol
+                            ? '🛡️ Dost / Müttefik Devriyesi'
+                            : isEnemyCaravan
+                              ? '🏴 Düşman İkmal Kervanı'
+                              : isCaravan
+                                ? '🐪 Tüccar Kervanı'
+                                : entity.isElite
+                                  ? '⚔️ Seçkin Düşman Birliği'
+                                  : '⚔️ Gezgin Düşman Birliği'}
                         </span>
                         <h3>{entity.name}</h3>
                       </div>
@@ -1771,9 +1839,9 @@ export function App() {
                     </div>
                     <p className="pop-desc">{strengthHint}</p>
                     <div className="pop-meta">
-                      {isEnemyUnit && (
+                      {(isEnemyUnit || isAllyPatrol) && (
                         <span>
-                          ⚔️ Birlik Gücü: <strong>{entity.power}</strong> • Senin Gücün: <strong>{squadPower}</strong>
+                          {isAllyPatrol ? '🛡️' : '⚔️'} Birlik Gücü: <strong>{entity.power}</strong> • Senin Gücün: <strong>{squadPower}</strong>
                         </span>
                       )}
                       <span>⏳ Tahmini Yol: <strong>{estTravel.label}</strong></span>
@@ -1784,11 +1852,13 @@ export function App() {
                         onClick={handleConfirmRoamingMarch}
                       >
                         <Compass size={15} />{' '}
-                        {isEnemyCaravan
-                          ? `Buraya Yönel — Baskın (${estTravel.label})`
-                          : isCaravan
-                            ? `Buraya Yönel — Kervana Ulaş (${estTravel.label})`
-                            : `Buraya Yönel — Takip Et (${estTravel.label})`}
+                        {isAllyPatrol
+                          ? `Buraya Yönel — Selamlaş (${estTravel.label})`
+                          : isEnemyCaravan
+                            ? `Buraya Yönel — Baskın (${estTravel.label})`
+                            : isCaravan
+                              ? `Buraya Yönel — Kervana Ulaş (${estTravel.label})`
+                              : `Buraya Yönel — Takip Et (${estTravel.label})`}
                       </button>
                     </div>
                   </div>
