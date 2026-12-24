@@ -9,6 +9,7 @@ import {
   claimQuestReward,
   completeUcBeyiFinale,
   computeQuickSquadPower,
+  conveneObaDivan,
   createInitialState,
   enterSettlement,
   equipItem,
@@ -27,6 +28,7 @@ import {
   launchPlayerCaravan,
   leaveSettlement,
   performCampAction,
+  postponePendingDivan,
   promoteSoldier,
   recruitCompanion,
   recruitSoldier,
@@ -1477,32 +1479,64 @@ export function App() {
                 </button>
               )}
 
-              {/* ROYAL DIVAN COUNCIL & TURNING POINT ALERT */}
-              {state.pendingDivan && !state.activeRaid && !activeMarch && !selectedNode && !activeSelectedRoaming && (
-                <div className="divan-alert-bar">
-                  <div className="raid-text">
-                    <strong>
-                      {state.pendingDivan.id.startsWith('tp_')
-                        ? `✨ ${state.pendingDivan.title}`
-                        : '📜 DİVAN TOPLANTISI BEKLİYOR!'}
-                    </strong>
-                    <small>{state.pendingDivan.speakerName} huzuruna çıktı — fermanını ver!</small>
+              {/* ROYAL DIVAN COUNCIL & TURNING POINT ALERT — CONVENED INSIDE YOUR OWN OBA'S BEY OTAĞI! */}
+              {state.pendingDivan && !state.activeRaid && !activeMarch && !selectedNode && !activeSelectedRoaming && (() => {
+                const daysLeft = state.pendingDivanDeadlineDay
+                  ? Math.max(1, state.pendingDivanDeadlineDay - state.day)
+                  : null;
+                const atOwnOba =
+                  state.activeRegionId === 'bati_uc' &&
+                  state.currentNodeId === 'player_oba' &&
+                  !inOpenField;
+                const inHomeRegion = state.activeRegionId === 'bati_uc';
+                return (
+                  <div className="divan-alert-bar">
+                    <div className="raid-text">
+                      <strong>
+                        {state.pendingDivan.id.startsWith('tp_')
+                          ? `✨ OBADA DÖNÜM NOKTASI!`
+                          : '📜 OBADA DİVAN BEKLİYOR!'}
+                        {daysLeft !== null ? ` (⏳ ${daysLeft}g)` : ''}
+                      </strong>
+                      <small>
+                        {state.pendingDivan.speakerName} Bey Otağı’nda bekliyor — obana dönüp divanı topla (+10 Nam, +5 Dirlik)!
+                      </small>
+                    </div>
+                    <div className="raid-btns">
+                      <button
+                        className="btn-sm primary"
+                        onClick={() => {
+                          if (atOwnOba) {
+                            handleEnterNode('player_oba');
+                          } else if (inHomeRegion) {
+                            sound.playClick();
+                            setMapView('region');
+                            setSelectedNodeId('player_oba');
+                          } else {
+                            sound.playClick();
+                            setSelectedNodeId(null);
+                            setMapView('anatolia');
+                            flashSaveToast('⛺ Obana dönmek için Batı Uç Boyu’na geç!', 2600);
+                          }
+                        }}
+                      >
+                        {atOwnOba ? 'Otağa Gir' : inHomeRegion ? 'Obaya Git' : 'Anadolu →'}
+                      </button>
+                      <button
+                        className="btn-sm secondary"
+                        title="Ulakla 5 gün ertele"
+                        onClick={() => {
+                          sound.playClick();
+                          setState((s) => postponePendingDivan(s));
+                          flashSaveToast('🐎 Ulak gönderildi: Obadaki Divan +5 gün ertelendi', 2400);
+                        }}
+                      >
+                        +5g
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    className="btn-sm primary"
-                    onClick={() => {
-                      sound.playGate();
-                      setState((s) => ({
-                        ...s,
-                        activeDialogue: s.pendingDivan || null,
-                        pendingDivan: null,
-                      }));
-                    }}
-                  >
-                    {state.pendingDivan.id.startsWith('tp_') ? 'Görüş' : 'Divanı Aç'}
-                  </button>
-                </div>
-              )}
+                );
+              })()}
 
               {/* CONTEXTUAL NODE POPOVER WHEN USER TAPS A SETTLEMENT */}
               {selectedNode && mapView === 'region' && (
@@ -2144,6 +2178,12 @@ export function App() {
                 durationMs: 2400,
                 onComplete: () => setState((s) => launchPlayerCaravan(s)),
               });
+            }}
+            onConveneDivan={() => {
+              sound.playGate();
+              setSheet(null);
+              setState((s) => conveneObaDivan(s));
+              flashSaveToast('🏛️ Otağ Divanı kendi obanda toplandı (+10 Nam, +5 Dirlik)!', 2800);
             }}
             onClose={() => setSheet(null)}
           />

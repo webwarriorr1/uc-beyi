@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   BEYLIK_CHARTERS,
+  BEYLIK_TRAIT_DEFS,
   BUILDINGS,
   CARAVAN_COST,
   CENGNAME_BOOK_IDS,
@@ -29,6 +30,7 @@ import {
   getDailyPassiveIncome,
   getDailyUpkeep,
   getDirlikEffects,
+  getEffectiveRecruitCost,
   getForgeCost,
   getObaStageName,
   getPromotableSoldiersCount,
@@ -478,17 +480,27 @@ export const UcBeyiFinaleModal: React.FC<{
           </div>
           <h2>UÇ BEYİ {state.playerName.toLocaleUpperCase('tr-TR')}</h2>
           <div className="rankup-arrow">
-            <span>🔥 Ataların Kadim Hayali Gerçek Oldu</span>
+            <span>🔥 İki Yarım Mühür Birleşti — Kendi Efsanen Doğdu</span>
           </div>
         </div>
 
         {step === 'ceremony' ? (
           <div className="scroll-list" style={{ maxHeight: '54vh' }}>
             <p className="rankup-quote" style={{ textAlign: 'left', fontStyle: 'normal', lineHeight: 1.5 }}>
-              Küllenmiş bir oba ateşinin başında, yalın bir kılıç ve iki yiğitle çıktığın yol bugün Anadolu’ya mührünü vurdu.{' '}
-              <strong>Atalarının Horasan’dan bu uç boylarına taşıdığı o büyük hayal</strong> — dağınık Türkmen boylarını tek sancakta birleştiren, mazlumu koruyup zalime geçit vermeyen sarsılmaz bir{' '}
-              <strong>Uç Beyliği</strong> — artık senin adınla anılıyor!
+              On yıl önceki karanlık baskından geriye kalan küllenmiş ocaktan, kan kardeşin Demirkan ve yalın bir kılıçla çıktığın yol bugün Anadolu’ya mührünü vurdu.{' '}
+              <strong>Baban Bey Sungur’un ikiye bölünen Uç Mührü yeniden birleşti</strong>; ihanet ortaya çıkarıldı ve artık bu topraklarda kimsenin gölgesinde değil, kendi kararlarınla yükselen sarsılmaz bir{' '}
+              <strong>Uç Beyliği</strong> senin adınla anılıyor!
             </p>
+            {(state.beylikTraits || []).length > 0 && (
+              <div className="res-highlight good" style={{ fontSize: 11 }}>
+                🏛️ Yol Boyunca Mühürlediğin Kalıcı Yeminler:{' '}
+                <strong>
+                  {(state.beylikTraits || [])
+                    .map((tid) => `${BEYLIK_TRAIT_DEFS[tid]?.icon || ''} ${BEYLIK_TRAIT_DEFS[tid]?.title || tid}`)
+                    .join(' • ')}
+                </strong>
+              </div>
+            )}
 
             <div className="chronicle-section stagger-1">
               <div className="chronicle-title">📜 DESTAN ÖZETİN</div>
@@ -762,7 +774,31 @@ export const CharacterSheet: React.FC<{
                   {activeCharter.icon} <strong>{activeCharter.title}:</strong> {activeCharter.bonus}
                 </div>
               )}
+              {state.activeDecree && (
+                <div className="res-highlight info" style={{ fontSize: 11, marginTop: 4 }}>
+                  {state.activeDecree.icon} <strong>Aktif Otağ Fermanı: {state.activeDecree.title}</strong> (⏳ {state.activeDecree.daysRemaining}g) — {state.activeDecree.summary}
+                </div>
+              )}
             </div>
+
+            {/* Permanent Beylik Oaths / Traits from Story Turning Points */}
+            {(state.beylikTraits || []).length > 0 && (
+              <div className="item-card hero-card">
+                <div className="item-head">
+                  <strong>🏛️ Beylik Mührün & Kalıcı Yeminlerin</strong>
+                  <span className="lv-pill">{(state.beylikTraits || []).length} Kalıcı</span>
+                </div>
+                {(state.beylikTraits || []).map((tid) => {
+                  const td = BEYLIK_TRAIT_DEFS[tid];
+                  if (!td) return null;
+                  return (
+                    <div key={tid} className="res-highlight good" style={{ fontSize: 11, marginTop: 3 }}>
+                      {td.icon} <strong>{td.title}:</strong> {td.bonus}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Next Rank Multi-Milestone Tracker */}
             <div className="item-card">
@@ -1178,8 +1214,9 @@ export const ObaSheet: React.FC<{
   state: GameState;
   onUpgrade: (id: BuildingId) => void;
   onLaunchCaravan: () => void;
+  onConveneDivan?: () => void;
   onClose: () => void;
-}> = ({ state, onUpgrade, onLaunchCaravan, onClose }) => {
+}> = ({ state, onUpgrade, onLaunchCaravan, onConveneDivan, onClose }) => {
   const income = getDailyPassiveIncome(state);
   const upkeep = getDailyUpkeep(state);
   const caravans = state.caravans || [];
@@ -1226,6 +1263,37 @@ export const ObaSheet: React.FC<{
         </div>
 
         <div className="scroll-list">
+          {state.pendingDivan && onConveneDivan && (
+            <div className="item-card ready-card hero-card">
+              <div className="item-head">
+                <div className="item-title">
+                  <span className="emoji">{state.pendingDivan.id.startsWith('tp_') ? '✨' : '📜'}</span>
+                  <div>
+                    <strong>{state.pendingDivan.title}</strong>
+                    <small>
+                      {state.pendingDivan.speakerName} Bey Otağı’nda seni bekliyor!
+                      {state.pendingDivanDeadlineDay
+                        ? ` • ⏳ ${Math.max(1, state.pendingDivanDeadlineDay - state.day)} gün`
+                        : ''}
+                    </small>
+                  </div>
+                </div>
+                <button className="btn-sm primary" onClick={onConveneDivan}>
+                  📜 Divanı Topla!
+                </button>
+              </div>
+              <small style={{ color: '#86efac', fontSize: 11 }}>
+                🏛️ Otağda bizzat divan toplama prestiji: <strong>+10 Nam, +5 Dirlik</strong> + kalıcı ferman/mühür kararları!
+              </small>
+            </div>
+          )}
+
+          {state.activeDecree && (
+            <div className="res-highlight info" style={{ fontSize: 11.5 }}>
+              {state.activeDecree.icon} <strong>Aktif Ferman ({state.activeDecree.daysRemaining}g kaldı): {state.activeDecree.title}</strong> — {state.activeDecree.summary}
+            </div>
+          )}
+
           {otagNotBuiltYet && (
             <div className="res-highlight good" style={{ fontSize: 11.5 }}>
               ❗ <strong>Bey Otağı Henüz Kurulmadı:</strong> Meydandaki ünlem (!) bu yapıyı işaret eder — aşağıdan ilk <strong>Bey Otağı</strong> inşaatını başlatarak bölük kapasiteni (+2) ve günlük vergini aç!
@@ -1281,7 +1349,9 @@ export const ObaSheet: React.FC<{
                 ? activeBuilds.slice(0, queueIdx + 1).reduce((sum, item) => sum + item.daysRemaining, 0)
                 : 0;
             const nextSpec = !isMax ? def.levels[lv] : null;
-            const bDisc = state.companions?.includes('balaban') ? 0.85 : 1.0;
+            const bDisc =
+              (state.companions?.includes('balaban') ? 0.85 : 1.0) *
+              (state.activeDecree?.id === 'demir_seferi' ? 0.8 : 1.0);
             const cAkce = nextSpec ? Math.round(nextSpec.costAkce * bDisc) : 0;
             const cKereste =
               nextSpec && nextSpec.costKereste > 0
@@ -2011,7 +2081,9 @@ export const MarketSheet: React.FC<{
   const discount =
     (tribe?.tradePact ? 0.82 : 1.0) *
     (yunusActive ? 0.88 : 1.0) *
-    (1 - rankDef.marketDiscount);
+    (1 - rankDef.marketDiscount) *
+    (state.activeDecree?.id === 'kervan_koruma' ? 0.85 : 1.0) *
+    (state.beylikTraits?.includes('kervan_ittifaki') ? 0.9 : 1.0);
   const sellBonus = yunusActive ? 1.15 : 1.0;
   const { used: cargoUsed, cap: cargoCap } = getCargoWeightAndCap(state);
   const cargoFull = cargoUsed + 2 > cargoCap;
@@ -2283,7 +2355,7 @@ export const RecruitSheet: React.FC<{
 
   const handleRecruitClick = (rid: SoldierRole) => {
     const def = SOLDIER_ROLES[rid];
-    const cost = getRecruitCost(rid, isOwnOba);
+    const cost = getEffectiveRecruitCost(state, rid, isOwnOba);
     onRecruit(rid, isOwnOba);
     setLastRecruitedRole(rid);
     const key = Date.now();
@@ -2348,7 +2420,7 @@ export const RecruitSheet: React.FC<{
           {recruitableRoles.map((rid) => {
             const def = SOLDIER_ROLES[rid];
             const unitMeta = getUnitTypeMeta(rid);
-            const cost = getRecruitCost(rid, isOwnOba);
+            const cost = getEffectiveRecruitCost(state, rid, isOwnOba);
             const rankLocked = !hasReachedRank(state.rank, def.minRank);
             const reqRankDef = def.minRank ? getRankDef(def.minRank) : null;
             const bldLocked =

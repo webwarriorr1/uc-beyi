@@ -110,6 +110,22 @@ export type BuildingId = 'otag' | 'kisla' | 'demirci' | 'ahir' | 'sifahane' | 'a
 export type TribeId = 'bozok' | 'kizilkaya' | 'yaylaci';
 export type CompanionId = 'turgut' | 'lokman' | 'kaya' | 'yunus' | 'balaban' | 'gokce';
 export type WorldFactionId = 'germiyan' | 'karaman' | 'bizans' | 'ilhanli' | 'selcuklu' | 'ahiler';
+export type DecreeId = 'seferberlik' | 'kervan_koruma' | 'halk_adaleti' | 'demir_seferi';
+export type BeylikTraitId =
+  | 'adalet_ocagi'
+  | 'demir_intikam'
+  | 'birlik_cagrisi'
+  | 'bagimsiz_sancak'
+  | 'kervan_ittifaki';
+
+export interface ActiveDecree {
+  id: DecreeId;
+  title: string;
+  icon: string;
+  summary: string;
+  daysRemaining: number;
+  totalDays: number;
+}
 
 export interface WorldFaction {
   id: WorldFactionId;
@@ -397,6 +413,10 @@ export interface DialogueChoice {
     removeRoamingId?: string;
     unlockTacticId?: BattleFormation;
     damageSquad?: number;
+    activateDecree?: DecreeId;
+    grantTrait?: BeylikTraitId;
+    weakenEnemyNodes?: { nodeIds: string[]; pct: number };
+    spawnTreasureCaravan?: boolean;
     logText: string;
   };
 }
@@ -552,7 +572,10 @@ export interface GameState {
   };
   unlockedTactics?: BattleFormation[];
   pendingDivan?: DialogueEvent | null;
+  pendingDivanDeadlineDay?: number | null;
   lastDivanDay?: number;
+  activeDecree?: ActiveDecree | null;
+  beylikTraits?: BeylikTraitId[];
 
   // Stats
   battlesWon: number;

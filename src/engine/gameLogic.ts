@@ -1,11 +1,13 @@
 import {
   BEYLIK_CHARTERS,
+  BEYLIK_TRAIT_DEFS,
   BOOK_TACTIC_ORDER,
   BUILDINGS,
   CARAVAN_COST,
   COMPANIONS,
   CONSUMABLES,
   DAYS_PER_SEASON,
+  DECREE_DEFS,
   EMPTY_CONSUMABLES,
   EQUIPMENT_CATALOG,
   GARRISON_SPECS,
@@ -113,8 +115,12 @@ export function createCompanionSoldier(cid: CompanionId): Soldier {
 export function ensureCompanionsInSoldiers(state: GameState): GameState {
   const owned = state.companions || ['turgut'];
   let changed = false;
-  // Tag legacy Turgut soldier entries with companionId if missing
+  // Tag legacy Turgut soldier entries with companionId and sync display name ('Demirkan')
   const soldiers = state.soldiers.map((s) => {
+    if (s.companionId === 'turgut' && s.name === 'Turgut') {
+      changed = true;
+      return { ...s, name: COMPANIONS.turgut.name };
+    }
     if (!s.companionId && (s.isCompanion || s.name === 'Turgut')) {
       const matched = (Object.keys(COMPANIONS) as CompanionId[]).find(
         (cid) => COMPANIONS[cid].name === s.name || (cid === 'turgut' && s.name === 'Turgut')
@@ -123,6 +129,7 @@ export function ensureCompanionsInSoldiers(state: GameState): GameState {
         changed = true;
         return {
           ...s,
+          name: COMPANIONS[matched].name,
           isCompanion: true,
           companionId: matched,
           isNonCombatant: !COMPANIONS[matched].isCombatant,
@@ -150,6 +157,19 @@ export function ensureCompanionsInSoldiers(state: GameState): GameState {
 export function getRecruitCost(role: SoldierRole, fromOwnOba = false): number {
   const base = SOLDIER_ROLES[role].recruitCost;
   return fromOwnOba ? Math.max(15, Math.round(base * 0.85)) : base;
+}
+
+/** Recruit cost factoring in active Beylik Decrees (Seferberlik / Halk Adaleti) & permanent Traits (Adalet Ocağı)! */
+export function getEffectiveRecruitCost(
+  state: GameState,
+  role: SoldierRole,
+  fromOwnOba = false
+): number {
+  let cost = getRecruitCost(role, fromOwnOba);
+  if (state.activeDecree?.id === 'seferberlik') cost *= 0.75;
+  if (fromOwnOba && state.activeDecree?.id === 'halk_adaleti') cost *= 0.8;
+  if (state.beylikTraits?.includes('adalet_ocagi')) cost *= 0.9;
+  return Math.max(12, Math.round(cost));
 }
 
 export function getPromotableSoldiersCount(state: GameState): number {
@@ -622,7 +642,10 @@ export function createInitialState(): GameState {
     lastTournamentDay: 0,
     unlockedTactics: ['hucum'],
     pendingDivan: null,
+    pendingDivanDeadlineDay: null,
     lastDivanDay: 0,
+    activeDecree: null,
+    beylikTraits: [],
 
     battlesWon: 0,
     roamingBattlesWon: 0,
@@ -634,18 +657,18 @@ export function createInitialState(): GameState {
 
     activeDialogue: {
       id: 'intro_briefing',
-      title: '1299 — Ataların Kadim Vasiyeti',
+      title: 'Küllerdeki Sır — Bey Sungur’un Yarım Kalan Yemini',
       speakerName: 'Aksakallı Dede',
       speakerRole: 'Oba İhtiyarı',
       portrait: 'bilge',
       text:
-        '"Dinle evlat... Atalarımız Horasan’dan bu uç boylarına göçerken yüreklerinde tek bir büyük hayal taşıdı: dağılmış Türkmen obalarını tek sancak altında toplamak, mazlumu koruyup zulmü kırmak ve bu topraklarda asırlar boyu sönmeyecek adaletli bir Uç Beyliği kurmak!\n\n' +
-        'Selçuklu’nun gölgesi çekilirken Tekfurlar kalelere kapandı, haramiler yolları kesti. Atalarının yaktığı ocaktan geriye şu küllenmiş ateş, kılıcın ve sana inanan iki yiğit — sadık yoldaşın Turgut ile bir kemankeş — kaldı. Önce Söğüt’e yürü, yavaş yavaş bölüğünü büyüt, obanı dirilt; sabır ve kılıçla atalarının hayalini gerçeğe dönüştür!"',
+        '"Dinle evlat... On yıl önce baban Bey Sungur’un otağı gece yarısı yakıldığında herkes bunu sıradan bir eşkıya baskını sandı. Oysa ben biliyorum: o gece babanın iki parçalı Uç Mührü ortadan kayboldu ve geçidi düşmana sınırın içinden biri açtı!\n\n' +
+        'Küllenen ocaktan geriye şu kılıç, o geceden sağ çıkan kan kardeşin Demirkan ve bir kemankeş kaldı. Söğüt’teki Subaşı Hasan Bey yıllardır babanın ocağına ihanet edenlere dair mühim bir sırrı saklar — önce Söğüt’e yürü ve Hasan Bey’le yüz yüze görüş; gerçek hikâyen şimdi başlıyor!"',
       choices: [
         {
           id: 'start_adventure',
-          label: 'Ataların Hayali Yarım Kalmayacak! (Yola Çık)',
-          hint: 'Turgut ve kemankeşinle sancağını açıyorsun...',
+          label: 'O Gecenin Sırrını Çözeceğim! (Yola Çık)',
+          hint: 'Demirkan ve kemankeşinle sancağını açıyorsun...',
           tone: 'quest',
           action: 'close',
         },
@@ -811,9 +834,16 @@ export function getDailyUpkeep(state: GameState): { akce: number; azik: number; 
   const weatherMult = WEATHER_INFO[state.weather || 'acik'].foodMult;
   const ahirDiscount = state.buildings.ahir >= 3 ? 0.65 : state.buildings.ahir === 2 ? 0.8 : 1.0;
   const ambarWinterShield = state.season === 'kis' && state.buildings.ambar >= 3 ? 0.78 : 1.0;
+  const decreeFoodMult = state.activeDecree?.id === 'seferberlik' ? 1.2 : 1.0;
   const rawFood = Math.max(
     1,
-    state.soldiers.length * 1.05 * seasonMult * (0.7 + weatherMult * 0.3) * ahirDiscount * ambarWinterShield
+    state.soldiers.length *
+      1.05 *
+      seasonMult *
+      (0.7 + weatherMult * 0.3) *
+      ahirDiscount *
+      ambarWinterShield *
+      decreeFoodMult
   );
   const kereste = state.season === 'kis' || state.weather === 'tipi' ? 1 : 0;
   return { akce, azik: Math.ceil(rawFood), kereste };
@@ -875,19 +905,29 @@ export function getDailyPassiveIncome(state: GameState): {
     azik += 4;
   }
 
-  // Own Trade Caravans income (boosted +25% by Tüccar Yunus!)
+  // Own Trade Caravans income (boosted by Tüccar Yunus, Kervan Koruma Decree & Kervan İttifakı Trait!)
   const yunusMult = state.companions?.includes('yunus') ? 1.25 : 1.0;
+  const caravanDecreeMult = state.activeDecree?.id === 'kervan_koruma' ? 1.3 : 1.0;
+  const caravanTraitMult = state.beylikTraits?.includes('kervan_ittifaki') ? 1.25 : 1.0;
   for (const cv of state.caravans || []) {
     if (cv.active) {
-      akce += Math.round(cv.dailyAkce * yunusMult);
+      akce += Math.round(cv.dailyAkce * yunusMult * caravanDecreeMult * caravanTraitMult);
       azik += cv.dailyAzik;
     }
   }
 
-  // Dirlik (Morale) & Beylik Charter significantly affect tax & economic productivity!
+  // İmar & Tahkimat Fermanı daily timber & iron supply!
+  if (state.activeDecree?.id === 'demir_seferi') {
+    demir += 2;
+    kereste += 2;
+  }
+
+  // Dirlik (Morale), Decrees, Traits & Beylik Charter significantly affect tax & economic productivity!
   const dirlikFx = getDirlikEffects(state.moral);
   const charterIncomeMult = state.beylikCharter === 'ticaret' ? 1.25 : 1.0;
-  akce = Math.round(akce * dirlikFx.incomeMult * charterIncomeMult);
+  const taxDecreeMult = state.activeDecree?.id === 'halk_adaleti' ? 0.75 : 1.0;
+  const taxTraitMult = state.beylikTraits?.includes('adalet_ocagi') ? 1.15 : 1.0;
+  akce = Math.round(akce * dirlikFx.incomeMult * charterIncomeMult * taxDecreeMult * taxTraitMult);
 
   if (state.beylikCharter === 'adalet') {
     nam += 2;
@@ -1280,28 +1320,62 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       next.logs = addLog(next, `🌍 ANADOLU HABERİ: ${sim.newsEntry.headline}`, 'info');
     }
 
-    // Surprise Turning Points & Mystery Milestones (spark curiosity without interrupting battles!)
+    // Active Beylik Decree countdown & passive daily Dirlik from Decrees / Permanent Traits!
+    if (next.activeDecree) {
+      if (next.activeDecree.id === 'halk_adaleti') {
+        next.moral = Math.min(100, next.moral + 3);
+      }
+      const leftDecree = next.activeDecree.daysRemaining - 1;
+      if (leftDecree <= 0) {
+        next.logs = addLog(next, `📜 Ferman süresi doldu: ${next.activeDecree.title}.`, 'info');
+        next.activeDecree = null;
+      } else {
+        next.activeDecree = { ...next.activeDecree, daysRemaining: leftDecree };
+      }
+    }
+    if (next.beylikTraits?.includes('adalet_ocagi')) {
+      next.moral = Math.min(100, next.moral + 2);
+    }
+
+    // Expire overdue pending Oba Divan gently if ignored past deadline (gives 10 generous days!)
+    if (next.pendingDivan && next.pendingDivanDeadlineDay && next.day > next.pendingDivanDeadlineDay) {
+      next.logs = addLog(
+        next,
+        `📜 Obadaki Divan bekleyen elçiler ayrıldı (${next.pendingDivan.speakerName}) — ileride yeniden otağ toplanır.`,
+        'info'
+      );
+      next.pendingDivan = null;
+      next.pendingDivanDeadlineDay = null;
+    }
+
+    // Surprise Turning Points & Mystery Milestones — Summoned to Your Oba's Bey Otağı!
     if (!next.pendingDivan && !next.activeDialogue && !next.activeBattleNodeId && !next.activeSkirmish) {
       const tp = rollTurningPointEvent(next);
       if (tp) {
         next.pendingDivan = tp.event;
+        next.pendingDivanDeadlineDay = next.day + 12;
         next.triggeredMilestones = [...(next.triggeredMilestones || []), tp.milestoneId];
-        next.logs = addLog(next, `✨ DÖNÜM NOKTASI: ${tp.event.title} — Divanda / Otağda seni bekliyor!`, 'good');
+        next.logs = addLog(
+          next,
+          `✨ DÖNÜM NOKTASI: ${tp.event.title} — Kendi obandaki Bey Otağı’nda seni bekliyor!`,
+          'good'
+        );
       }
     }
 
-    // Royal Beylik / Saltanat Divanı Council Petition (Oba Beyi+ every ~3 days!)
+    // Meaningful Bey Otağı Divan Council Petition (every ~6 days, convened inside Your Oba!)
     if (
-      hasReachedRank(next.rank, 'akinci_beyi') &&
+      hasReachedRank(next.rank, 'bolukbasi') &&
       !next.pendingDivan &&
-      next.day - (next.lastDivanDay || 0) >= 3 &&
-      Math.random() < 0.55
+      next.day - (next.lastDivanDay || 0) >= 6 &&
+      Math.random() < 0.52
     ) {
       next.pendingDivan = rollDivanPetition(next);
+      next.pendingDivanDeadlineDay = next.day + 10;
       next.lastDivanDay = next.day;
       next.logs = addLog(
         next,
-        `📜 DİVAN TOPLANTISI: Otağında seni bekleyen bir mesele var (${next.pendingDivan.speakerName})!`,
+        `📜 OBADA DİVAN BEKLİYOR: ${next.pendingDivan.speakerName} Bey Otağı’nda huzuruna çıkmak istiyor!`,
         'info'
       );
     }
@@ -2101,10 +2175,106 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
       }
     }
 
+    if (e.activateDecree) {
+      const dDef = DECREE_DEFS[e.activateDecree];
+      if (dDef) {
+        next.activeDecree = {
+          id: dDef.id,
+          title: dDef.title,
+          icon: dDef.icon,
+          summary: dDef.summary,
+          daysRemaining: dDef.durationDays,
+          totalDays: dDef.durationDays,
+        };
+      }
+    }
+
+    if (e.grantTrait) {
+      const curTraits = next.beylikTraits || [];
+      if (!curTraits.includes(e.grantTrait)) {
+        next.beylikTraits = [...curTraits, e.grantTrait];
+        if (e.grantTrait === 'birlik_cagrisi') {
+          const updTribes = { ...next.tribes };
+          (Object.keys(updTribes) as TribeId[]).forEach((tid) => {
+            updTribes[tid] = {
+              ...updTribes[tid],
+              allyBonusPower: updTribes[tid].allyBonusPower + 20,
+            };
+          });
+          next.tribes = updTribes;
+        }
+      }
+    }
+
+    if (e.weakenEnemyNodes && e.weakenEnemyNodes.nodeIds.length > 0) {
+      const idSet = new Set(e.weakenEnemyNodes.nodeIds);
+      const mult = Math.max(0.6, 1 - e.weakenEnemyNodes.pct);
+      next.nodes = next.nodes.map((n) =>
+        idSet.has(n.id) && n.controlledBy === 'enemy'
+          ? { ...n, enemyPower: Math.max(30, Math.round((n.enemyPower || 60) * mult)) }
+          : n
+      );
+    }
+
+    if (e.spawnTreasureCaravan) {
+      const regNodes = next.nodes.filter((n) => n.regionId === next.activeRegionId);
+      if (regNodes.length >= 2) {
+        const a = regNodes[0];
+        const b = regNodes[regNodes.length - 1];
+        const pow = Math.max(48, Math.round(computeQuickSquadPower(next) * 0.92));
+        const treasureCaravan: RoamingEntity = {
+          id: `roam_treasure_${Date.now()}`,
+          kind: 'caravan',
+          faction: 'enemy',
+          regionId: next.activeRegionId,
+          name: next.activeRegionId === 'kuzey_sinir' ? 'Noyan Hazine Kervanı' : 'Tekfur Hazine Kervanı',
+          power: pow,
+          fromNodeId: a.id,
+          toNodeId: b.id,
+          progress: 0.35,
+          speed: 0.006,
+          isElite: true,
+          cargoGoodId: 'baharat',
+        };
+        next.roamingEntities = [...(next.roamingEntities || []), treasureCaravan];
+      }
+    }
+
     next.logs = addLog(next, `${e.logText}${extraEffectNote}`, (e.moral || 0) < 0 ? 'warn' : 'good');
   }
 
   return syncRankAndQuests(next);
+}
+
+/** Convene a pending Divan / Turning Point IN PERSON inside the player's own Oba Bey Otağı (+Otağ Prestige!) */
+export function conveneObaDivan(state: GameState): GameState {
+  if (!state.pendingDivan) return state;
+  const divanEvt = state.pendingDivan;
+  const next: GameState = {
+    ...state,
+    activeDialogue: divanEvt,
+    pendingDivan: null,
+    pendingDivanDeadlineDay: null,
+    nam: state.nam + 10,
+    moral: Math.min(100, state.moral + 5),
+    logs: addLog(
+      state,
+      `🏛️ Otağ Divanı bizzat kendi obanda toplandı (+10 Nam, +5 Dirlik prestij)!`,
+      'good'
+    ),
+  };
+  return syncRankAndQuests(next);
+}
+
+/** Postpone a pending Oba Divan by +5 days via messenger so distant campaigns are never interrupted! */
+export function postponePendingDivan(state: GameState): GameState {
+  if (!state.pendingDivan) return state;
+  const baseDay = state.pendingDivanDeadlineDay || state.day + 10;
+  return {
+    ...state,
+    pendingDivanDeadlineDay: baseDay + 5,
+    logs: addLog(state, '🐎 Ulak gönderildi: Obadaki Divan 5 gün ertelendi.', 'info'),
+  };
 }
 
 export function computeBattleResultTier(
@@ -2424,8 +2594,13 @@ export function resolveBattleOutcome(
     const resultTier = computeBattleResultTier('victory', playerHpRemainingRatio, killedNames.length, stats);
     const rew = node.captureReward || { akce: 80, azik: 10, demir: 3, kereste: 4, nam: 28 };
     const akceMult = resultTier === 'mutlak_zafer' ? 1.15 : 1.0;
-    const namMult = (resultTier === 'mutlak_zafer' ? 1.2 : resultTier === 'pirus_zaferi' ? 0.8 : 1.0) * 0.78;
-    const moralGain = resultTier === 'mutlak_zafer' ? 16 : resultTier === 'pirus_zaferi' ? 3 : 12;
+    const namMult =
+      (resultTier === 'mutlak_zafer' ? 1.2 : resultTier === 'pirus_zaferi' ? 0.8 : 1.0) *
+      0.78 *
+      (next.beylikTraits?.includes('demir_intikam') ? 1.15 : 1.0);
+    const moralGain =
+      (resultTier === 'mutlak_zafer' ? 16 : resultTier === 'pirus_zaferi' ? 3 : 12) +
+      (next.beylikTraits?.includes('bagimsiz_sancak') ? 5 : 0);
 
     akceDelta = Math.round(rew.akce * akceMult);
     azikDelta = rew.azik;
@@ -2559,7 +2734,9 @@ export function upgradeBuilding(state: GameState, id: BuildingId): GameState {
   if (activeList.some((c) => c.buildingId === id)) return state;
 
   const spec = def.levels[curLv];
-  const disc = state.companions?.includes('balaban') ? 0.85 : 1.0;
+  const disc =
+    (state.companions?.includes('balaban') ? 0.85 : 1.0) *
+    (state.activeDecree?.id === 'demir_seferi' ? 0.8 : 1.0);
   const costAkce = Math.round(spec.costAkce * disc);
   const costKereste = spec.costKereste > 0 ? Math.max(1, Math.round(spec.costKereste * disc)) : 0;
   const costDemir = spec.costDemir > 0 ? Math.max(1, Math.round(spec.costDemir * disc)) : 0;
@@ -2634,7 +2811,7 @@ export function recruitSoldier(
     state.nodes.find((n) => n.id === (sourceNodeId || state.insideNodeId || state.currentNodeId)) || null;
   const fromOwnOba = activeNode?.id === 'player_oba' || activeNode?.type === 'oba';
   if (activeNode && !isRankedRecruitAvailableToday(state, activeNode.id, role)) return state;
-  const cost = getRecruitCost(role, fromOwnOba);
+  const cost = getEffectiveRecruitCost(state, role, fromOwnOba);
   if (state.akce < cost) return state;
   if (def.requiresBuilding && state.buildings[def.requiresBuilding.id] < def.requiresBuilding.level) {
     return state;
@@ -3244,8 +3421,13 @@ export function resolveSkirmishOutcome(
 
     resultTier = computeBattleResultTier('victory', playerHpRemainingRatio, killedNames.length, stats);
     const akceMult = resultTier === 'mutlak_zafer' ? 1.15 : 1.0;
-    const namMult = (resultTier === 'mutlak_zafer' ? 1.2 : resultTier === 'pirus_zaferi' ? 0.8 : 1.0) * 0.72;
-    const moralGain = resultTier === 'mutlak_zafer' ? 12 : resultTier === 'pirus_zaferi' ? 2 : 8;
+    const namMult =
+      (resultTier === 'mutlak_zafer' ? 1.2 : resultTier === 'pirus_zaferi' ? 0.8 : 1.0) *
+      0.72 *
+      (next.beylikTraits?.includes('demir_intikam') ? 1.15 : 1.0);
+    const moralGain =
+      (resultTier === 'mutlak_zafer' ? 12 : resultTier === 'pirus_zaferi' ? 2 : 8) +
+      (next.beylikTraits?.includes('bagimsiz_sancak') ? 5 : 0);
 
     akceDelta = Math.round(sk.rewardAkce * akceMult);
     azikDelta = (sk.isEnemyCaravan ? 8 : 4) + Math.floor(Math.random() * 4);

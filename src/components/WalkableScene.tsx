@@ -136,12 +136,13 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
   const hotspots = useMemo<Hotspot[]>(() => {
     const otagInQueue = (state.activeConstructions || []).some((c) => c.buildingId === 'otag');
     if (node.type === 'oba') {
+      const hasDivan = !!state.pendingDivan;
       const needFirstOtag = state.buildings.otag === 0 && !otagInQueue;
       return [
         {
           id: 'campfire',
           x: 0.14,
-          label: 'Turgut (Kamp Ateşi)',
+          label: 'Demirkan (Kamp Ateşi)',
           actionLabel: 'Dinlen & Kamp',
           action: 'open_camp',
           npc: { robeColor: '#7c2d12', trimColor: '#fbbf24' },
@@ -149,13 +150,23 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         {
           id: 'otag',
           x: 0.37,
-          label: needFirstOtag ? 'Bey Otağı (! İlk Yapı)' : 'Bey Otağı (İnşa)',
-          actionLabel: needFirstOtag ? '🏗️ Bey Otağı’nı Kur (!)' : 'Obayı Geliştir',
-          hint: needFirstOtag
-            ? '❗ Ünlem: Bey Otağı henüz kurulmadı — buradan ilk oba yapını inşa et!'
-            : undefined,
+          label: hasDivan
+            ? 'Bey Otağı (📜 Divan Hazır!)'
+            : needFirstOtag
+              ? 'Bey Otağı (! İlk Yapı)'
+              : 'Bey Otağı (İnşa)',
+          actionLabel: hasDivan
+            ? '📜 Bey Otağı’nda Divanı Topla'
+            : needFirstOtag
+              ? '🏗️ Bey Otağı’nı Kur (!)'
+              : 'Obayı Geliştir',
+          hint: hasDivan
+            ? `📜 ${state.pendingDivan!.speakerName} Bey Otağı’nda seni bekliyor — içeri girip Divanı topla (+10 Nam, +5 Dirlik)!`
+            : needFirstOtag
+              ? '❗ Ünlem: Bey Otağı henüz kurulmadı — buradan ilk oba yapını inşa et!'
+              : undefined,
           action: 'open_oba',
-          npc: { robeColor: '#991b1b', trimColor: '#f59e0b', questIcon: needFirstOtag ? '!' : null },
+          npc: { robeColor: '#991b1b', trimColor: '#f59e0b', questIcon: hasDivan || needFirstOtag ? '!' : null },
         },
         {
           id: 'forge',
@@ -299,7 +310,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       }
     );
     return citySpots;
-  }, [node, state.tribes, state.buildings.otag, state.buildings.kisla, state.activeConstructions, lordQuestIcon, bilgeQuestIcon, unrecruitedCompanion]);
+  }, [node, state.tribes, state.buildings.otag, state.buildings.kisla, state.activeConstructions, state.pendingDivan, lordQuestIcon, bilgeQuestIcon, unrecruitedCompanion]);
 
   const hotspotsRef = useRef(hotspots);
   hotspotsRef.current = hotspots;

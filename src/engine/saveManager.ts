@@ -111,6 +111,19 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
     if (parsed.state.activeBookReading === undefined) {
       parsed.state.activeBookReading = null;
     }
+    if (!Array.isArray(parsed.state.beylikTraits)) {
+      parsed.state.beylikTraits = [];
+    }
+    if (parsed.state.activeDecree === undefined) {
+      parsed.state.activeDecree = null;
+    }
+    if (parsed.state.tribes?.yaylaci?.beyName === 'Selcan Hatun') {
+      parsed.state.tribes.yaylaci.beyName = 'Aybüke Hatun';
+    }
+    if (parsed.state.worldFactions?.ahiler?.leaderName === 'Şeyh Edebali') {
+      parsed.state.worldFactions.ahiler.name = 'Ahilik & Erenler Ocağı';
+      parsed.state.worldFactions.ahiler.leaderName = 'Pir Umur Dede';
+    }
     if (!Array.isArray(parsed.state.unlockedTactics) || parsed.state.unlockedTactics.length === 0) {
       parsed.state.unlockedTactics = ['hucum'];
     }
@@ -121,10 +134,11 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
       parsed.state.buildings.kisla = 0;
     }
     parsed.state.activeSkirmish = null;
-    // Repair a past typo baked into older saves (enemy settlement names)
+    // Repair a past typo baked into older saves & migrate character names smoothly
     parsed.state.nodes = (parsed.state.nodes || []).map((n) => ({
       ...n,
       name: n.name.replace(/ə/g, 'i'),
+      lordName: n.lordName === 'Selcan Hatun' ? 'Aybüke Hatun' : n.lordName,
       enemyTitle: n.enemyTitle ? n.enemyTitle.replace(/ə/g, 'i') : n.enemyTitle,
     }));
     // Ensure live rank-scaled enemy warbands exist on loaded saves too!

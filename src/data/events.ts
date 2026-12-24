@@ -116,7 +116,12 @@ export function computeQuickSquadPower(state: GameState): number {
   const moraleMult = getDirlikEffects(state.moral).combatMult;
   const rankMult = 1 + getRankDef(state.rank).powerBonusPct / 100;
   const charterMult = state.beylikCharter === 'akin' ? 1.15 : 1.0;
-  const effectiveGlobalMult = 0.55 + (moraleMult * rankMult * charterMult) * 0.45;
+  const decreeMult = state.activeDecree?.id === 'seferberlik' ? 1.12 : 1.0;
+  const traits = state.beylikTraits || [];
+  const traitMult =
+    (traits.includes('demir_intikam') ? 1.1 : 1.0) *
+    (traits.includes('bagimsiz_sancak') ? 1.12 : 1.0);
+  const effectiveGlobalMult = 0.55 + (moraleMult * rankMult * charterMult * decreeMult * traitMult) * 0.45;
   const lineDepthFactor = 0.82 + Math.min(0.28, activeCount * 0.032);
   return Math.round(total * effectiveGlobalMult * lineDepthFactor);
 }
@@ -576,17 +581,17 @@ export function buildSettlementNpcDialogue(
     const activeMain = state.quests.find((q) => q.category === 'main' && !q.claimed);
     return {
       id: `npc_turgut_${state.day}`,
-      title: 'Yoldaşınla İstişare',
-      speakerName: 'Turgut',
-      speakerRole: 'Sadık Yoldaşın',
+      title: 'Kan Kardeşinle İstişare',
+      speakerName: 'Demirkan',
+      speakerRole: 'Kan Kardeşin & Savaş Ustası',
       portrait: 'hero',
       text: activeMain
-        ? `"Beyim, sıradaki ana hedefimiz belli: ${activeMain.shortObjective}. Birliğimizi güçlendirip atlara binelim mi?"`
-        : '"Beyim, sınır boyu sancağımızın altında huzur buldu! Emrin olursa yeni seferlere hazırız."',
+        ? `"Beyim, sıradaki izimiz belli: ${activeMain.shortObjective}. Baban Bey Sungur’un hesabı kapanmadan kılıcımız kınına girmez — yola çıkalım mı?"`
+        : '"Beyim, iki mühür birleşti, sınır boyu sancağımızın altında huzur buldu! Emrin olursa yeni seferlere hazırız."',
       choices: [
         {
           id: 'turgut_ok',
-          label: 'Hazır ol Turgut, yola çıkıyoruz!',
+          label: 'Hazır ol Demirkan, yola çıkıyoruz!',
           tone: 'bold',
           action: 'close',
         },
@@ -612,12 +617,12 @@ export function buildSettlementNpcDialogue(
       portrait: 'elci',
       eventVisual: 'envoy',
       text:
-        `"Dur hele genç yiğit... Bu sancak, bu omuz duruşu... Sen merhum beyimizin ocağından ${state.playerName} değil misin?!\n\n` +
-        `Ataların Horasan’dan bu uç boylarına adaletle geldi; Selçuklu’nun gölgesi çekilirken Anadolu yeniden yürekli bir Uç Beyi arar. Söğüt’ün kapıları da gönlü de sana açıktır evlat — ancak bil ki yollar eşkıya doludur, tekfurlar ise kuzeyden fırsat kollar. Önce bölüğünü büyüt, çevrenin güvenliğini sağla, sonra atalarının hayalini bu topraklarda dirilt!"`,
+        `"Yaklaş hele genç bey... Bu yüz, bu kararlı bakış... Sen merhum Bey Sungur’un evladı ${state.playerName} değil misin?!\n\n` +
+        `Dinle, yıllardır bu sırrı kimseye açamadım: On yıl önce babanın otağını yakanlar sıradan eşkıya değildi! Baskından ertesi gün Söğüt çarşısında harcanan altınların üstünde Bizans’ın Kara Kartal damgası vardı — üstelik geçidi onlara sınırın içinden biri göstermişti! Babanın iki parçalı Uç Mührü o gece kayboldu. Kör İshak’ın çetesi hâlâ Kızıl Dere’de cirit atar; ama doğrudan üstüne gidersen seni ezerler. Önce bölüğünü kur, sonra o karanlık gecenin hesabını tek tek sor!"`,
       choices: [
         {
           id: 'complete_sogut_story',
-          label: '🗣️ Atalarımın vasiyetini omuzladım Hasan Bey — bu yoldan dönmem!',
+          label: '🗣️ O geceyi de haini de ortaya çıkaracağım Hasan Bey — ant içerim!',
           hint: `Bölüm I tamamlanır • +${activeTalkMain.rewardAkce} Akçe, +${activeTalkMain.rewardNam} Nam`,
           tone: 'quest',
           action: 'complete_talk_quest',
@@ -815,44 +820,44 @@ export function buildQuestCompletionDialogue(state: GameState, q: Quest): Dialog
   switch (q.id) {
     case 'main_1_sogut':
       reaction =
-        `"Sözün eriymişsin ${state.playerName}! Atalarının gözündeki o kararlılığı sende yeniden gördüm. Buyur, Söğüt çarşısından bölüğüne ilk harçlık olsun — şimdi kendi obana ya da şehrimizin Asker Ocağı’na uğrayıp yanına sağlam yiğitler topla!"`;
+        `"Baban Bey Sungur’un ateşi sende sönmemiş ${state.playerName}! Buyur, Söğüt’ten bölüğüne ilk destek olsun. Unutma: Kara Kartal damgalı altınlar Kızıl Dere’ye kadar uzanır — önce Demirkan’la birlikte sağlam yiğitler topla!"`;
       break;
     case 'main_1b_recruit':
       reaction =
-        `"İşte şimdi bir beyin bölüğüne benzedik Beyim! Erlerimizin gözü pek, kılıçları keskin. Aksakallı Dede obada seni bekler — doğrudan inlere dalmadan önce çevrenin güvenliğini sağlamamızı isteyecektir."`;
+        `"İşte şimdi Sungur Ocağı’nın erlerine benzedik Beyim! Ama Kör İshak’ın inine körlemesine dalarsak pusu yeriz. Aksakallı, önce haritada gezen düşman kollarını avlayıp dillerini çözmemizi istiyor!"`;
       break;
     case 'main_2a_patrols':
       reaction =
-        `"Helal olsun evlat! Haritada cirit atan düşman birliklerini kırıp yolları yeniden emniyete aldın. Eşkıyaların gözü korktu, dış destekleri dağıldı — artık Kızıl Dere İni’nin üstüne yürüyüp Kör İshak’ın defterini dürme vaktidir!"`;
+        `"Helal olsun evlat! Yakaladığın gözcüler korkudan her şeyi itiraf etti: Kör İshak, o kanlı gecede babanın çadırından çalınan yırtık Uç Sancağı’nı ve Kara Kartal mektubunu hâlâ Kızıl Dere İni’nde saklıyor! Artık baskın vaktidir!"`;
       break;
     case 'main_2_bandit':
       reaction =
-        `"Müjdeler olsun! Kızıl Dere İni düştü, Söğüt yolları yeniden hürdür! Halk senin adını fısıldamaya başladı evlat. Şimdi ganimetle kendi obamızı ayağa kaldırma zamanıdır!"`;
+        `"Kör İshak devrildi — sandığından babanın yırtık Uç Sancağı’nın İLK YARISI ve İç Bozkır’a uzanan şifreli bir ticaret defteri çıktı! İhanet düşündüğümüzden çok daha derin evlat... Önce obamızı ayağa kaldıralım ki eski dostlar ocağımızın yeniden yandığını görsün!"`;
       break;
     case 'main_3_oba':
       reaction =
-        `"Şu yükselen direklere, tüten ocaklara bak Beyim! Küllenmiş ateş yeniden harlandı, obamız artık düşmana korku dosta güven veren bir yurda dönüşüyor!"`;
+        `"Şu yükselen direklere, tüten bacalara bak Beyim! Küllenen Sungur Ocağı yeniden hayat buldu; sınır boyunda adını duyan yiğitler toplanıyor. Şimdi Söğüt’teki Hekim Lokman’la görüşme vakti — o karanlık gecenin canlı tanığıdır!"`;
       break;
     case 'main_3b_companions':
       reaction =
-        `"Yanına sadık ve mahir yoldaşlar katmak büyük bir beyliğin temelidir Beyim! Artık hem seferde hem obada omuz omuza yürüyecek seçkin erlerimiz var."`;
+        `"Hekim Lokman’ın anlattıkları taşları yerine oturttu Beyim! O gece babanın mührünü ikiye bölen adamlar kuzeye kaçmış. Artık hem yoldaşlarımız güçlü hem de izimiz net — İç Bozkır’da kulak kesilmek için kendi kervanımızı yola çıkaralım!"`;
       break;
     case 'main_3c_caravan':
       eventVisual = 'caravan';
       reaction =
-        `"Kervanımız hayırla yola çıktı evlat! Artık kılıcın kadar ticaretin de güçlüdür; İpek Yolu’nun bereketi obamızın hazinesine akacak."`;
+        `"Kervanımız hayırla yola çıktı! Tüccarlarımız hem hazineyi dolduruyor hem de Karahisar hanlarından fısıltılar taşıyor: İznik Tekfuru ile doğudaki Moğol Noyanı gizli bir anlaşma imzalamış! Büyük çarpışmaya hazırlanmalısın evlat."`;
       break;
     case 'main_3d_alliance':
       reaction =
-        `"Altı zaferle çeliğin de ordun da pişti evlat! Artık kuzeydeki büyük tekfur kalelerine yürümeye hazırsın; Allah kılıcını keskin eylesin!"`;
+        `"Altı zaferle çeliğin de ordun da pişti evlat! Artık Kara Kartal altınlarının kaynağı belli: İznik Sınır Kalesi! Surları kırıp babanı satan karanlık ahitnameyi gün yüzüne çıkarma vaktidir!"`;
       break;
     case 'main_4_iznik':
       reaction =
-        `"İznik surlarında Türkmen sancağı dalgalanıyor! Bizans’ın sınır kilidi kırıldı — artık önünde yalnızca son büyük imtihan, Kızıl Bozkır Ordugâhı kaldı!"`;
+        `"İznik Kalesi düştü ve zindan odasından kanlı ahitname çıktı! Tekfur, babanın Uç Mührü’nün İKİNCİ YARISINI ittifak nişanesi olarak Kızıl Bozkır’daki Noyan’a vermiş! Son hesap vakti geldi ${state.playerName} — kuzeye yürü!"`;
       break;
     case 'main_5_final':
       reaction =
-        `"Atalarının asırlık duası kabul oldu ${state.playerName}! Kızıl Bozkır dağıldı, sınır boyunda senin adaletin ve sancağın hüküm sürecek!"`;
+        `"Noyan dağıldı, baban Bey Sungur’un iki yarım mührü yeniden tek bir sancakta birleşti! Artık kimsenin gölgesinde değil, kendi adaletin ve kılıcınla Anadolu’nun Uç Beyisin ${state.playerName}!"`;
       break;
     case 'npc_hasan_letter':
       eventVisual = 'envoy';
@@ -1336,8 +1341,8 @@ export function rollRoadEvent(state: GameState, guaranteed = false): DialogueEve
         id: `evt_wreck_${Date.now()}`,
         eventTemplateId: 'battle_wreck',
         title: 'Terk Edilmiş Çarpışma Meydanı',
-        speakerName: 'Turgut',
-        speakerRole: 'Sadık Yoldaşın',
+        speakerName: 'Demirkan',
+        speakerRole: 'Kan Kardeşin & Savaş Ustası',
         portrait: 'hero',
         eventVisual: 'wreck',
         text: '"Beyim, burada birkaç gün önce bir kervan çarpışması olmuş. Kırık kalkanlar, demir külçeleri ve kilitli bir sandık duruyor!"',
@@ -1421,8 +1426,8 @@ export function rollRoadEvent(state: GameState, guaranteed = false): DialogueEve
         id: `evt_storm_${Date.now()}`,
         eventTemplateId: 'pass_storm',
         title: state.season === 'kis' ? 'Sert Bozkır Tipisi Bastırdı!' : 'Taşkın Nehir & Dağ Fırtınası',
-        speakerName: 'Turgut',
-        speakerRole: 'Sadık Yoldaşın',
+        speakerName: 'Demirkan',
+        speakerRole: 'Kan Kardeşin & Savaş Ustası',
         portrait: 'hero',
         eventVisual: 'storm',
         text: '"Beyim, göz gözü görmüyor, geçit çamura döndü! Odun yakıp fırtınanın dinmesini mi bekleyelim, yoksa atları sürüp geçelim mi?"',
@@ -1794,8 +1799,8 @@ export function rollRoadEvent(state: GameState, guaranteed = false): DialogueEve
         id: `evt_cistern_${Date.now()}`,
         eventTemplateId: 'stone_cistern',
         title: '💧 Eski Taş Sarnıç & Buz Gibi Pınar',
-        speakerName: 'Turgut',
-        speakerRole: 'Sadık Yoldaşın',
+        speakerName: 'Demirkan',
+        speakerRole: 'Kan Kardeşin & Savaş Ustası',
         portrait: 'hero',
         eventVisual: 'mystery',
         text: '"Beyim, kayalıkların dibinde eski bir kervan sarnıcı ve buz gibi su kaynağı bulduk! Atları sulayıp matara doldurabilir ya da yıkık kemerin altını araştırabiliriz."',
@@ -1949,91 +1954,186 @@ export function rollRoadEvent(state: GameState, guaranteed = false): DialogueEve
 }
 
 /**
- * Royal Beylik / Saltanat Divanı Council Petitions — rendered with Live Visual Divan Gathering!
+ * Royal Bey Otağı Divan Council Petitions — Convened inside Your Oba with REAL Timed Decrees & Map Impact!
  */
 export function rollDivanPetition(state: GameState): DialogueEvent {
   const rDef = getRankDef(state.rank);
   const honor = rDef.honorific;
+  const enemyStrongholds = state.nodes.filter((n) => n.controlledBy === 'enemy');
+  const nextEnemyNode = enemyStrongholds[0];
+
   const petitions: (() => DialogueEvent)[] = [
     () => ({
       id: `divan_tax_${state.day}`,
-      title: `📜 ${rDef.title} Divanı — Köylü Arzuhali`,
+      title: `📜 ${rDef.title} Otağ Divanı — Halk & Vergi Fermanı`,
       speakerName: 'Köy İhtiyarı',
       speakerRole: 'Sınır Ahalisi Temsilcisi',
       portrait: 'bilge',
       sceneKind: 'divan',
-      text: `"${honor}, bu yıl ekinler kurak geçti. Eğer bu mevsim vergiyi affedip ambardan azık dağıtırsan bütün köyler dualarını ve yiğitlerini sancağına gönderir."`,
+      divanGuestTag: '⚖️ BEY OTAĞI DİVANI • FERMAN KARARI',
+      text: `"${honor}, bu yıl ekinler kurak geçti. Eğer Otağından «Halk Adaleti & Vergi Affı» fermanı çıkarırsan ahali 9 gün boyunca dua eder, obandan çok daha ucuza sadık yiğitler katılır; yok hazine darsa tam vergi toplayabiliriz."`,
       choices: [
         {
-          id: 'div_mercy',
-          label: 'Vergiyi Affet & Azık Dağıt (-8 Azık)',
-          hint: '+22 Nam, +12 Dirlik + 1 Gönüllü Asker!',
+          id: 'div_mercy_decree',
+          label: '⚖️ Halk Adaleti Fermanı İlan Et (-6 Azık)',
+          hint: '9 gün: +3 Dirlik/gün, Obadan Asker -%20, Vergi -%25 • +1 Gönüllü & +18 Nam!',
           tone: 'quest',
-          disabled: state.azik < 8,
+          disabled: state.azik < 6,
           action: 'event_effect',
           effect: {
-            azik: -8,
-            nam: 22,
-            moral: 12,
+            azik: -6,
+            nam: 18,
+            moral: 10,
             addRecruit: true,
-            logText: 'Divanda adaletle hükmettin; köylüler şükranla 1 yiğit gönderdi (+22 Nam, +12 Dirlik)!',
+            activateDecree: 'halk_adaleti',
+            logText: 'Otağ Divanında «Halk Adaleti Fermanı» ilan edildi (9 gün: +3 Dirlik/gün, Obadan asker -%20)!',
           },
         },
         {
-          id: 'div_collect',
-          label: 'Hazineye Akçe Lazım, Vergiyi Topla',
-          hint: '+95 Akçe ama -8 Dirlik, -6 Nam',
+          id: 'div_collect_tax',
+          label: '🪙 Savaş Hazinesi İçin Vergiyi Topla',
+          hint: '+110 Akçe ama -8 Dirlik, -5 Nam',
           tone: 'danger',
           action: 'event_effect',
           effect: {
-            akce: 95,
+            akce: 110,
             moral: -8,
-            nam: -6,
-            logText: 'Divan emriyle ağır vergi toplandı (+95 Akçe, -8 Dirlik).',
+            nam: -5,
+            logText: 'Otağ Divanı kararıyla ek vergi toplandı (+110 Akçe, -8 Dirlik).',
+          },
+        },
+      ],
+    }),
+    () => ({
+      id: `divan_mobilize_${state.day}`,
+      title: `📜 ${rDef.title} Otağ Divanı — Seferberlik & İstihbarat`,
+      speakerName: 'Demirkan',
+      speakerRole: 'Kan Kardeşin & Savaş Ustası',
+      portrait: 'hero',
+      sceneKind: 'divan',
+      divanGuestTag: '⚔️ BEY OTAĞI DİVANI • HARP MECLİSİ',
+      text: nextEnemyNode
+        ? `"${honor}, gözcülerimiz ${nextEnemyNode.name} çevresinde düşmanın ikmal yollarını tespit etti! Otağdan «Seferberlik Fermanı» çıkarıp ordumuzu taarruza mı hazırlayalım, yoksa gece baskınıyla ${nextEnemyNode.name} garnizonunu içeriden mi zayıflatalım?"`
+        : `"${honor}, sınırda sükûneti korumak için atlılarımız hazır bekliyor! Otağdan «Seferberlik Fermanı» çıkarıp 8 gün boyunca asker maliyetini düşürüp ordu gücümüzü artıralım mı?"`,
+      choices: [
+        {
+          id: 'div_seferberlik',
+          label: '⚔️ Seferberlik Fermanı Çıkar (8 Gün)',
+          hint: '8 gün: +%12 Ordu Gücü, -%25 Asker Maliyeti, +%20 Azık Tüketimi • +12 Nam',
+          tone: 'bold',
+          action: 'event_effect',
+          effect: {
+            nam: 12,
+            moral: 6,
+            activateDecree: 'seferberlik',
+            logText: 'Otağ Divanında «Seferberlik Fermanı» mühürlendi (8 gün: +%12 Güç, -%25 Asker Maliyeti)!',
+          },
+        },
+        ...(nextEnemyNode
+          ? [
+              {
+                id: 'div_sabotage_fort',
+                label: `🗡️ ${nextEnemyNode.name} İkmalini Sabote Et (-55 Akçe)`,
+                hint: `${nextEnemyNode.name} savunma gücü KALICI -%14 düşer • +15 Nam!`,
+                tone: 'quest' as const,
+                disabled: state.akce < 55,
+                action: 'event_effect' as const,
+                effect: {
+                  akce: -55,
+                  nam: 15,
+                  weakenEnemyNodes: { nodeIds: [nextEnemyNode.id], pct: 0.14 },
+                  logText: `Otağ istihbaratı ${nextEnemyNode.name} ikmalini yaktı — düşman gücü kalıcı -%14 düştü!`,
+                },
+              },
+            ]
+          : []),
+      ],
+    }),
+    () => ({
+      id: `divan_guild_${state.day}`,
+      title: `📜 ${rDef.title} Otağ Divanı — Ahiler & İmar Fermanı`,
+      speakerName: 'Ahi Kethüdası',
+      speakerRole: 'Ahilik & Erenler Ocağı',
+      portrait: 'elci',
+      sceneKind: 'divan',
+      divanGuestTag: '🔨 BEY OTAĞI DİVANI • İMAR & ÇARŞI',
+      text: `"${honor}, Pir Umur Dede’nin selamıyla geldik! Obanızın ustalarıyla «İmar & Tahkimat Fermanı» çıkarıp 9 gün boyunca inşaatları ucuzlatalım mı, yoksa «Kervan Koruma Yasası» ile ticareti şahlandıralım mı?"`,
+      choices: [
+        {
+          id: 'div_imar_decree',
+          label: '🔨 İmar & Tahkimat Fermanı (9 Gün)',
+          hint: '9 gün: -%20 İnşaat Maliyeti, +2 Demir & +2 Kereste/gün • +4 Demir anında',
+          tone: 'quest',
+          action: 'event_effect',
+          effect: {
+            demir: 4,
+            nam: 12,
+            factionId: 'ahiler',
+            factionRelationDelta: 12,
+            activateDecree: 'demir_seferi',
+            logText: '«İmar & Tahkimat Fermanı» ilan edildi (9 gün: -%20 İnşaat Maliyeti, +2 Demir/+2 Kereste/gün)!',
           },
         },
         {
-          id: 'div_half',
-          label: 'Orta Yol: Yarım Vergi Al',
-          hint: '+40 Akçe, +6 Nam',
+          id: 'div_kervan_decree',
+          label: '🐪 Kervan Koruma Yasası (10 Gün)',
+          hint: '10 gün: +%30 Kervan Geliri, -%15 Pazar İndirimi • +50 Akçe lonca bağışı',
           tone: 'diplomatic',
           action: 'event_effect',
           effect: {
-            akce: 40,
-            nam: 6,
-            logText: 'Dengeli vergi fermanı yayınladın (+40 Akçe, +6 Nam).',
+            akce: 50,
+            nam: 12,
+            factionId: 'ahiler',
+            factionRelationDelta: 12,
+            activateDecree: 'kervan_koruma',
+            logText: '«Kervan Koruma Yasası» ilan edildi (10 gün: +%30 Kervan Geliri, -%15 Pazar İndirimi)!',
           },
         },
       ],
     }),
     () => ({
       id: `divan_book_${state.day}`,
-      title: `📜 ${rDef.title} Divanı — Gezgin Alim`,
-      speakerName: 'Müneccim & Alim İdris',
-      speakerRole: 'Horasan Seyyahı',
+      title: `📜 ${rDef.title} Otağ Divanı — Horasanlı Seyyah Alim`,
+      speakerName: 'Alim İdris',
+      speakerRole: 'Gezgin Cengname Müellifi',
       portrait: 'bilge',
       sceneKind: 'divan',
-      text: `"${honor}, Şam ve Konya medreselerinden kadim bir Cengname — büyük komutanların gizli meydan taktiklerini içeren bir kitap getirdim. Divanına armağan etmek isterim!"`,
+      divanGuestTag: '📖 BEY OTAĞI DİVANI • İLİM & HARP',
+      text: `"${honor}, Konya ve Şam kütüphanelerinden iki nadir Cengname nüshası getirdim: biri Kılıç & Saldırı ustalığı, diğeri Büyük Komuta & Savaş Taktikleri üzerinedir. Hangisini otağ kütüphanesine alırsınız?"`,
       choices: [
         {
-          id: 'div_buy_book',
-          label: 'Alimi Ağırlayıp Cengname’yi Al (-75 Akçe)',
-          hint: '+1 📜 Cengname (Envanterde okuyup yeni savaş taktiği öğren!) & +14 Nam',
+          id: 'div_buy_komuta',
+          label: '📯 Cengname — Komuta & Taktik Al (-75 Akçe)',
+          hint: '+1 Cengname (Komuta & Taktik • Envanterde 4 günde okunur) +12 Nam',
           tone: 'quest',
           disabled: state.akce < 75,
           action: 'event_effect',
           effect: {
             akce: -75,
-            nam: 14,
-            giveConsumableId: 'cengname',
-            logText: 'Gezgin alimden kadim Cengname Risalesi aldın (Envanterden okuyabilirsin)!',
+            nam: 12,
+            giveConsumableId: 'cengname_komuta',
+            logText: 'Alim İdris’ten «Cengname — Komuta & Savaş Taktiği» aldın (Envanterden okuyabilirsin)!',
+          },
+        },
+        {
+          id: 'div_buy_kilic',
+          label: '⚔️ Cengname — Kılıç & Saldırı Al (-70 Akçe)',
+          hint: '+1 Cengname (Saldırı +3 ATK • Envanterde 3 günde okunur) +10 Nam',
+          tone: 'bold',
+          disabled: state.akce < 70,
+          action: 'event_effect',
+          effect: {
+            akce: -70,
+            nam: 10,
+            giveConsumableId: 'cengname_kilic',
+            logText: 'Alim İdris’ten «Cengname — Kılıç & Saldırı» aldın (Envanterden okuyabilirsin)!',
           },
         },
         {
           id: 'div_bless_alim',
-          label: 'Yalnızca Hayır Duasını Al',
+          label: 'Alimi Ağırlayıp Hayır Duasıyla Uğurla',
           hint: '+8 Nam, +6 Dirlik',
-          tone: 'diplomatic',
+          tone: 'neutral',
           action: 'event_effect',
           effect: {
             nam: 8,
@@ -2044,147 +2144,72 @@ export function rollDivanPetition(state: GameState): DialogueEvent {
       ],
     }),
     () => ({
-      id: `divan_guild_${state.day}`,
-      title: `📜 ${rDef.title} Divanı — Ahiler & Lonca`,
-      speakerName: 'Ahi Evran Temsilcisi',
-      speakerRole: 'Anadolu Esnaf Loncası',
-      portrait: 'elci',
-      sceneKind: 'divan',
-      text: `"${honor}, çarşı yolları sayende güven buldu. Ahiler olarak demirci ocaklarına destek verelim mi, yoksa hazinene ticaret bağışı mı sunalım?"`,
-      choices: [
-        {
-          id: 'div_guild_steel',
-          label: 'Orduya Çelik & Silah Desteği İste',
-          hint: '+7 Demir, +6 Kereste, +1 Bileme Taşı!',
-          tone: 'quest',
-          action: 'event_effect',
-          effect: {
-            demir: 7,
-            kereste: 6,
-            giveConsumableId: 'bileme',
-            logText: 'Ahiler orduna +7 Demir, +6 Kereste ve 1 Bileme Taşı yolladı!',
-          },
-        },
-        {
-          id: 'div_guild_gold',
-          label: 'Hazineye Lonca Bağışı Kabul Et',
-          hint: '+110 Akçe, +12 Nam',
-          tone: 'diplomatic',
-          action: 'event_effect',
-          effect: {
-            akce: 110,
-            nam: 12,
-            logText: 'Anadolu esnaf loncası hazinene +110 Akçe bağışladı (+12 Nam)!',
-          },
-        },
-      ],
-    }),
-    () => ({
-      id: `divan_tekfur_${state.day}`,
-      title: `📜 ${rDef.title} Divanı — Tekfur Elçisi`,
-      speakerName: 'Bizans Elçisi',
-      speakerRole: 'Sınır Tekfurluğu',
+      id: `divan_tekfur_caravan_${state.day}`,
+      title: `📜 ${rDef.title} Otağ Divanı — Gizli Hazine İhbarı`,
+      speakerName: 'Sınır Gözcüsü',
+      speakerRole: 'Oba İstihbaratı',
       portrait: 'komutan',
       sceneKind: 'divan',
-      text: `"${honor}, efendim Tekfur senin yükselişinden endişeli. Sınırda barış için sana altın sandığı gönderdi — karşılığında obalara yardımı kesmeni ister."`,
+      divanGuestTag: '💰 BEY OTAĞI DİVANI • HARİTA FIRSATI',
+      text: `"${honor}, mühim haber! Tekfurların vergi altınlarını taşıyan ağır yüklü bir Hazine Kervanı gizlice bölgeden geçmeye hazırlanıyor. İster haritada yolunu kesip ganimeti ele geçirelim, ister elçi yollayıp sınır geçiş haraç anlaşması yapalım!"`,
       choices: [
         {
-          id: 'div_reject_tekfur',
-          label: 'Elçiyi Kov! Sınır Türkmenindir!',
-          hint: '+28 Nam, +10 Dirlik, Yaylacı +15 İlişki!',
+          id: 'div_spawn_treasure',
+          label: '🏴 Haritada Hazine Kervanının İzini Çıkar!',
+          hint: 'Haritada yüksek ganimetli özel «Tekfur Hazine Kervanı» belirir • +14 Nam!',
           tone: 'bold',
           action: 'event_effect',
           effect: {
-            nam: 28,
-            moral: 10,
-            relationTribeId: 'yaylaci',
-            relationDelta: 15,
-            logText: 'Tekfur elçisini sertçe geri çevirdin! Türkmen obaları seni alkışladı (+28 Nam)!',
+            nam: 14,
+            moral: 6,
+            spawnTreasureCaravan: true,
+            logText: 'Gözcüler haritada «Tekfur Hazine Kervanı»nın yerini işaretledi — yolunu kesip yağmalayabilirsin!',
           },
         },
         {
-          id: 'div_take_gold',
-          label: 'Altınları Al, Vakit Kazan',
-          hint: '+145 Akçe ama -10 Nam, Yaylacı -12 İlişki',
-          tone: 'neutral',
+          id: 'div_transit_toll',
+          label: '📜 Geçiş Vergisi Kes & Barışçıl Gelir Al',
+          hint: '+105 Akçe anında, +8 Nam',
+          tone: 'diplomatic',
           action: 'event_effect',
           effect: {
-            akce: 145,
-            nam: -10,
-            relationTribeId: 'yaylaci',
-            relationDelta: -12,
-            logText: 'Tekfurun barış altını hazineye girdi (+145 Akçe, -10 Nam).',
-          },
-        },
-      ],
-    }),
-    () => ({
-      id: `divan_refugee_${state.day}`,
-      title: `📜 ${rDef.title} Divanı — Göçebe Oymak`,
-      speakerName: 'Oymak Aksakalı',
-      speakerRole: 'Doğudan Gelen Türkmenler',
-      portrait: 'elci',
-      sceneKind: 'divan',
-      text: `"${honor}, Moğol akınından kaçan yirmi çadırlık oymağımız sancağına sığındı. Bize yurt ve azık verirsen gençlerimiz kılıç kuşanıp emrine girer!"`,
-      choices: [
-        {
-          id: 'div_welcome_tribe',
-          label: 'Yurt Ver & Sancağına Kat (-50 Akçe, -6 Azık)',
-          hint: '+1 Asker, +24 Nam, +10 Dirlik, +6 Kereste!',
-          tone: 'quest',
-          disabled: state.akce < 50 || state.azik < 6,
-          action: 'event_effect',
-          effect: {
-            akce: -50,
-            azik: -6,
-            kereste: 6,
-            nam: 24,
-            moral: 10,
-            addRecruit: true,
-            logText: 'Göçebe oymağa yurt verdin; gençleri bölüğüne katıldı (+24 Nam, +6 Kereste)!',
-          },
-        },
-        {
-          id: 'div_pass_tribe',
-          label: 'Yol Erzağı Verip Güvenle Uğurla',
-          hint: '+10 Nam',
-          tone: 'neutral',
-          action: 'event_effect',
-          effect: {
-            nam: 10,
-            logText: 'Göçebe oymağı hayır duasıyla uğurladın (+10 Nam).',
+            akce: 105,
+            nam: 8,
+            logText: 'Sınır geçiş vergisi kesildi (+105 Akçe, +8 Nam)!',
           },
         },
       ],
     }),
     () => ({
       id: `divan_germiyan_${state.day}`,
-      title: `📜 ${rDef.title} Divanı — Germiyanoğulları Elçisi`,
+      title: `📜 ${rDef.title} Otağ Divanı — Germiyanoğulları Elçisi`,
       speakerName: 'Germiyan Elçisi Alişir',
       speakerRole: 'Kütahya Beyliği Temsilcisi',
       portrait: 'komutan',
       sceneKind: 'divan',
-      text: `"${honor}, Kütahya Ulu Beyi Yakup Bey selam eder. Sınırda adın büyür oldu; gel Germiyan sancağıyla ortak ticaret kurup yükünü paylaş, yoksa rekabet çetin olur!"`,
+      divanGuestTag: '🐎 BEY OTAĞI DİVANI • DİPLOMASİ',
+      text: `"${honor}, Kütahya Ulu Beyi Yakup Bey selam eder. Adın sınırdan Kütahya’ya ulaştı; gel ortak kervan yasası çıkarıp çarşıları birleştirelim, yoksa sınırda rekabet çetin olur!"`,
       choices: [
         {
           id: 'div_germiyan_trade',
-          label: 'Eşit Beyler Olarak Ticaret Anlaşması Yap (-40 Akçe)',
-          hint: '+95 Akçe kervan payı (+55 net), Germiyan +20 İlişki, +14 Nam',
+          label: '🐪 Eşit Beyler Olarak Kervan Yasası Yap (-35 Akçe)',
+          hint: '+90 Akçe pay (+55 net), 10 gün Kervan Koruma Yasası, Germiyan +20 İlişki!',
           tone: 'diplomatic',
-          disabled: state.akce < 40,
+          disabled: state.akce < 35,
           action: 'event_effect',
           effect: {
             akce: 55,
             nam: 14,
             factionId: 'germiyan',
             factionRelationDelta: 20,
-            logText: 'Germiyanoğulları elçisiyle eşit şartlarda ticaret anlaştın (+55 Akçe, Germiyan +20 İlişki)!',
+            activateDecree: 'kervan_koruma',
+            logText: 'Germiyan elçisiyle Kervan Koruma Yasası imzalandı (+55 net Akçe, 10 gün +%30 Kervan Geliri)!',
           },
         },
         {
           id: 'div_germiyan_proud',
-          label: 'Bağımsız Uç Sancağımızı Bildir',
-          hint: '+22 Nam, +8 Dirlik, Germiyan -10 İlişki',
+          label: '⚔️ Bağımsız Sancağımızı Bildir & Seferberlik Aç',
+          hint: '+22 Nam, +8 Dirlik, 8 gün Seferberlik Fermanı, Germiyan -10 İlişki',
           tone: 'bold',
           action: 'event_effect',
           effect: {
@@ -2192,7 +2217,8 @@ export function rollDivanPetition(state: GameState): DialogueEvent {
             moral: 8,
             factionId: 'germiyan',
             factionRelationDelta: -10,
-            logText: 'Germiyan elçisine bağımsız sancağını bildirdin (+22 Nam, +8 Dirlik)!',
+            activateDecree: 'seferberlik',
+            logText: 'Germiyan elçisine bağımsız sancağını bildirdin ve Seferberlik ilan ettin (+22 Nam)!',
           },
         },
       ],
@@ -2203,58 +2229,63 @@ export function rollDivanPetition(state: GameState): DialogueEvent {
 }
 
 /**
- * Surprise Story Turning Points — Spark wonder, intrigue & curiosity about what lies ahead!
+ * Original Story Turning Points — Convened in Your Bey Otağı, weaving the Sungur Seal mystery
+ * and granting PERMANENT Beylik Traits & lasting map consequences!
  */
 export function rollTurningPointEvent(state: GameState): { milestoneId: string; event: DialogueEvent } | null {
   const seen = state.triggeredMilestones || [];
   const rankIdx = getRankIndex(state.rank);
   const conqueredCount = state.nodes.filter((n) => n.controlledBy === 'player' && n.id !== 'player_oba').length;
 
-  // 1. Şeyh Edebali's Prophetic Plane Tree Dream (Early Wonder — Day 4+ or 2+ battles)
-  if (!seen.includes('tp_edebali_dream') && (state.day >= 4 || state.battlesWon >= 2)) {
+  // 1. Pir Umur Dede & The Charred Iron Emblem (Original — replaces Edebali's plane tree dream!)
+  if (
+    !seen.includes('tp_pir_ocagi') &&
+    !seen.includes('tp_edebali_dream') &&
+    (state.day >= 4 || state.battlesWon >= 2)
+  ) {
     return {
-      milestoneId: 'tp_edebali_dream',
+      milestoneId: 'tp_pir_ocagi',
       event: {
-        id: 'tp_edebali_dream',
-        title: '🌿 DÖNÜM NOKTASI — Şeyh Edebali’nin Çınar Rüyası',
-        speakerName: 'Şeyh Edebali',
-        speakerRole: 'Söğüt & Ahilik Manevi Önderi',
+        id: 'tp_pir_ocagi',
+        title: '🔥 DÖNÜM NOKTASI — Küllerdeki Yemin (Pir Umur Dede)',
+        speakerName: 'Pir Umur Dede',
+        speakerRole: 'Ahilik & Erenler Ocağı Piri',
         portrait: 'bilge',
         sceneKind: 'divan',
-        divanGuestTag: '🌿 ŞEYH EDEBALİ HUZURUNDA • BÜYÜK İŞARET',
+        divanGuestTag: '🔥 BEY OTAĞINDA BÜYÜK DÖNÜM NOKTASI',
         text:
-          `"Dinle evlat ${state.playerName}... Bu gece bir rüya gördüm: senin obanın küllenmiş ocağından bir ulu Çınar filizlendi; dalları üç denize, gölgesi bütün Anadolu’ya uzandı!\n\n` +
-          `Önünde uzun, çetin ama kutlu bir yol var. Bizans surları da, Moğol fırtınası da, rakip beylikler de seni sınayacak. Gönlünü hangisine bağlarsın: halkın duasına mı, yoksa zanaat ve kılıcın gücüne mi?"`,
+          `"Selam olsun Bey Sungur’un evladı ${state.playerName}... On yıl önce babanın yanan otağından yalnızca şu yanık demir parçayı kurtarabildim — üstünde ikiye kırılmış Uç Mührü’nün izi durur.\n\n` +
+          `Önünde iki büyük yol var ve bugün Otağında edeceğin yemin beyliğinin kaderine KALICI olarak kazınacak: Bu ocağı adalet ve bereketle mi büyüteceksin, yoksa babanın intikamını alacak demir bir harp gücü olarak mı?"`,
         choices: [
           {
-            id: 'tp_edebali_spirit',
-            label: '«İnsanı Yaşat ki Devlet Yaşasın!» (Manevi Yol)',
-            hint: '+22 Nam, +15 Dirlik, Ahiler +20 İlişki, +1 Şifa Merhemi',
+            id: 'tp_pir_justice',
+            label: '🕊️ Adalet Ocağı Yemini (KALICI BEYLİK ÖZELLİĞİ)',
+            hint: 'KALICI: +%15 Vergi, -%10 Asker Maliyeti, +2 Dirlik/gün • +18 Nam, Ahiler +20',
             tone: 'quest',
             action: 'event_effect',
             effect: {
-              nam: 22,
-              moral: 15,
+              nam: 18,
+              moral: 12,
               factionId: 'ahiler',
               factionRelationDelta: 20,
-              giveConsumableId: 'merhem',
-              logText: 'Şeyh Edebali’nin Çınar duasını aldın (+22 Nam, +15 Dirlik, Ahiler +20 İlişki)!',
+              grantTrait: 'adalet_ocagi',
+              logText: '🏛️ KALICI YEMİN MÜHÜRLENDİ: «Adalet Ocağı Mührü» (+%15 Vergi, -%10 Asker Maliyeti, +2 Dirlik/gün)!',
             },
           },
           {
-            id: 'tp_edebali_craft',
-            label: 'Ahilerle Ocağımızı Çelikle Büyütelim',
-            hint: '+65 Akçe, +5 Demir, +5 Kereste, +14 Nam',
-            tone: 'diplomatic',
+            id: 'tp_pir_iron',
+            label: '⚔️ Sungur’un Demir Yemini (KALICI BEYLİK ÖZELLİĞİ)',
+            hint: 'KALICI: +%10 Tüm Ordu Savaş Gücü, +%15 Zafer Namı • +1 Bileme Taşı, +5 Demir',
+            tone: 'bold',
             action: 'event_effect',
             effect: {
-              akce: 65,
               demir: 5,
-              kereste: 5,
-              nam: 14,
+              nam: 16,
+              giveConsumableId: 'bileme',
               factionId: 'ahiler',
-              factionRelationDelta: 12,
-              logText: 'Şeyh Edebali ve Ahiler obana destek yolladı (+65 Akçe, +5 Demir, +5 Kereste)!',
+              factionRelationDelta: 10,
+              grantTrait: 'demir_intikam',
+              logText: '🏛️ KALICI YEMİN MÜHÜRLENDİ: «Sungur’un Demir Yemini» (+%10 Ordu Savaş Gücü, +%15 Zafer Namı)!',
             },
           },
         ],
@@ -2262,47 +2293,49 @@ export function rollTurningPointEvent(state: GameState): { milestoneId: string; 
     };
   }
 
-  // 2. Intercepted Byzantine Secret Letter (Mid-Early Intrigue — Bölük Komutanı+ or İç Bozkır)
+  // 2. Intercepted Black-Eagle Betrayal Letter (Real Map Consequence: Weakens Enemy Fortresses OR Permanent Unity Trait!)
   if (!seen.includes('tp_secret_seal') && (rankIdx >= 1 || state.activeRegionId === 'ic_bozkir')) {
     return {
       milestoneId: 'tp_secret_seal',
       event: {
         id: 'tp_secret_seal',
-        title: '🕯️ SÜRPRİZ KEŞİF — Konstantiniyye’den Mühürlü Sır',
+        title: '🕯️ DÖNÜM NOKTASI — Kara Kartalın İhanet Mektubu',
         speakerName: 'Gece Gözcüsü',
-        speakerRole: 'Sınır İstihbaratı',
+        speakerRole: 'Oba İstihbarat Kolu',
         portrait: 'elci',
-        sceneKind: 'turning_point',
-        eventVisual: 'mystery',
+        sceneKind: 'divan',
+        divanGuestTag: '🕯️ BEY OTAĞINDA GİZLİ İSTİHBARAT DİVANI',
         text:
-          `"Beyim! Sınırda yakaladığımız Bizans ulağının heybesinden imparatorluk mühürlü bir ferman çıktı. İznik Tekfuru Aleksios ile Demirkapı Tekfuru Leon gizlice birbirine düşmüş — kuzey kalelerinin zayıf geçitleri ve eski bir savaş risalesinin yeri yazıyor!\n\n` +
-          `Bu sır Anadolu’nun kaderini değiştirebilir. Ne emredersin?"`,
+          `"Beyim! Yakaladığımız Bizans ulağının heybesinden Kara Kartal mühürlü mektup çıktı — tam da babanın baskın gecesi Söğüt’te görülen damga! Mektupta İznik ve Demirkapı hisarlarının gizli ikmal geçitleri ve Türkmen obalarını birbirine düşürme planı yazılı.\n\n` +
+          `Bu sırla düşman kalelerini kalıcı olarak zayıflatabilir ya da ihaneti tüm Türkmen obalarına duyurup ebedî birlik kurabilirsin!"`,
         choices: [
           {
-            id: 'tp_seal_cengname',
-            label: 'Sırrı İncele & Gizli Taktiği Çöz',
-            hint: '+1 📜 Cengname (Yeni Savaş Taktiği!) +18 Nam, Bizans -10',
+            id: 'tp_seal_sabotage',
+            label: '🗡️ Gizli Geçitleri Sabote Et & Savaş Kitabını Al',
+            hint: 'İznik & Demirkapı kaleleri KALICI -%15 zayıflar • +1 Cengname (Komuta) & +18 Nam!',
             tone: 'quest',
             action: 'event_effect',
             effect: {
               nam: 18,
-              giveConsumableId: 'cengname',
+              giveConsumableId: 'cengname_komuta',
               factionId: 'bizans',
-              factionRelationDelta: -10,
-              logText: 'Bizans fermanındaki gizli savaş taktiğini çözdün (+1 Cengname, +18 Nam)!',
+              factionRelationDelta: -15,
+              weakenEnemyNodes: { nodeIds: ['iznik_hisar', 'demirkapi_kale'], pct: 0.15 },
+              logText: '⚔️ İznik ve Demirkapı ikmal geçitleri sabote edildi (KALICI -%15 düşman gücü) + Cengname (Komuta)!',
             },
           },
           {
             id: 'tp_seal_share',
-            label: 'Fermanı Türkmen Obalarına Gönder (Birlik Çağrısı)',
-            hint: 'Tüm Türkmen Obalarıyla +16 İlişki, +20 Nam!',
+            label: '🤝 İhaneti Tüm Obalara İfşa Et (KALICI BİRLİK ÖZELLİĞİ)',
+            hint: 'KALICI: «Türkmen Birliği Çağrısı» (+20 Müttefik Gücü) • Tüm Obalar +22 İlişki!',
             tone: 'diplomatic',
             action: 'event_effect',
             effect: {
-              nam: 20,
-              moral: 8,
-              allTribesRelationDelta: 16,
-              logText: 'Bizans’ın gizli fermanını obalarla paylaştın; tüm Türkmen obaları (+16 İlişki) sana yaklaştı!',
+              nam: 22,
+              moral: 10,
+              allTribesRelationDelta: 22,
+              grantTrait: 'birlik_cagrisi',
+              logText: '🏛️ KALICI MÜHÜR: «Türkmen Birliği Çağrısı» açıldı! Tüm Türkmen obaları (+22 İlişki) sancağına kenetlendi!',
             },
           },
         ],
@@ -2310,26 +2343,26 @@ export function rollTurningPointEvent(state: GameState): { milestoneId: string; 
     };
   }
 
-  // 3. Grand Beyliks Summit: Germiyan & Karaman Envoys (Mid-Game Political Turning Point)
+  // 3. Grand Beyliks Summit in Your Otağ (Permanent War/Trade Seal + Active Decree!)
   if (!seen.includes('tp_beylik_kurultay') && (rankIdx >= 2 || state.battlesWon >= 6)) {
     return {
       milestoneId: 'tp_beylik_kurultay',
       event: {
         id: 'tp_beylik_kurultay',
-        title: '🦅 BÜYÜK KURULTAY — Germiyan & Karaman Elçileri',
+        title: '🦅 DÖNÜM NOKTASI — Anadolu Beylikleri Kurultayı',
         speakerName: 'Karaman & Germiyan Heyeti',
-        speakerRole: 'Anadolu Beylikleri Zirvesi',
+        speakerRole: 'Büyük Beylikler Elçileri',
         portrait: 'komutan',
         sceneKind: 'divan',
-        divanGuestTag: '🦅 ANADOLU BEYLİKLERİ KURULTAYI',
+        divanGuestTag: '🦅 BEY OTAĞINDA BÜYÜK KURULTAY',
         text:
-          `"${getRankDef(state.rank).honorific}, adın Kütahya’dan Konya’ya kadar yayıldı! Germiyanoğulları seni kendi himayesinde güçlü bir sancak olarak görmek ister; Karamanoğulları ise Moğol’a karşı bağımsız bir Türkmen cephesi kurmaya çağırır.\n\n` +
-          `Anadolu’nun büyük satrancında hangi tarafta duracaksın?"`,
+          `"${getRankDef(state.rank).honorific}, Sungur Ocağı’nın yeniden dirildiğini bütün Anadolu duydu! Germiyanoğulları seni büyük kervan ittifakına çağırıyor; Karamanoğulları ise Moğol ve Tekfur kıskacına karşı bağımsız savaş cephesi kurmanı istiyor.\n\n` +
+          `Otağında vereceğin bu karar beyliğine KALICI bir mühür ve ferman kazandıracak!"`,
         choices: [
           {
             id: 'tp_kurultay_karaman',
-            label: 'Karamanoğulları ile Bağımsız Cepheyi Destekle',
-            hint: 'Karaman +25, Tüm Obalar +10 İlişki, +28 Nam, +1 Altın Savaş Borusu',
+            label: '🔥 Bağımsız Uç Sancağı (KALICI +%12 GÜÇ)',
+            hint: 'KALICI: +%12 Ordu Gücü, Zaferde +5 Dirlik • 8g Seferberlik • Karaman +25, Obalar +12',
             tone: 'bold',
             action: 'event_effect',
             effect: {
@@ -2337,15 +2370,17 @@ export function rollTurningPointEvent(state: GameState): { milestoneId: string; 
               moral: 10,
               factionId: 'karaman',
               factionRelationDelta: 25,
-              allTribesRelationDelta: 10,
+              allTribesRelationDelta: 12,
               giveConsumableId: 'boru',
-              logText: 'Kurultayda bağımsız Türkmen cephesini seçtin! Karaman (+25) ve tüm obalar (+10) seni selamladı!',
+              grantTrait: 'bagimsiz_sancak',
+              activateDecree: 'seferberlik',
+              logText: '🏛️ KALICI MÜHÜR: «Bağımsız Uç Sancağı» (+%12 Ordu Gücü) & Seferberlik Fermanı ilan edildi!',
             },
           },
           {
             id: 'tp_kurultay_germiyan',
-            label: 'Germiyan ile Ticaret & Silah Anlaşması Yap',
-            hint: '+140 Akçe, +8 Demir, Germiyan +25 İlişki',
+            label: '🐪 Büyük Kervan İttifakı (KALICI +%25 KERVAN)',
+            hint: 'KALICI: +%25 Kervan Geliri, -%10 Pazar • 10g Kervan Yasası • +140 Akçe, +8 Demir',
             tone: 'diplomatic',
             action: 'event_effect',
             effect: {
@@ -2353,7 +2388,9 @@ export function rollTurningPointEvent(state: GameState): { milestoneId: string; 
               demir: 8,
               factionId: 'germiyan',
               factionRelationDelta: 25,
-              logText: 'Germiyanoğulları ile büyük silah & ticaret paktı kurdun (+140 Akçe, +8 Demir)!',
+              grantTrait: 'kervan_ittifaki',
+              activateDecree: 'kervan_koruma',
+              logText: '🏛️ KALICI MÜHÜR: «Büyük Kervan İttifakı» (+%25 Kervan, -%10 Pazar) & +140 Akçe!',
             },
           },
         ],
@@ -2361,25 +2398,25 @@ export function rollTurningPointEvent(state: GameState): { milestoneId: string; 
     };
   }
 
-  // 4. Ilkhanate Golden Paiza Ultimatum (Late-Game Tension before Final Showdown)
+  // 4. Noyan's Bloody Ultimatum (Torn Half of Father's Banner — Spawns Treasure Caravan or Unites Frontier!)
   if (!seen.includes('tp_ilhanli_paiza') && (state.activeRegionId === 'kuzey_sinir' || conqueredCount >= 3)) {
     return {
       milestoneId: 'tp_ilhanli_paiza',
       event: {
         id: 'tp_ilhanli_paiza',
-        title: '🐺 DOĞU’NUN FIRTINASI — İlhanlı Altın Paizası',
+        title: '🐺 DÖNÜM NOKTASI — Noyan’ın Kanlı Ultimatomu',
         speakerName: 'Noyan Elçisi Timurtaş',
-        speakerRole: 'İlhanlı Moğol Valiliği',
+        speakerRole: 'Kızıl Bozkır Ordugâhı',
         portrait: 'komutan',
-        sceneKind: 'turning_point',
-        eventVisual: 'envoy',
+        sceneKind: 'divan',
+        divanGuestTag: '🐺 BEY OTAĞINDA SON MEYDAN OKUMA',
         text:
-          `"Altın Paiza adına dinle! Kuzey sınırında kaleler düşürdüğünü, bayrak açtığını duyduk. Ya Baycu Noyan Vekiline itaat edip vergi verirsin, ya da Kızıl Bozkır Ordugâhı bütün Anadolu’yu yakarak üzerine yürür!"`,
+          `"*Noyan elçisi otağ halısının ortasına baban Bey Sungur’un yırtık sancağından koparılmış kanlı bir bez fırlatır!* Dinle ${state.playerName}! Babanın mührünün ikinci yarısı Kızıl Bozkır’da efendim Noyan’ın elindedir. Ya şimdi diz çöküp haraç ödersin, ya da bütün obanı kül ederiz!"`,
         choices: [
           {
             id: 'tp_paiza_defy',
-            label: '«Bozkırın Fırtınasına Boyun Eğmeyiz!» (Meydan Oku)',
-            hint: '+36 Nam, +15 Dirlik, Tüm Obalar +15 İlişki, +1 Kılıç Bileme Taşı!',
+            label: '⚔️ Elçiyi Kov & Noyan’ın Hazine Kervanına Pusu Kur!',
+            hint: 'Haritada «Noyan Hazine Kervanı» çıkar • 8g Seferberlik • +36 Nam, Obalar +15!',
             tone: 'bold',
             action: 'event_effect',
             effect: {
@@ -2389,21 +2426,24 @@ export function rollTurningPointEvent(state: GameState): { milestoneId: string; 
               factionId: 'ilhanli',
               factionRelationDelta: -25,
               giveConsumableId: 'bileme',
-              logText: 'İlhanlı elçisine meydan okudun! Tüm Anadolu obaları cesaretini konuştu (+36 Nam, +15 Dirlik)!',
+              activateDecree: 'seferberlik',
+              spawnTreasureCaravan: true,
+              logText: '🐺 Noyan elçisine meydan okudun! Haritada «Noyan Hazine Kervanı» belirdi ve Seferberlik ilan edildi!',
             },
           },
           {
-            id: 'tp_paiza_stall',
-            label: 'Ustaca Vakit Kazan & Hediyelerle Oyalama (-60 Akçe)',
-            hint: '+1 Altın Savaş Borusu, +1 Şifa Merhemi, +14 Nam',
+            id: 'tp_paiza_rally',
+            label: '🛡️ Sınırları Tahkim Et & Tüm Birliğini Şifala',
+            hint: 'Tüm askerler tam iyileşir • 9g İmar Fermanı • Tüm Obalar +18 İlişki, +24 Nam',
             tone: 'diplomatic',
-            disabled: state.akce < 60,
             action: 'event_effect',
             effect: {
-              akce: -60,
-              nam: 14,
-              giveConsumableId: 'boru',
-              logText: 'İlhanlı elçisini diplomasiyle oyalayıp orduna hazırlık zamanı kazandırdın!',
+              nam: 24,
+              moral: 12,
+              healAll: true,
+              allTribesRelationDelta: 18,
+              activateDecree: 'demir_seferi',
+              logText: 'Otağdan büyük direniş çağrısı yaptın: tüm birlik iyileşti, İmar Fermanı ilan edildi!',
             },
           },
         ],
@@ -2474,7 +2514,7 @@ export function simulateWorldDiplomacy(state: GameState): {
     () => ({
       news: {
         icon: '🕊️',
-        headline: 'Şeyh Edebali ve Ahiler, Söğüt–Karahisar kervan yolunu güvenceye aldı!',
+        headline: 'Pir Umur Dede ve Ahiler, Söğüt–Karahisar kervan yolunu güvenceye aldı!',
         detail: 'Esnaf loncaları dayanışma ilan etti; çarşılarda huzur ve bereket arttı.',
         tone: 'economy',
       },

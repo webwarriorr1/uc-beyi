@@ -23,7 +23,7 @@ function getGuestPalette(speakerName: string, speakerRole: string): {
   if (txt.includes('moğol') || txt.includes('ilhanlı') || txt.includes('noyan')) {
     return { robe: '#27272a', trim: '#fbbf24', turban: '#3f3f46', hasBeard: true, banner: '#3f3f46' };
   }
-  if (txt.includes('edebali') || txt.includes('şeyh') || txt.includes('derviş') || txt.includes('alim')) {
+  if (txt.includes('pir') || txt.includes('umur') || txt.includes('edebali') || txt.includes('şeyh') || txt.includes('derviş') || txt.includes('alim')) {
     return { robe: '#065f46', trim: '#ecfdf5', turban: '#f5f5f4', hasBeard: true, banner: '#059669' };
   }
   if (txt.includes('ahi') || txt.includes('lonca') || txt.includes('selçuklu')) {
@@ -184,7 +184,7 @@ export const DivanSceneCanvas: React.FC<DivanSceneCanvasProps> = ({
       label: string;
     }[] = [
       { robe: '#3f6212', trim: '#e7e5e4', headwear: 'turban', headColor: '#f5f5f4', beard: true, label: 'Aksakallı' },
-      { robe: '#7c2d12', trim: '#fbbf24', headwear: 'bork', beard: true, label: 'Turgut' },
+      { robe: '#7c2d12', trim: '#fbbf24', headwear: 'bork', beard: true, label: 'Demirkan' },
     ];
 
     if (companions.includes('lokman')) {
