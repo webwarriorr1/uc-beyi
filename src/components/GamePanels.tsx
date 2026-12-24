@@ -1660,6 +1660,7 @@ export const SquadSheet: React.FC<{
               const locNode = state.nodes.find((n) => n.id === def.recruitNodeId);
               const locRegion = locNode ? REGIONS.find((r) => r.id === locNode.regionId) : null;
               const isHere = state.currentNodeId === def.recruitNodeId;
+              const squadFull = state.soldiers.length >= cap;
               return (
                 <div key={cid} className={`item-card ${owned ? 'hero-card' : ''}`}>
                   <div className="item-head">
@@ -1667,7 +1668,9 @@ export const SquadSheet: React.FC<{
                       <img src={PORTRAIT_PATHS[def.portrait]} alt={def.name} className="quest-avatar" />
                       <div>
                         <strong>{def.name} — {def.title}</strong>
-                        <small className="pos">{def.perkTitle}</small>
+                        <small className="pos">
+                          {def.perkTitle} • {def.isCombatant ? '⚔️ Savaşçı Yoldaş' : '⛺ Destek Yoldaş'}
+                        </small>
                       </div>
                     </div>
                     {owned ? (
@@ -1675,10 +1678,10 @@ export const SquadSheet: React.FC<{
                     ) : isHere ? (
                       <button
                         className="btn-sm primary"
-                        disabled={state.akce < def.recruitCost}
+                        disabled={state.akce < def.recruitCost || squadFull}
                         onClick={() => onRecruitCompanion(cid)}
                       >
-                        Kat ({def.recruitCost}🪙)
+                        {squadFull ? 'Bölük Dolu' : `Kat (${def.recruitCost}🪙)`}
                       </button>
                     ) : (
                       <span className="lv-pill">📍 {locNode?.name} ({locRegion?.name.split(' ')[0]})</span>
@@ -1779,7 +1782,8 @@ export const SquadSheet: React.FC<{
                   {namedMembers.map((s) => {
                     const roleDef = SOLDIER_ROLES[s.role];
                     const unitMeta = getUnitTypeMeta(s.role, s.isHero, heroMounted);
-                    const canPromo = !s.isHero && s.xp >= s.maxXp && roleDef.promotesTo.length > 0;
+                    const canPromo = !s.isHero && !s.isNonCombatant && s.xp >= s.maxXp && roleDef.promotesTo.length > 0;
+                    const compDef = s.companionId ? COMPANIONS[s.companionId] : undefined;
                     return (
                       <div
                         key={s.id}
@@ -1789,28 +1793,42 @@ export const SquadSheet: React.FC<{
                           <div>
                             <strong>
                               {s.name}
-                              {s.fromOwnOba && !s.isHero && <span className="loyal-tag">⛺ Sadık</span>}
+                              {s.isCompanion && !s.isNonCombatant && <span className="loyal-tag">⚔️ Savaşçı Yoldaş</span>}
+                              {s.isNonCombatant && <span className="loyal-tag">⛺ Destek</span>}
+                              {s.fromOwnOba && !s.isHero && !s.isCompanion && <span className="loyal-tag">⛺ Sadık</span>}
                             </strong>
-                            <small>{roleDef.name} • Ulufe: {s.upkeepAkce} Akçe/gün</small>
+                            <small>
+                              {s.isNonCombatant
+                                ? `${compDef?.title || 'Yoldaş'} • Cephe Gerisi Destek • Ulufe: 0 Akçe/gün`
+                                : `${roleDef.name} • Ulufe: ${s.upkeepAkce} Akçe/gün`}
+                            </small>
                           </div>
-                          <div className="stat-chips">
-                            <span title={unitMeta.label}>{unitMeta.icon} {s.atk}</span>
-                            <span>🛡 {s.def}</span>
-                            {s.woundedDays > 0 && <span className="wounded-tag">🩹 {s.woundedDays}g</span>}
-                          </div>
-                        </div>
-                        <div className="bars-row">
-                          <div className="mini-bar">
-                            <span>Can {s.hp}/{s.maxHp}</span>
-                            <div className="bar-track"><div className="bar-fill hp" style={{ width: `${(s.hp / s.maxHp) * 100}%` }} /></div>
-                          </div>
-                          {!s.isHero && roleDef.promotesTo.length > 0 && (
-                            <div className="mini-bar">
-                              <span>XP {s.xp}/{s.maxXp}</span>
-                              <div className="bar-track"><div className="bar-fill xp" style={{ width: `${Math.min(100, (s.xp / s.maxXp) * 100)}%` }} /></div>
+                          {s.isNonCombatant ? (
+                            <div className="stat-chips">
+                              <span title={compDef?.perkTitle || 'Destek'}>🌿 Destek</span>
+                            </div>
+                          ) : (
+                            <div className="stat-chips">
+                              <span title={unitMeta.label}>{unitMeta.icon} {s.atk}</span>
+                              <span>🛡 {s.def}</span>
+                              {s.woundedDays > 0 && <span className="wounded-tag">🩹 {s.woundedDays}g</span>}
                             </div>
                           )}
                         </div>
+                        {!s.isNonCombatant && (
+                          <div className="bars-row">
+                            <div className="mini-bar">
+                              <span>Can {s.hp}/{s.maxHp}</span>
+                              <div className="bar-track"><div className="bar-fill hp" style={{ width: `${(s.hp / s.maxHp) * 100}%` }} /></div>
+                            </div>
+                            {!s.isHero && roleDef.promotesTo.length > 0 && (
+                              <div className="mini-bar">
+                                <span>XP {s.xp}/{s.maxXp}</span>
+                                <div className="bar-track"><div className="bar-fill xp" style={{ width: `${Math.min(100, (s.xp / s.maxXp) * 100)}%` }} /></div>
+                              </div>
+                            )}
+                          </div>
+                        )}
                         {canPromo && renderPromoOptions(s.id, roleDef)}
                       </div>
                     );

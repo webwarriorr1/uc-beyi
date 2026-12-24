@@ -150,6 +150,11 @@ export function App() {
   const [state, setState] = useState<GameState>(() => createInitialState());
   const [mapView, setMapView] = useState<'region' | 'anatolia'>('region');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedRoaming, setSelectedRoaming] = useState<{
+    entity: RoamingEntity;
+    normX: number;
+    normY: number;
+  } | null>(null);
   const [sheet, setSheet] = useState<ActiveSheet>(null);
   const [strongholdNodeId, setStrongholdNodeId] = useState<string | null>(null);
   const [buildBanner, setBuildBanner] = useState<{ id: number; name: string; title: string; level: number } | null>(null);
@@ -371,6 +376,14 @@ export function App() {
     [state.nodes, selectedNodeId]
   );
 
+  const activeSelectedRoaming = useMemo(() => {
+    if (!selectedRoaming) return null;
+    const live = (state.roamingEntities || []).find(
+      (r) => r.id === selectedRoaming.entity.id && r.regionId === state.activeRegionId
+    );
+    return live ? { entity: live, normX: selectedRoaming.normX, normY: selectedRoaming.normY } : null;
+  }, [selectedRoaming, state.roamingEntities, state.activeRegionId]);
+
   const activeRegion = REGIONS.find((r) => r.id === state.activeRegionId) || REGIONS[0];
   const inOpenField = !!(state.playerMapPos && state.playerMapPos.regionId === state.activeRegionId);
   const playerOrigin = inOpenField
@@ -423,11 +436,34 @@ export function App() {
     ? state.nodes.find((n) => n.id === state.activeBattleNodeId) || null
     : null;
 
+  const applyRoadEventHistory = (
+    s: GameState,
+    roadEvt: NonNullable<ReturnType<typeof rollRoadEvent>>
+  ): GameState => {
+    const tplId = roadEvt.eventTemplateId;
+    const prevRecent = s.recentRoadEventIds || [];
+    const nextRecent = tplId
+      ? [...prevRecent.filter((id) => id !== tplId), tplId].slice(-9)
+      : prevRecent;
+    const prevUnique = s.seenUniqueRoadEventIds || [];
+    const nextUnique =
+      tplId && roadEvt.isUniqueEvent && !prevUnique.includes(tplId)
+        ? [...prevUnique, tplId]
+        : prevUnique;
+    return {
+      ...s,
+      activeDialogue: roadEvt,
+      recentRoadEventIds: nextRecent,
+      seenUniqueRoadEventIds: nextUnique,
+    };
+  };
+
   const handleSelectRegion = (regionId: RegionId) => {
     if (activeMarch) return;
     if (regionId === state.activeRegionId) {
       sound.playClick();
       setSelectedNodeId(null);
+      setSelectedRoaming(null);
       setMapView('region');
       return;
     }
@@ -436,6 +472,7 @@ export function App() {
     if (!toReg) return;
 
     setSelectedNodeId(null);
+    setSelectedRoaming(null);
     const regTravel = getRegionTravelDetails(state, state.activeRegionId, regionId);
     const durationMs = regTravel.durationMs;
     const marchObj: ActiveMarch = {
@@ -465,7 +502,7 @@ export function App() {
             setMapView('region');
           },
         };
-        setState((s) => ({ ...s, activeDialogue: roadEvt }));
+        setState((s) => applyRoadEventHistory(s, roadEvt));
       } else {
         setTimeout(() => {
           setActiveMarch(null);
@@ -479,6 +516,7 @@ export function App() {
   const handleSelectNode = (node: MapNode) => {
     if (activeMarch) return;
     sound.playClick();
+    setSelectedRoaming(null);
     setSelectedNodeId(node.id);
   };
 
@@ -488,6 +526,7 @@ export function App() {
     if (!target) return;
 
     setSelectedNodeId(null);
+    setSelectedRoaming(null);
     const distNorm = Math.hypot(target.x - playerOrigin.x, target.y - playerOrigin.y);
     const distTravel = getDistanceTravelDetails(state, distNorm);
     const durationMs = Math.max(1150, distTravel.durationMs);
@@ -519,7 +558,7 @@ export function App() {
             remainingMs: durationMs - halfMs,
             finishFn: () => setState((s) => travelToNode(s, targetId)),
           };
-          setState((s) => ({ ...s, activeDialogue: roadEvt }));
+          setState((s) => applyRoadEventHistory(s, roadEvt));
         } else {
           marchTimerRef.current = window.setTimeout(() => {
             marchTimerRef.current = null;
@@ -540,6 +579,7 @@ export function App() {
   const handleEnterNode = (nodeId: string) => {
     sound.playGate();
     setSelectedNodeId(null);
+    setSelectedRoaming(null);
     const target = state.nodes.find((n) => n.id === nodeId);
     runTransition(
       target?.name || 'Yerleşim',
@@ -781,11 +821,20 @@ export function App() {
     }
   };
 
-  /** Clicking a roaming unit starts a realistic timed pursuit/approach march from player's live map position! */
+  /** Clicking a roaming unit opens a confirmation popover ("Buraya Yönel") instead of marching immediately! */
   const handleTapRoaming = (entity: RoamingEntity, normX: number, normY: number) => {
     if (activeMarch) return;
     sound.playClick();
     setSelectedNodeId(null);
+    setSelectedRoaming({ entity, normX, normY });
+  };
+
+  /** Confirmed march toward the selected roaming unit! */
+  const handleConfirmRoamingMarch = () => {
+    if (activeMarch || !activeSelectedRoaming) return;
+    const { entity, normX, normY } = activeSelectedRoaming;
+    sound.playHorn();
+    setSelectedRoaming(null);
     const dist = Math.hypot(normX - playerOrigin.x, normY - playerOrigin.y);
     const estTravel = getDistanceTravelDetails(state, dist);
     const estMs = Math.max(1200, Math.round((dist / (0.18 * playerMapSpeedMult)) * 1000));
@@ -842,6 +891,7 @@ export function App() {
     clearMarchTimer();
     pendingMarchRef.current = null;
     setActiveMarch(null);
+    setSelectedRoaming(null);
     const distNorm = Math.hypot(endX - startX, endY - startY);
     setState((s) => advanceMarchToFieldPos(s, endX, endY, distNorm, entity.name).state);
     openRoamingEncounter(entity, true);
@@ -1087,6 +1137,7 @@ export function App() {
         sound.muted = hydrated.muted;
         setSheet(null);
         setSelectedNodeId(null);
+        setSelectedRoaming(null);
         setMapView('region');
         setInMenu(false);
       },
@@ -1112,6 +1163,7 @@ export function App() {
         persistSlot(slotId, fresh, false, false);
         setSheet(null);
         setSelectedNodeId(null);
+        setSelectedRoaming(null);
         setMapView('region');
         setInMenu(false);
       },
@@ -1210,6 +1262,7 @@ export function App() {
                 state={state}
                 mapView={mapView}
                 selectedNodeId={selectedNodeId}
+                selectedRoamingId={activeSelectedRoaming?.entity.id || null}
                 activeMarch={activeMarch}
                 livePlayerPosRef={livePlayerPosRef}
                 onSelectNode={handleSelectNode}
@@ -1350,7 +1403,7 @@ export function App() {
               </div>
 
               {/* SMART 1-TAP MAIN QUEST WAYFINDER BAR */}
-              {!selectedNode && !activeMarch && (
+              {!selectedNode && !activeSelectedRoaming && !activeMarch && (
                 <button
                   className={`objective-banner ${guidance.actionType === 'claim' ? 'claim-ready' : ''} ${state.pipMode ? 'shifted-for-pip' : ''}`}
                   onClick={() => {
@@ -1407,7 +1460,7 @@ export function App() {
               )}
 
               {/* ROYAL DIVAN COUNCIL & TURNING POINT ALERT */}
-              {state.pendingDivan && !state.activeRaid && !activeMarch && !selectedNode && (
+              {state.pendingDivan && !state.activeRaid && !activeMarch && !selectedNode && !activeSelectedRoaming && (
                 <div className="divan-alert-bar">
                   <div className="raid-text">
                     <strong>
@@ -1622,6 +1675,73 @@ export function App() {
                   </div>
                 </div>
               )}
+
+              {/* CONTEXTUAL CONFIRMATION POPOVER WHEN USER TAPS A ROAMING UNIT / CARAVAN */}
+              {activeSelectedRoaming && mapView === 'region' && !activeMarch && (() => {
+                const { entity, normX, normY } = activeSelectedRoaming;
+                const isCaravan = entity.kind === 'caravan';
+                const isEnemyCaravan = isCaravan && entity.faction === 'enemy';
+                const isEnemyUnit = !isCaravan || isEnemyCaravan;
+                const dist = Math.hypot(normX - playerOrigin.x, normY - playerOrigin.y);
+                const estTravel = getDistanceTravelDetails(state, dist);
+                const cargoLabel = entity.cargoGoodId ? TRADE_GOODS[entity.cargoGoodId]?.name : null;
+                const strengthHint = !isEnemyUnit
+                  ? `Tüccar kafilesi${cargoLabel ? ` • Yük: ${cargoLabel}` : ''} — ticaret, refakat veya baskın yapılabilir.`
+                  : squadPower >= entity.power * 1.22
+                    ? 'Senden zayıf görünüyor — yaklaştığında kaçmaya çalışabilir!'
+                    : entity.power >= squadPower * 1.15
+                      ? 'Senden güçlü bir birlik — dikkatli ol, üzerine yürüyebilir!'
+                      : 'Güçleriniz birbirine yakın — çetin bir çarpışma olabilir.';
+                return (
+                  <div className="node-popover">
+                    <div className="pop-head">
+                      <div>
+                        <span className={`pop-badge ${isEnemyUnit ? 'enemy' : 'neutral'}`}>
+                          {isEnemyCaravan
+                            ? '🏴 Düşman İkmal Kervanı'
+                            : isCaravan
+                              ? '🐪 Tüccar Kervanı'
+                              : entity.isElite
+                                ? '⚔️ Seçkin Düşman Birliği'
+                                : '⚔️ Gezgin Düşman Birliği'}
+                        </span>
+                        <h3>{entity.name}</h3>
+                      </div>
+                      <button
+                        className="icon-btn-sm"
+                        onClick={() => {
+                          sound.playClick();
+                          setSelectedRoaming(null);
+                        }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    <p className="pop-desc">{strengthHint}</p>
+                    <div className="pop-meta">
+                      {isEnemyUnit && (
+                        <span>
+                          ⚔️ Birlik Gücü: <strong>{entity.power}</strong> • Senin Gücün: <strong>{squadPower}</strong>
+                        </span>
+                      )}
+                      <span>⏳ Tahmini Yol: <strong>{estTravel.label}</strong></span>
+                    </div>
+                    <div className="pop-actions">
+                      <button
+                        className={`btn-primary full ${isEnemyUnit ? 'danger-btn' : ''}`}
+                        onClick={handleConfirmRoamingMarch}
+                      >
+                        <Compass size={15} />{' '}
+                        {isEnemyCaravan
+                          ? `Buraya Yönel — Baskın (${estTravel.label})`
+                          : isCaravan
+                            ? `Buraya Yönel — Kervana Ulaş (${estTravel.label})`
+                            : `Buraya Yönel — Takip Et (${estTravel.label})`}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </>
           )}
         </div>
@@ -1741,6 +1861,7 @@ export function App() {
                   );
                 } else {
                   setSelectedNodeId(null);
+                  setSelectedRoaming(null);
                   setMapView((v) => (v === 'region' ? 'anatolia' : 'region'));
                 }
               }}

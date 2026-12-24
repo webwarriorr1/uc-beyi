@@ -1,6 +1,6 @@
 import { GameState } from '../types/game';
 import { INITIAL_QUESTS, RANKS, SEASON_INFO } from '../data/worldData';
-import { rollWeatherForSeason, spawnRegionWarbands, syncRankAndQuests } from './gameLogic';
+import { ensureCompanionsInSoldiers, rollWeatherForSeason, spawnRegionWarbands, syncRankAndQuests } from './gameLogic';
 
 export type SaveSlotId = 1 | 2 | 3;
 
@@ -137,7 +137,7 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
     if (missingQuests.length > 0) {
       parsed.state.quests = [...(parsed.state.quests || []), ...missingQuests];
     }
-    const synced = syncRankAndQuests({ ...parsed.state, started: true });
+    const synced = syncRankAndQuests(ensureCompanionsInSoldiers({ ...parsed.state, started: true }));
     localStorage.setItem(LAST_SLOT_KEY, String(slotId));
     return synced;
   } catch {

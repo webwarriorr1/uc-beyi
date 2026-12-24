@@ -98,6 +98,7 @@ export function computeQuickSquadPower(state: GameState): number {
   let total = 0;
   let activeCount = 0;
   for (const s of state.soldiers) {
+    if (s.isNonCombatant) continue;
     if (s.woundedDays > 0 && !s.isHero) continue;
     activeCount += 1;
     const hpRatio = Math.max(0.25, s.hp / s.maxHp);
@@ -337,6 +338,12 @@ export function buildCompanionRecruitDialogue(
   const def = COMPANIONS[companionId];
   const owned = (state.companions || []).includes(companionId);
   const canAfford = state.akce >= def.recruitCost;
+  const otagBonus =
+    state.buildings.otag === 1 ? 2 : state.buildings.otag === 2 ? 4 : state.buildings.otag >= 3 ? 7 : 0;
+  const kislaLv = state.buildings.kisla || 0;
+  const kislaBonus = kislaLv === 1 ? 3 : kislaLv === 2 ? 6 : kislaLv >= 3 ? 10 : 0;
+  const squadCap = getRankDef(state.rank).baseCap + otagBonus + kislaBonus;
+  const squadFull = state.soldiers.length >= squadCap;
   const node = state.nodes.find((n) => n.id === def.recruitNodeId);
 
   return {
@@ -354,9 +361,13 @@ export function buildCompanionRecruitDialogue(
           {
             id: `recruit_${companionId}`,
             label: `🤝 Yoldaş Olarak Bölüğüne Kat (-${def.recruitCost} Akçe)`,
-            hint: canAfford ? `Kalıcı bonus: ${def.perkTitle}` : `Yeterli akçe yok (${state.akce}/${def.recruitCost} Akçe)`,
+            hint: squadFull
+              ? `Bölük kapasitesi dolu (${state.soldiers.length}/${squadCap}) — Otağ veya Kışla yükselt!`
+              : canAfford
+                ? `${def.isCombatant ? '⚔️ Savaşta aktif çarpışır • ' : '⛺ Cephe gerisi destek • '}Kalıcı bonus: ${def.perkTitle}`
+                : `Yeterli akçe yok (${state.akce}/${def.recruitCost} Akçe)`,
             tone: 'quest',
-            disabled: !canAfford,
+            disabled: !canAfford || squadFull,
             action: 'recruit_companion',
             companionId,
           },
@@ -887,357 +898,796 @@ export function rollRoadEvent(state: GameState, guaranteed = false): DialogueEve
         ? 'dag'
         : 'orman';
 
-  const pool: (() => DialogueEvent)[] = [
+  interface RoadEventTemplate {
+    key: string;
+    isUnique?: boolean;
+    weight?: number;
+    build: () => DialogueEvent;
+  }
+
+  const pool: RoadEventTemplate[] = [
     // 1. Real Mid-Road Bandit / Tekfur Ambush -> Full 2D Tactical Battle!
-    () => ({
-      id: `evt_ambush_${Date.now()}`,
-      title: '1300’ler Anadolu Yolu — Pusu!',
-      speakerName: 'Tekfur Öncüsü',
-      speakerRole: 'Yol Kesen Müfreze',
-      portrait: 'komutan',
-      eventVisual: 'ambush',
-      text: '"Geçit tutuldu! Atlılarımız tepeyi sardı; ya tüm keseni bırakırsın ya da bu dar geçitte kılıçlar konuşur!"',
-      choices: [
-        {
-          id: 'fight_ambush',
-          label: '⚔️ Pusuyu Yar! (Canlı Meydan Savaşı)',
-          hint: `Gücün: ${playerPower} vs Pusu: ${ambushPower} • Ganimet Sandığı + Akçe!`,
-          tone: 'bold',
-          action: 'start_skirmish',
-          skirmish: {
-            id: `sk_amb_${Date.now()}`,
-            name: 'Geçit Pususu',
-            leaderName: 'Tekfur Öncüsü',
-            terrain: regionTerrain,
-            enemyPower: ambushPower,
-            enemyCount: Math.max(5, Math.min(12, Math.round(ambushPower / 10))),
-            rewardAkce: Math.round(52 + ambushPower * 0.65),
-            rewardNam: Math.round(16 + ambushPower * 0.2),
+    {
+      key: 'ambush_pass',
+      build: () => ({
+        id: `evt_ambush_${Date.now()}`,
+        eventTemplateId: 'ambush_pass',
+        title: '1300’ler Anadolu Yolu — Pusu!',
+        speakerName: 'Tekfur Öncüsü',
+        speakerRole: 'Yol Kesen Müfreze',
+        portrait: 'komutan',
+        eventVisual: 'ambush',
+        text: '"Geçit tutuldu! Atlılarımız tepeyi sardı; ya tüm keseni bırakırsın ya da bu dar geçitte kılıçlar konuşur!"',
+        choices: [
+          {
+            id: 'fight_ambush',
+            label: '⚔️ Pusuyu Yar! (Canlı Meydan Savaşı)',
+            hint: `Gücün: ${playerPower} vs Pusu: ${ambushPower} • Ganimet Sandığı + Akçe!`,
+            tone: 'bold',
+            action: 'start_skirmish',
+            skirmish: {
+              id: `sk_amb_${Date.now()}`,
+              name: 'Geçit Pususu',
+              leaderName: 'Tekfur Öncüsü',
+              terrain: regionTerrain,
+              enemyPower: ambushPower,
+              enemyCount: Math.max(4, Math.min(12, Math.round(ambushPower / 15))),
+              rewardAkce: Math.round(52 + ambushPower * 0.65),
+              rewardNam: Math.round(12 + ambushPower * 0.14),
+            },
           },
-        },
-        {
-          id: 'pay_ambush',
-          label: 'Geçit Haracı Öde (-28 Akçe)',
-          hint: state.akce >= 28 ? 'Kan dökmeden geç' : 'Yeterli akçen yok',
-          tone: 'neutral',
-          disabled: state.akce < 28,
-          action: 'event_effect',
-          effect: {
-            akce: -28,
-            moral: -4,
-            logText: 'Geçit pususuna 28 Akçe bırakıp yoluna devam ettin.',
+          {
+            id: 'pay_ambush',
+            label: 'Geçit Haracı Öde (-28 Akçe)',
+            hint: state.akce >= 28 ? 'Kan dökmeden geç' : 'Yeterli akçen yok',
+            tone: 'neutral',
+            disabled: state.akce < 28,
+            action: 'event_effect',
+            effect: {
+              akce: -28,
+              moral: -4,
+              logText: 'Geçit pususuna 28 Akçe bırakıp yoluna devam ettin.',
+            },
           },
-        },
-        {
-          id: 'sneak_ambush',
-          label: 'Sarp Patikadan Sıyrıl (-3 Azık)',
-          hint: state.azik >= 3 ? 'Savaşmadan dolaş, zaman & azık gider' : 'Yeterli azık yok',
-          tone: 'diplomatic',
-          disabled: state.azik < 3,
-          action: 'event_effect',
-          effect: {
-            azik: -3,
-            nam: 4,
-            logText: 'Sarp keçi yolundan dolaşarak pusuyu atlattınız.',
+          {
+            id: 'sneak_ambush',
+            label: 'Sarp Patikadan Sıyrıl (-3 Azık)',
+            hint: state.azik >= 3 ? 'Savaşmadan dolaş, zaman & azık gider' : 'Yeterli azık yok',
+            tone: 'diplomatic',
+            disabled: state.azik < 3,
+            action: 'event_effect',
+            effect: {
+              azik: -3,
+              nam: 4,
+              logText: 'Sarp keçi yolundan dolaşarak pusuyu atlattınız.',
+            },
           },
-        },
-      ],
-    }),
+        ],
+      }),
+    },
     // 2. Stranded Silk Road Caravan
-    () => ({
-      id: `evt_caravan_${Date.now()}`,
-      title: 'Çamura Saplanan İpek Kervanı',
-      speakerName: 'Kervanbaşı Hacı Yunus',
-      speakerRole: 'Anadolu Tüccarı',
-      portrait: 'elci',
-      eventVisual: 'caravan',
-      text: '"Beyim! Kağnı dingili kırıldı, uzaktan çapulcu sesleri geliyor. Bize yardım edersen hem kesemi açarım hem şifa merhemi veririm!"',
-      choices: [
-        {
-          id: 'help_caravan',
-          label: 'Kervanı Kurtar (-2 Kereste)',
-          hint: '+65 Akçe, +1 Şifa Merhemi, +14 Nam',
-          tone: 'diplomatic',
-          disabled: state.kereste < 2,
-          action: 'event_effect',
-          effect: {
-            kereste: -2,
-            akce: 65,
-            nam: 14,
-            moral: 6,
-            giveConsumableId: 'merhem',
-            logText: 'Kervanı kurtardın! Tüccar 65 Akçe ve 1 Şifa Merhemi hediye etti.',
+    {
+      key: 'mud_caravan',
+      build: () => ({
+        id: `evt_caravan_${Date.now()}`,
+        eventTemplateId: 'mud_caravan',
+        title: 'Çamura Saplanan İpek Kervanı',
+        speakerName: 'Kervanbaşı Hacı Yunus',
+        speakerRole: 'Anadolu Tüccarı',
+        portrait: 'elci',
+        eventVisual: 'caravan',
+        text: '"Beyim! Kağnı dingili kırıldı, uzaktan çapulcu sesleri geliyor. Bize yardım edersen hem kesemi açarım hem şifa merhemi veririm!"',
+        choices: [
+          {
+            id: 'help_caravan',
+            label: 'Kervanı Kurtar (-2 Kereste)',
+            hint: '+65 Akçe, +1 Şifa Merhemi, +10 Nam',
+            tone: 'diplomatic',
+            disabled: state.kereste < 2,
+            action: 'event_effect',
+            effect: {
+              kereste: -2,
+              akce: 65,
+              nam: 10,
+              moral: 6,
+              giveConsumableId: 'merhem',
+              logText: 'Kervanı kurtardın! Tüccar 65 Akçe ve 1 Şifa Merhemi hediye etti.',
+            },
           },
-        },
-        {
-          id: 'escort_caravan_food',
-          label: 'Askerlerinle Kağnıyı Çek (-2 Azık)',
-          hint: '+50 Akçe, +10 Nam, +5 Dirlik',
-          tone: 'bold',
-          disabled: state.azik < 2,
-          action: 'event_effect',
-          effect: {
-            azik: -2,
-            akce: 50,
-            nam: 10,
-            moral: 5,
-            logText: 'Askerlerin kağnıyı çamurdan çıkardı (+50 Akçe, +10 Nam).',
+          {
+            id: 'escort_caravan_food',
+            label: 'Askerlerinle Kağnıyı Çek (-2 Azık)',
+            hint: '+50 Akçe, +7 Nam, +5 Dirlik',
+            tone: 'bold',
+            disabled: state.azik < 2,
+            action: 'event_effect',
+            effect: {
+              azik: -2,
+              akce: 50,
+              nam: 7,
+              moral: 5,
+              logText: 'Askerlerin kağnıyı çamurdan çıkardı (+50 Akçe, +7 Nam).',
+            },
           },
-        },
-        {
-          id: 'raid_caravan',
-          label: 'Kervanı Yağmala!',
-          hint: '+95 Akçe, +1 Ganimet Sandığı ama -16 Nam, -10 Dirlik',
-          tone: 'danger',
-          action: 'event_effect',
-          effect: {
-            akce: 95,
-            nam: -16,
-            moral: -10,
-            giveConsumableId: 'sandik',
-            logText: 'Kervanı yağmaladın (+95 Akçe, +1 Ganimet Sandığı, -16 Nam).',
+          {
+            id: 'raid_caravan',
+            label: 'Kervanı Yağmala!',
+            hint: '+95 Akçe, +1 Ganimet Sandığı ama -16 Nam, -10 Dirlik',
+            tone: 'danger',
+            action: 'event_effect',
+            effect: {
+              akce: 95,
+              nam: -16,
+              moral: -10,
+              giveConsumableId: 'sandik',
+              logText: 'Kervanı yağmaladın (+95 Akçe, +1 Ganimet Sandığı, -16 Nam).',
+            },
           },
-        },
-      ],
-    }),
+        ],
+      }),
+    },
     // 3. Wounded Seljuk Veteran on the Road
-    () => ({
-      id: `evt_wounded_alp_${Date.now()}`,
-      title: 'Yol Kenarında Yaralı Selçuklu Alpi',
-      speakerName: 'Yaralı Alp Sungur',
-      speakerRole: 'Dağılmış Sınır Müfrezesi',
-      portrait: 'hero',
-      eventVisual: 'wounded',
-      text: '"Beyim... Eşkıyalar birliğimizi bastı. Yarama bir lokma azık ve sargı verirsen kılıcımla ömür boyu sancağının altında dururum!"',
-      choices: [
-        {
-          id: 'save_alp',
-          label: 'Yarasını Sar & Bölüğüne Al (-2 Azık)',
-          hint: 'Kapasiten varsa ücretsiz 1 asker katılır (+1 Kılıç Bileme Taşı!)',
-          tone: 'bold',
-          disabled: state.azik < 2,
-          action: 'event_effect',
-          effect: {
-            azik: -2,
-            addRecruit: true,
-            moral: 7,
-            giveConsumableId: 'bileme',
-            logText: 'Yaralı alpi kurtardın — bölüğüne katıldı ve sana Bileme Taşı verdi!',
+    {
+      key: 'wounded_alp',
+      build: () => ({
+        id: `evt_wounded_alp_${Date.now()}`,
+        eventTemplateId: 'wounded_alp',
+        title: 'Yol Kenarında Yaralı Selçuklu Alpi',
+        speakerName: 'Yaralı Alp Sungur',
+        speakerRole: 'Dağılmış Sınır Müfrezesi',
+        portrait: 'hero',
+        eventVisual: 'wounded',
+        text: '"Beyim... Eşkıyalar birliğimizi bastı. Yarama bir lokma azık ve sargı verirsen kılıcımla ömür boyu sancağının altında dururum!"',
+        choices: [
+          {
+            id: 'save_alp',
+            label: 'Yarasını Sar & Bölüğüne Al (-2 Azık)',
+            hint: 'Kapasiten varsa ücretsiz 1 asker katılır (+1 Kılıç Bileme Taşı!)',
+            tone: 'bold',
+            disabled: state.azik < 2,
+            action: 'event_effect',
+            effect: {
+              azik: -2,
+              addRecruit: true,
+              moral: 7,
+              giveConsumableId: 'bileme',
+              logText: 'Yaralı alpi kurtardın — bölüğüne katıldı ve sana Bileme Taşı verdi!',
+            },
           },
-        },
-        {
-          id: 'send_oba',
-          label: 'Harçlık Verip Obaya Yolla (-15 Akçe)',
-          hint: '+12 Nam, +6 Dirlik',
-          tone: 'diplomatic',
-          disabled: state.akce < 15,
-          action: 'event_effect',
-          effect: {
-            akce: -15,
-            nam: 12,
-            moral: 6,
-            logText: 'Yaralı yiğide harçlık verip güvenli obaya gönderdin (+12 Nam).',
+          {
+            id: 'send_oba',
+            label: 'Harçlık Verip Obaya Yolla (-15 Akçe)',
+            hint: '+9 Nam, +6 Dirlik',
+            tone: 'diplomatic',
+            disabled: state.akce < 15,
+            action: 'event_effect',
+            effect: {
+              akce: -15,
+              nam: 9,
+              moral: 6,
+              logText: 'Yaralı yiğide harçlık verip güvenli obaya gönderdin (+9 Nam).',
+            },
           },
-        },
-      ],
-    }),
+        ],
+      }),
+    },
     // 4. Abandoned Battle Wreckage / Scavenge
-    () => ({
-      id: `evt_wreck_${Date.now()}`,
-      title: 'Terk Edilmiş Çarpışma Meydanı',
-      speakerName: 'Turgut',
-      speakerRole: 'Sadık Yoldaşın',
-      portrait: 'hero',
-      eventVisual: 'wreck',
-      text: '"Beyim, burada birkaç gün önce bir kervan çarpışması olmuş. Kırık kalkanlar, demir külçeleri ve kilitli bir sandık duruyor!"',
-      choices: [
-        {
-          id: 'scavenge_all',
-          label: 'Meydanı Tara & Ganimeti Topla',
-          hint: '+3 Demir, +2 Kereste, +1 Ganimet Sandığı!',
-          tone: 'bold',
-          action: 'event_effect',
-          effect: {
-            demir: 3,
-            kereste: 2,
-            giveConsumableId: 'sandik',
-            logText: 'Terk edilmiş meydandan +3 Demir, +2 Kereste ve 1 Ganimet Sandığı topladın!',
+    {
+      key: 'battle_wreck',
+      build: () => ({
+        id: `evt_wreck_${Date.now()}`,
+        eventTemplateId: 'battle_wreck',
+        title: 'Terk Edilmiş Çarpışma Meydanı',
+        speakerName: 'Turgut',
+        speakerRole: 'Sadık Yoldaşın',
+        portrait: 'hero',
+        eventVisual: 'wreck',
+        text: '"Beyim, burada birkaç gün önce bir kervan çarpışması olmuş. Kırık kalkanlar, demir külçeleri ve kilitli bir sandık duruyor!"',
+        choices: [
+          {
+            id: 'scavenge_all',
+            label: 'Meydanı Tara & Ganimeti Topla',
+            hint: '+3 Demir, +2 Kereste, +1 Ganimet Sandığı!',
+            tone: 'bold',
+            action: 'event_effect',
+            effect: {
+              demir: 3,
+              kereste: 2,
+              giveConsumableId: 'sandik',
+              logText: 'Terk edilmiş meydandan +3 Demir, +2 Kereste ve 1 Ganimet Sandığı topladın!',
+            },
           },
-        },
-        {
-          id: 'bury_fallen',
-          label: 'Önce Şehitleri Defnet, Sonra Demir Al',
-          hint: '+14 Nam, +10 Dirlik, +2 Demir',
-          tone: 'diplomatic',
-          action: 'event_effect',
-          effect: {
-            demir: 2,
-            nam: 14,
-            moral: 10,
-            logText: 'Şehitleri hürmetle defnettin; birliğin morali yükseldi (+14 Nam, +10 Dirlik).',
+          {
+            id: 'bury_fallen',
+            label: 'Önce Şehitleri Defnet, Sonra Demir Al',
+            hint: '+10 Nam, +10 Dirlik, +2 Demir',
+            tone: 'diplomatic',
+            action: 'event_effect',
+            effect: {
+              demir: 2,
+              nam: 10,
+              moral: 10,
+              logText: 'Şehitleri hürmetle defnettin; birliğin morali yükseldi (+10 Nam, +10 Dirlik).',
+            },
           },
-        },
-      ],
-    }),
+        ],
+      }),
+    },
     // 5. Wandering Anatolian Dervish & Ozan
-    () => ({
-      id: `evt_dervish_${Date.now()}`,
-      title: 'Gezgin Anadolu Dervişi & Ozan',
-      speakerName: 'Derviş Yunus',
-      speakerRole: 'Horasan Ereni',
-      portrait: 'bilge',
-      eventVisual: 'dervish',
-      text: '"Selam olsun Uç Beyine! Uzun yolda yorulmuşsunuz. Soframıza buyurun; hem kopuz çalıp gönlünüzü açalım hem yaralarınızı saralım."',
-      choices: [
-        {
-          id: 'dervish_feast',
-          label: 'Sofra Kur & Hayır Duası Al (-15 Akçe)',
-          hint: 'Tüm birlik tam iyileşir + 1 Kımız & Bal + 12 Nam!',
-          tone: 'diplomatic',
-          disabled: state.akce < 15,
-          action: 'event_effect',
-          effect: {
-            akce: -15,
-            healAll: true,
-            nam: 12,
-            moral: 10,
-            giveConsumableId: 'kimiz',
-            logText: 'Dervişin duası ve kopuzu birliğe şifa oldu (+1 Kımız & Bal, Tam İyileşme)!',
+    {
+      key: 'wandering_dervish',
+      build: () => ({
+        id: `evt_dervish_${Date.now()}`,
+        eventTemplateId: 'wandering_dervish',
+        title: 'Gezgin Anadolu Dervişi & Ozan',
+        speakerName: 'Derviş Yunus',
+        speakerRole: 'Horasan Ereni',
+        portrait: 'bilge',
+        eventVisual: 'dervish',
+        text: '"Selam olsun Uç Beyine! Uzun yolda yorulmuşsunuz. Soframıza buyurun; hem kopuz çalıp gönlünüzü açalım hem yaralarınızı saralım."',
+        choices: [
+          {
+            id: 'dervish_feast',
+            label: 'Sofra Kur & Hayır Duası Al (-15 Akçe)',
+            hint: 'Kısmi şifa (+25 Can) + 1 Kımız & Bal + 8 Nam!',
+            tone: 'diplomatic',
+            disabled: state.akce < 15,
+            action: 'event_effect',
+            effect: {
+              akce: -15,
+              partialHeal: 25,
+              nam: 8,
+              moral: 10,
+              giveConsumableId: 'kimiz',
+              logText: 'Dervişin duası ve kopuzu birliğe şifa oldu (+25 Can, +1 Kımız & Bal)!',
+            },
           },
-        },
-        {
-          id: 'dervish_talk',
-          label: 'Sohbet Et & Yoluna Devam Et',
-          hint: '+8 Dirlik',
-          tone: 'neutral',
-          action: 'event_effect',
-          effect: {
-            moral: 8,
-            logText: 'Dervişin hikmetli sözleri birliğe ferahlık verdi (+8 Dirlik).',
+          {
+            id: 'dervish_talk',
+            label: 'Sohbet Et & Yoluna Devam Et',
+            hint: '+8 Dirlik',
+            tone: 'neutral',
+            action: 'event_effect',
+            effect: {
+              moral: 8,
+              logText: 'Dervişin hikmetli sözleri birliğe ferahlık verdi (+8 Dirlik).',
+            },
           },
-        },
-      ],
-    }),
+        ],
+      }),
+    },
     // 6. Mountain Pass Storm / River Flood
-    () => ({
-      id: `evt_storm_${Date.now()}`,
-      title: state.season === 'kis' ? 'Sert Bozkır Tipisi Bastırdı!' : 'Taşkın Nehir & Dağ Fırtınası',
-      speakerName: 'Turgut',
-      speakerRole: 'Sadık Yoldaşın',
-      portrait: 'hero',
-      eventVisual: 'storm',
-      text: '"Beyim, göz gözü görmüyor, geçit çamura döndü! Odun yakıp fırtınanın dinmesini mi bekleyelim, yoksa atları sürüp geçelim mi?"',
-      choices: [
-        {
-          id: 'camp_storm',
-          label: 'Kuytuda Ateş Yak & Bekle (-2 Kereste, -2 Azık)',
-          hint: 'Birlik zarar görmez (+6 Dirlik)',
-          tone: 'diplomatic',
-          disabled: state.azik < 2 || state.kereste < 2,
-          action: 'event_effect',
-          effect: {
-            azik: -2,
-            kereste: -2,
-            moral: 6,
-            logText: 'Fırtınayı sıcak ateş başında sağ salim atlattınız (+6 Dirlik).',
+    {
+      key: 'pass_storm',
+      build: () => ({
+        id: `evt_storm_${Date.now()}`,
+        eventTemplateId: 'pass_storm',
+        title: state.season === 'kis' ? 'Sert Bozkır Tipisi Bastırdı!' : 'Taşkın Nehir & Dağ Fırtınası',
+        speakerName: 'Turgut',
+        speakerRole: 'Sadık Yoldaşın',
+        portrait: 'hero',
+        eventVisual: 'storm',
+        text: '"Beyim, göz gözü görmüyor, geçit çamura döndü! Odun yakıp fırtınanın dinmesini mi bekleyelim, yoksa atları sürüp geçelim mi?"',
+        choices: [
+          {
+            id: 'camp_storm',
+            label: 'Kuytuda Ateş Yak & Bekle (-2 Kereste, -2 Azık)',
+            hint: 'Birlik zarar görmez (+6 Dirlik)',
+            tone: 'diplomatic',
+            disabled: state.azik < 2 || state.kereste < 2,
+            action: 'event_effect',
+            effect: {
+              azik: -2,
+              kereste: -2,
+              moral: 6,
+              logText: 'Fırtınayı sıcak ateş başında sağ salim atlattınız (+6 Dirlik).',
+            },
           },
-        },
-        {
-          id: 'push_storm',
-          label: 'Durmak Yok, Yürü!',
-          hint: 'Kaynak harcanmaz ama birlik yorulur (-8 Dirlik, hafif yara)',
-          tone: 'danger',
-          action: 'event_effect',
-          effect: {
-            moral: -8,
-            damageSquad: 10,
-            logText: 'Fırtınaya karşı yürüdünüz; birlik yoruldu.',
+          {
+            id: 'push_storm',
+            label: 'Durmak Yok, Yürü!',
+            hint: 'Kaynak harcanmaz ama birlik yorulur (-8 Dirlik, hafif yara)',
+            tone: 'danger',
+            action: 'event_effect',
+            effect: {
+              moral: -8,
+              damageSquad: 10,
+              logText: 'Fırtınaya karşı yürüdünüz; birlik yoruldu.',
+            },
           },
-        },
-      ],
-    }),
-    // 7. Mysterious Ancient Seljuk Vault (Wonder & Discovery!)
-    () => ({
-      id: `evt_vault_${Date.now()}`,
-      title: '✨ Kadim Selçuklu Mahzeni — Gizemli Keşif',
-      speakerName: 'Mahzen Bekçisi İhtiyar',
-      speakerRole: 'Eski Selçuklu Hazinedarı',
-      portrait: 'bilge',
-      eventVisual: 'mystery',
-      text: '"Dur yolcu... Bu taş kemerin ardında Alâeddin Keykubad devrinden kalma mühürlü bir savaş risalesi ve çelik sandık yatar. Yalnızca atalarının sözünü unutmayan hakiki bir beye açılır!"',
-      choices: [
-        {
-          id: 'vault_honor',
-          label: 'Ataların Adıyla Yemin Et & Risaleyi İste (-3 Azık)',
-          hint: '+1 📜 Cengname (Gizli Savaş Taktiği!) +14 Nam',
-          tone: 'quest',
-          disabled: state.azik < 3,
-          action: 'event_effect',
-          effect: {
-            azik: -3,
-            nam: 14,
-            moral: 8,
-            giveConsumableId: 'cengname',
-            logText: 'Kadim Selçuklu mahzeninden gizli bir Cengname Risalesi çıkardın (+14 Nam)!',
+        ],
+      }),
+    },
+    // 7. ONE-TIME Unique Discovery: Ancient Seljuk Vault (NEVER repeats!)
+    {
+      key: 'vault_keykubad',
+      isUnique: true,
+      build: () => ({
+        id: `evt_vault_${Date.now()}`,
+        eventTemplateId: 'vault_keykubad',
+        isUniqueEvent: true,
+        title: '✨ Kadim Selçuklu Mahzeni — Gizemli Keşif',
+        speakerName: 'Mahzen Bekçisi İhtiyar',
+        speakerRole: 'Eski Selçuklu Hazinedarı',
+        portrait: 'bilge',
+        eventVisual: 'mystery',
+        text: '"Dur yolcu... Bu taş kemerin ardında Alâeddin Keykubad devrinden kalma mühürlü bir savaş risalesi ve çelik sandık yatar. Yalnızca atalarının sözünü unutmayan hakiki bir beye açılır!"',
+        choices: [
+          {
+            id: 'vault_honor',
+            label: 'Ataların Adıyla Yemin Et & Risaleyi İste (-3 Azık)',
+            hint: '+1 📜 Cengname (Gizli Savaş Taktiği!) +10 Nam',
+            tone: 'quest',
+            disabled: state.azik < 3,
+            action: 'event_effect',
+            effect: {
+              azik: -3,
+              nam: 10,
+              moral: 8,
+              giveConsumableId: 'cengname',
+              logText: 'Kadim Selçuklu mahzeninden gizli bir Cengname Risalesi çıkardın (+10 Nam)!',
+            },
           },
-        },
-        {
-          id: 'vault_steel',
-          label: 'Bekçiye Azık Bırak & Sandığı Aç (-2 Azık)',
-          hint: '+1 Ganimet Sandığı, +4 Demir, +6 Dirlik',
-          tone: 'diplomatic',
-          disabled: state.azik < 2,
-          action: 'event_effect',
-          effect: {
-            azik: -2,
-            demir: 4,
-            moral: 6,
-            giveConsumableId: 'sandik',
-            logText: 'Kadim mahzen bekçisi sana +4 Demir ve mühürlü 1 Ganimet Sandığı emanet etti!',
+          {
+            id: 'vault_steel',
+            label: 'Bekçiye Azık Bırak & Sandığı Aç (-2 Azık)',
+            hint: '+1 Ganimet Sandığı, +4 Demir, +6 Dirlik',
+            tone: 'diplomatic',
+            disabled: state.azik < 2,
+            action: 'event_effect',
+            effect: {
+              azik: -2,
+              demir: 4,
+              moral: 6,
+              giveConsumableId: 'sandik',
+              logText: 'Kadim mahzen bekçisi sana +4 Demir ve mühürlü 1 Ganimet Sandığı emanet etti!',
+            },
           },
-        },
-      ],
-    }),
+        ],
+      }),
+    },
     // 8. Night Frontier Spy / Rival Beylik Secret
-    () => ({
-      id: `evt_spy_${Date.now()}`,
-      title: '🦅 Gece Sınır Casusu — Gizli İstihbarat',
-      speakerName: 'Peçeli Ulak',
-      speakerRole: 'Bilinmeyen Anadolu Muhbiri',
-      portrait: 'elci',
-      eventVisual: 'envoy',
-      text: '"Sessiz ol Beyim... Bizans Tekfurları ile Germiyan öncülerinin gizli buluşmasını gördüm. Bu haberi savaş meydanında lehine çevirebilir ya da Karahisar tüccarlarına satabilirsin."',
-      choices: [
-        {
-          id: 'spy_tactic',
-          label: 'İstihbaratı Ordun İçin Kullan (-20 Akçe)',
-          hint: '+1 📯 Altın Savaş Borusu (+4 KP), +16 Nam!',
-          tone: 'bold',
-          disabled: state.akce < 20,
-          action: 'event_effect',
-          effect: {
-            akce: -20,
-            nam: 16,
-            giveConsumableId: 'boru',
-            logText: 'Sınır casusunun gizli istihbaratıyla +1 Altın Savaş Borusu ve +16 Nam kazandın!',
+    {
+      key: 'frontier_spy',
+      build: () => ({
+        id: `evt_spy_${Date.now()}`,
+        eventTemplateId: 'frontier_spy',
+        title: '🦅 Gece Sınır Casusu — Gizli İstihbarat',
+        speakerName: 'Peçeli Ulak',
+        speakerRole: 'Bilinmeyen Anadolu Muhbiri',
+        portrait: 'elci',
+        eventVisual: 'envoy',
+        text: '"Sessiz ol Beyim... Bizans Tekfurları ile Germiyan öncülerinin gizli buluşmasını gördüm. Bu haberi savaş meydanında lehine çevirebilir ya da Karahisar tüccarlarına satabilirsin."',
+        choices: [
+          {
+            id: 'spy_tactic',
+            label: 'İstihbaratı Ordun İçin Kullan (-20 Akçe)',
+            hint: '+1 📯 Altın Savaş Borusu (+4 KP), +10 Nam!',
+            tone: 'bold',
+            disabled: state.akce < 20,
+            action: 'event_effect',
+            effect: {
+              akce: -20,
+              nam: 10,
+              giveConsumableId: 'boru',
+              logText: 'Sınır casusunun gizli istihbaratıyla +1 Altın Savaş Borusu ve +10 Nam kazandın!',
+            },
           },
-        },
-        {
-          id: 'spy_sell',
-          label: 'Haberi Kervancılara Sat',
-          hint: '+75 Akçe',
-          tone: 'neutral',
-          action: 'event_effect',
-          effect: {
-            akce: 75,
-            logText: 'Gizli sınır haberini tüccarlara satarak +75 Akçe kazandın.',
+          {
+            id: 'spy_sell',
+            label: 'Haberi Kervancılara Sat',
+            hint: '+70 Akçe',
+            tone: 'neutral',
+            action: 'event_effect',
+            effect: {
+              akce: 70,
+              logText: 'Gizli sınır haberini tüccarlara satarak +70 Akçe kazandın.',
+            },
           },
-        },
-      ],
-    }),
+        ],
+      }),
+    },
+    // 9. Steppe Wolf Pack
+    {
+      key: 'wolf_pack',
+      build: () => ({
+        id: `evt_wolf_${Date.now()}`,
+        eventTemplateId: 'wolf_pack',
+        title: '🐺 Bozkır Kurt Sürüsü Yolu Kesti',
+        speakerName: 'Kılavuz İzcisi',
+        speakerRole: 'Öncü Gözcü',
+        portrait: 'komutan',
+        eventVisual: 'storm',
+        text: '"Beyim! Aç bir bozkır kurt sürüsü atların kokusunu aldı, çalıların arasından gözleri parlıyor. Yaylarla sürüye karşılık mı verelim, yoksa meşaleyle uzaklaştıralım mı?"',
+        choices: [
+          {
+            id: 'hunt_wolves',
+            label: '🏹 Sürüyü Avla & Kürkleri Topla',
+            hint: '+2 Kürk ticaret malı, +4 Azık, hafif yara riski',
+            tone: 'bold',
+            action: 'event_effect',
+            effect: {
+              azik: 4,
+              giveCargo: { id: 'kurk', qty: 2 },
+              damageSquad: 6,
+              nam: 5,
+              logText: 'Kurt sürüsünü dağıttınız (+2 Kürk, +4 Azık, +5 Nam)!',
+            },
+          },
+          {
+            id: 'torch_wolves',
+            label: '🔥 Meşale Yakıp Sürüyü Korkut (-1 Kereste)',
+            hint: 'Kayıpsız geç (+5 Dirlik)',
+            tone: 'diplomatic',
+            disabled: state.kereste < 1,
+            action: 'event_effect',
+            effect: {
+              kereste: -1,
+              moral: 5,
+              logText: 'Meşale ateşi kurtları ürküttü, birlik yara almadan geçti (+5 Dirlik).',
+            },
+          },
+          {
+            id: 'toss_meat',
+            label: 'Azık Atıp Geç (-3 Azık)',
+            hint: 'Sürü oyalanırken yoluna devam et',
+            tone: 'neutral',
+            disabled: state.azik < 3,
+            action: 'event_effect',
+            effect: {
+              azik: -3,
+              logText: 'Kurtlara et parçaları bırakarak olaysız geçtiniz (-3 Azık).',
+            },
+          },
+        ],
+      }),
+    },
+    // 10. Ahi Guild Artisans on the Road
+    {
+      key: 'ahi_guild',
+      build: () => ({
+        id: `evt_ahi_${Date.now()}`,
+        eventTemplateId: 'ahi_guild',
+        title: '⚒️ Gezgin Ahi Zanaatkâr Kolu',
+        speakerName: 'Ahi Baba Veli',
+        speakerRole: 'Anadolu Ahi Loncası',
+        portrait: 'bilge',
+        eventVisual: 'caravan',
+        text: '"Selam olsun Beyim! Çıraklarımızla yeni dövülmüş çeliği Söğüt’e taşırız. Kılıçlarınızı bileyelim yahut ucuza demir külçesi verelim ister misiniz?"',
+        choices: [
+          {
+            id: 'ahi_sharpen',
+            label: '⚔️ Silahları Bilettir (-22 Akçe)',
+            hint: '+1 Kılıç Bileme Taşı, +6 Dirlik, +6 Nam',
+            tone: 'diplomatic',
+            disabled: state.akce < 22,
+            action: 'event_effect',
+            effect: {
+              akce: -22,
+              nam: 6,
+              moral: 6,
+              giveConsumableId: 'bileme',
+              logText: 'Ahi ustaları kılıçlarınızı biledi (+1 Bileme Taşı, +6 Dirlik)!',
+            },
+          },
+          {
+            id: 'ahi_iron',
+            label: '⛓️ Kelepir Demir Al (-30 Akçe)',
+            hint: '+5 Demir + 1 Demir Külçesi yükü',
+            tone: 'quest',
+            disabled: state.akce < 30,
+            action: 'event_effect',
+            effect: {
+              akce: -30,
+              demir: 5,
+              giveCargo: { id: 'demir_kulce', qty: 1 },
+              logText: 'Ahi kolundan ucuza +5 Demir ve 1 Demir Külçesi aldın.',
+            },
+          },
+          {
+            id: 'ahi_blessing',
+            label: 'Hayır Duasıyla Uğurla',
+            hint: '+5 Dirlik',
+            tone: 'neutral',
+            action: 'event_effect',
+            effect: {
+              moral: 5,
+              logText: 'Ahi ustaları yolunuzu açık diledi (+5 Dirlik).',
+            },
+          },
+        ],
+      }),
+    },
+    // 11. Broken Wooden Bridge over Gorge
+    {
+      key: 'broken_bridge',
+      build: () => ({
+        id: `evt_bridge_${Date.now()}`,
+        eventTemplateId: 'broken_bridge',
+        title: '🌉 Yıkık Ahşap Köprü & Tüccar Kuyruğu',
+        speakerName: 'Köy Kâhyası',
+        speakerRole: 'Geçit Ahalisi',
+        portrait: 'elci',
+        eventVisual: 'wreck',
+        text: '"Beyim, sel köprünün direklerini kopardı! Köylüler ve tüccarlar karşıya geçemiyor. Biraz kereste ve el gücüyle onarsan tüm yöre adını hayırla anar!"',
+        choices: [
+          {
+            id: 'fix_bridge',
+            label: '🪵 Köprüyü Onar (-3 Kereste)',
+            hint: '+55 Akçe bahşiş, +12 Nam, +8 Dirlik!',
+            tone: 'diplomatic',
+            disabled: state.kereste < 3,
+            action: 'event_effect',
+            effect: {
+              kereste: -3,
+              akce: 55,
+              nam: 12,
+              moral: 8,
+              logText: 'Yıkık köprüyü onardın! Köylü ve tüccarlar +55 Akçe ve +12 Nam kazandırdı!',
+            },
+          },
+          {
+            id: 'ford_river',
+            label: 'Sığ Geçitten Atları Sür',
+            hint: 'Kereste harcamazsın (-2 Azık ıslanır)',
+            tone: 'neutral',
+            action: 'event_effect',
+            effect: {
+              azik: -Math.min(2, state.azik),
+              logText: 'Derin sudan geçerken biraz erzak ıslandı ama yoluna devam ettin.',
+            },
+          },
+        ],
+      }),
+    },
+    // 12. Lost Shepherd & Stray Flock
+    {
+      key: 'stray_flock',
+      build: () => ({
+        id: `evt_flock_${Date.now()}`,
+        eventTemplateId: 'stray_flock',
+        title: '🐑 Vadide Kayıp Koyun Sürüsü',
+        speakerName: 'Genç Çoban',
+        speakerRole: 'Türkmen Yaylacısı',
+        portrait: 'elci',
+        eventVisual: 'dervish',
+        text: '"Beyim! Sis yüzünden sürüm ikiye bölündü, az ötede eşkıya izi var. Kuzuları obama götürmeme yardım edersen sana taze azık ve tuz ikram ederim!"',
+        choices: [
+          {
+            id: 'escort_flock',
+            label: '🛡️ Sürüyü Güvenle Obasına Ulaştır',
+            hint: '+8 Azık, +1 Tuz yükü, +9 Nam, +6 Dirlik',
+            tone: 'diplomatic',
+            action: 'event_effect',
+            effect: {
+              azik: 8,
+              nam: 9,
+              moral: 6,
+              giveCargo: { id: 'tuz', qty: 1 },
+              logText: 'Çobanın sürüsünü sağ salim ulaştırdın (+8 Azık, +1 Tuz, +9 Nam)!',
+            },
+          },
+          {
+            id: 'buy_sheep',
+            label: '🪙 Yoldan Taze Koyun Satın Al (-18 Akçe)',
+            hint: '+14 Azık, +4 Dirlik',
+            tone: 'quest',
+            disabled: state.akce < 18,
+            action: 'event_effect',
+            effect: {
+              akce: -18,
+              azik: 14,
+              moral: 4,
+              logText: 'Çobandan ucuz yolluk aldın (+14 Azık, +4 Dirlik).',
+            },
+          },
+        ],
+      }),
+    },
+    // 13. Exiled Veteran Sipahi Sparring Challenge
+    {
+      key: 'exiled_sipahi',
+      build: () => ({
+        id: `evt_sipahi_${Date.now()}`,
+        eventTemplateId: 'exiled_sipahi',
+        title: '🐎 Sürgün Sipahi ile Kılıç Talimi',
+        speakerName: 'Kıdemli Sipahi Kara Ali',
+        speakerRole: 'Eski Uç Savaşçısı',
+        portrait: 'komutan',
+        eventVisual: 'envoy',
+        text: '"Hey genç bey! Gözün pek görünüyor. Erlerinle kısa bir talim yapalım; hem eski bozkır vuruşlarını göstereyim hem bileğini sınayayım."',
+        choices: [
+          {
+            id: 'spar_sipahi',
+            label: '⚔️ Talime Çık (-2 Azık ikram)',
+            hint: '+10 Nam, +8 Dirlik, +1 Bileme Taşı!',
+            tone: 'bold',
+            disabled: state.azik < 2,
+            action: 'event_effect',
+            effect: {
+              azik: -2,
+              nam: 10,
+              moral: 8,
+              giveConsumableId: 'bileme',
+              logText: 'Kıdemli Sipahi ile yapılan talim birliğe şevk ve ustalık kattı (+10 Nam, +1 Bileme Taşı)!',
+            },
+          },
+          {
+            id: 'ask_advice',
+            label: 'Savaş Tecrübesini Dinle (-10 Akçe)',
+            hint: '+7 Nam, +5 Dirlik',
+            tone: 'diplomatic',
+            disabled: state.akce < 10,
+            action: 'event_effect',
+            effect: {
+              akce: -10,
+              nam: 7,
+              moral: 5,
+              logText: 'Eski sipahinin sınır hikâyeleri birliğe moral verdi (+7 Nam).',
+            },
+          },
+        ],
+      }),
+    },
+    // 14. Ancient Stone Cistern & Cool Spring
+    {
+      key: 'stone_cistern',
+      build: () => ({
+        id: `evt_cistern_${Date.now()}`,
+        eventTemplateId: 'stone_cistern',
+        title: '💧 Eski Taş Sarnıç & Buz Gibi Pınar',
+        speakerName: 'Turgut',
+        speakerRole: 'Sadık Yoldaşın',
+        portrait: 'hero',
+        eventVisual: 'mystery',
+        text: '"Beyim, kayalıkların dibinde eski bir kervan sarnıcı ve buz gibi su kaynağı bulduk! Atları sulayıp matara doldurabilir ya da yıkık kemerin altını araştırabiliriz."',
+        choices: [
+          {
+            id: 'rest_cistern',
+            label: '💧 Suları Doldur & Kısa Soluklan',
+            hint: '+18 Can (kısmi şifa), +8 Dirlik, +4 Azık',
+            tone: 'diplomatic',
+            action: 'event_effect',
+            effect: {
+              partialHeal: 18,
+              moral: 8,
+              azik: 4,
+              logText: 'Serin pınar başında soluklandınız (+18 Can, +8 Dirlik, +4 Azık).',
+            },
+          },
+          {
+            id: 'search_cistern',
+            label: '🔦 Kemer Altını Araştır',
+            hint: '+35 Akçe, +2 Demir (dikkat: hafif yorgunluk)',
+            tone: 'bold',
+            action: 'event_effect',
+            effect: {
+              akce: 35,
+              demir: 2,
+              moral: -2,
+              logText: 'Eski sarnıç kovuğundan unutulmuş akçe kesesi ve demir çıktı (+35 Akçe, +2 Demir)!',
+            },
+          },
+        ],
+      }),
+    },
+    // 15. Unjust Tax Collector vs Villagers
+    {
+      key: 'tax_dispute',
+      build: () => ({
+        id: `evt_tax_${Date.now()}`,
+        eventTemplateId: 'tax_dispute',
+        title: '⚖️ Zorba Mültezim & Sınır Köylüleri',
+        speakerName: 'Köy İhtiyarı',
+        speakerRole: 'Çaresiz Sınır Köyü',
+        portrait: 'bilge',
+        eventVisual: 'envoy',
+        text: '"Beyim yetiş! Tekfur’un vergi tahsildarı aynı haracı ikinci kez kesmeye kalktı, ambarımızdaki son buğdayı alıyorlar!"',
+        choices: [
+          {
+            id: 'defend_villagers',
+            label: '🛡️ Köylüyü Koru & Zorbayı Kov!',
+            hint: '+12 Nam, +10 Dirlik, +5 Azık (köylü şükrü)',
+            tone: 'bold',
+            action: 'event_effect',
+            effect: {
+              nam: 12,
+              moral: 10,
+              azik: 5,
+              logText: 'Zorba tahsildarı kovdun! Köylüler hayır duası ve +5 Azık sundu (+12 Nam).',
+            },
+          },
+          {
+            id: 'mediate_tax',
+            label: '⚖️ Adil Uzlaşma Sağla (-12 Akçe)',
+            hint: '+8 Nam, +6 Dirlik, tüm obalarla +4 İlişki',
+            tone: 'diplomatic',
+            disabled: state.akce < 12,
+            action: 'event_effect',
+            effect: {
+              akce: -12,
+              nam: 8,
+              moral: 6,
+              allTribesRelationDelta: 4,
+              logText: 'Adil aracılığın tüm komşu obalarda duyuldu (+8 Nam, +4 tüm oba ilişkisi).',
+            },
+          },
+          {
+            id: 'ignore_tax',
+            label: 'Karışmadan Yoluna Devam Et',
+            hint: '-4 Dirlik',
+            tone: 'neutral',
+            action: 'event_effect',
+            effect: {
+              moral: -4,
+              logText: 'Köydeki tartışmaya karışmadan yoluna devam ettin (-4 Dirlik).',
+            },
+          },
+        ],
+      }),
+    },
+    // 16. Rival Beylik Scouts Patrol
+    {
+      key: 'rival_scouts',
+      build: () => ({
+        id: `evt_rival_scout_${Date.now()}`,
+        eventTemplateId: 'rival_scouts',
+        title: '🚩 Komşu Beylik Öncü Müfrezesi',
+        speakerName: 'Sınır Subaşısı',
+        speakerRole: 'Germiyan / Karaman Öncüsü',
+        portrait: 'komutan',
+        eventVisual: 'envoy',
+        text: '"Durun yiğitler! Bu vadiye bizden önce kimse sancak çekmedi. Dostane selamla bilgi mi paylaşalım, yoksa sınırda kimin sözü geçer görelim mi?"',
+        choices: [
+          {
+            id: 'scout_trade_info',
+            label: '🤝 Dostça Selamlaş & Harita Paylaş (-1 Azık)',
+            hint: '+7 Nam, +5 Dirlik, +25 Akçe hediye',
+            tone: 'diplomatic',
+            disabled: state.azik < 1,
+            action: 'event_effect',
+            effect: {
+              azik: -1,
+              akce: 25,
+              nam: 7,
+              moral: 5,
+              logText: 'Komşu beylik öncüleriyle dostane selamlaştınız (+25 Akçe, +7 Nam).',
+            },
+          },
+          {
+            id: 'scout_clash',
+            label: '⚔️ Sınır Üstünlüğünü Göster (Çarpışma!)',
+            hint: `Gücün: ${playerPower} vs Öncü: ${Math.max(30, Math.round(ambushPower * 0.9))} • Yüksek Nam & Ganimet`,
+            tone: 'bold',
+            action: 'start_skirmish',
+            skirmish: {
+              id: `sk_rival_${Date.now()}`,
+              name: 'Rakip Beylik Öncüleri',
+              leaderName: 'Sınır Subaşısı',
+              terrain: regionTerrain,
+              enemyPower: Math.max(30, Math.round(ambushPower * 0.9)),
+              enemyCount: Math.max(4, Math.min(11, Math.round((ambushPower * 0.9) / 15))),
+              rewardAkce: Math.round(60 + ambushPower * 0.6),
+              rewardNam: Math.round(14 + ambushPower * 0.14),
+            },
+          },
+        ],
+      }),
+    },
   ];
 
-  return pool[Math.floor(Math.random() * pool.length)]();
+  // Strict anti-repeat filtering:
+  // 1. Unique events (like Alaaddin Keykubat's Vault) NEVER trigger twice!
+  // 2. Any event in the last 9 road events (recentRoadEventIds) is excluded until plenty of fresh events have played!
+  const seenUnique = new Set(state.seenUniqueRoadEventIds || []);
+  const recentSet = new Set(state.recentRoadEventIds || []);
+
+  const nonUniqueBlocked = pool.filter((item) => !(item.isUnique && seenUnique.has(item.key)));
+  const freshCandidates = nonUniqueBlocked.filter((item) => !recentSet.has(item.key));
+  const finalPool = freshCandidates.length > 0 ? freshCandidates : nonUniqueBlocked;
+
+  const picked = finalPool[Math.floor(Math.random() * finalPool.length)];
+  return picked.build();
 }
 
 /**

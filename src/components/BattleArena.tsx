@@ -216,8 +216,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     return Math.max(minStage, Math.min(22, Math.round(enemyRawCount * stage.enemyCountScale)));
   };
 
-  // Accurate active player army composition (1-to-1 with real roster!)
-  const activeSoldiers = state.soldiers.filter((s) => s.woundedDays === 0 || s.isHero);
+  // Accurate active player army composition (1-to-1 with real combat roster; warrior companions fight actively, support companions stay behind lines!)
+  const activeSoldiers = state.soldiers.filter((s) => !s.isNonCombatant && (s.woundedDays === 0 || s.isHero));
   const heroRankDef = getRankDef(state.rank);
   const heroIsMounted = heroRankDef.mapMounted || !!state.equipped.mount;
 
@@ -666,7 +666,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         ranged: false,
         mounted: false,
         isHero: !!soldier.isHero,
-        color: soldier.isHero ? heroRankDef.primaryColor : '#b91c1c',
+        color: soldier.isHero ? heroRankDef.primaryColor : soldier.isCompanion ? '#0f766e' : '#b91c1c',
         cooldown: Math.random() * 0.55,
         walkPhase: Math.random() * 6,
         attackSwing: 0,
@@ -696,7 +696,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         ranged: true,
         mounted: false,
         isHero: false,
-        color: '#d97706',
+        color: soldier.isCompanion ? '#0f766e' : '#d97706',
         cooldown: Math.random() * 0.65,
         walkPhase: Math.random() * 6,
         attackSwing: 0,
@@ -734,7 +734,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         ranged: false,
         mounted: true,
         isHero: !!soldier.isHero,
-        color: soldier.isHero ? heroRankDef.primaryColor : '#991b1b',
+        color: soldier.isHero ? heroRankDef.primaryColor : soldier.isCompanion ? '#0f766e' : '#991b1b',
         cooldown: Math.random() * 0.5,
         walkPhase: Math.random() * 6,
         attackSwing: 0,

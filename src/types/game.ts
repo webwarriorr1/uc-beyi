@@ -37,6 +37,8 @@ export interface Soldier {
   kills: number;
   isHero?: boolean;
   isCompanion?: boolean;
+  companionId?: CompanionId;
+  isNonCombatant?: boolean;
   fromOwnOba?: boolean;
 }
 
@@ -127,6 +129,8 @@ export interface CompanionDef {
   portrait: PortraitKey;
   recruitNodeId: string;
   recruitCost: number;
+  isCombatant: boolean;
+  combatRole: SoldierRole;
   perkTitle: string;
   perkDesc: string;
   quote: string;
@@ -247,7 +251,7 @@ export interface MapNode {
   description: string;
 }
 
-export type PortraitKey = 'hero' | 'bilge' | 'komutan' | 'elci' | 'hatun';
+export type PortraitKey = 'hero' | 'bilge' | 'komutan' | 'elci' | 'hatun' | 'okcu';
 
 export interface BuildingConstruction {
   buildingId: BuildingId;
@@ -370,6 +374,8 @@ export interface DialogueEvent {
   sceneKind?: 'dialogue' | 'divan' | 'turning_point';
   eventVisual?: EventVisualKind;
   divanGuestTag?: string;
+  eventTemplateId?: string;
+  isUniqueEvent?: boolean;
 }
 
 export type BattleFormation =
@@ -488,6 +494,8 @@ export interface GameState {
   worldNews?: WorldNewsEntry[];
   lastWorldSimDay?: number;
   triggeredMilestones?: string[];
+  recentRoadEventIds?: string[];
+  seenUniqueRoadEventIds?: string[];
   quests: Quest[];
   companions: CompanionId[];
   caravans: PlayerCaravan[];

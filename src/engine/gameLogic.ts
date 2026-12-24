@@ -68,30 +68,81 @@ export function createSoldier(
   role: SoldierRole,
   customName?: string,
   isHero = false,
-  opts?: { isCompanion?: boolean; fromOwnOba?: boolean }
+  opts?: { isCompanion?: boolean; companionId?: CompanionId; isNonCombatant?: boolean; fromOwnOba?: boolean }
 ): Soldier {
   const def = SOLDIER_ROLES[role];
   const fromOwnOba = !!opts?.fromOwnOba;
+  const isCompanion = !!opts?.isCompanion;
   // Regular soldiers use clean unit-type titles (no random personal names); only hero & companions carry personal names.
   const name = customName || def.name;
-  const maxHp = def.maxHp + (fromOwnOba ? 10 : 0);
+  const maxHp = def.maxHp + (fromOwnOba ? 10 : 0) + (isCompanion && !opts?.isNonCombatant ? 14 : 0);
   return {
-    id: `sol_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    id: opts?.companionId ? `comp_${opts.companionId}` : `sol_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     name,
     role,
     hp: maxHp,
     maxHp,
-    atk: def.atk + (fromOwnOba ? 2 : 0),
-    def: def.def + (fromOwnOba ? 1 : 0),
+    atk: def.atk + (fromOwnOba ? 2 : 0) + (isCompanion && !opts?.isNonCombatant ? 3 : 0),
+    def: def.def + (fromOwnOba ? 1 : 0) + (isCompanion && !opts?.isNonCombatant ? 2 : 0),
     xp: fromOwnOba ? 15 : 0,
     maxXp: 50,
     woundedDays: 0,
-    upkeepAkce: def.upkeepAkce,
+    upkeepAkce: isCompanion ? 0 : def.upkeepAkce,
     kills: 0,
     isHero,
-    isCompanion: opts?.isCompanion,
+    isCompanion,
+    companionId: opts?.companionId,
+    isNonCombatant: opts?.isNonCombatant,
     fromOwnOba,
   };
+}
+
+export function createCompanionSoldier(cid: CompanionId): Soldier {
+  const def = COMPANIONS[cid];
+  return createSoldier(def.combatRole, def.name, false, {
+    isCompanion: true,
+    companionId: cid,
+    isNonCombatant: !def.isCombatant,
+    fromOwnOba: cid === 'turgut',
+  });
+}
+
+/** Ensures every owned companion in `state.companions` is represented in `state.soldiers` (roster count & battlefield). */
+export function ensureCompanionsInSoldiers(state: GameState): GameState {
+  const owned = state.companions || ['turgut'];
+  let changed = false;
+  // Tag legacy Turgut soldier entries with companionId if missing
+  const soldiers = state.soldiers.map((s) => {
+    if (!s.companionId && (s.isCompanion || s.name === 'Turgut')) {
+      const matched = (Object.keys(COMPANIONS) as CompanionId[]).find(
+        (cid) => COMPANIONS[cid].name === s.name || (cid === 'turgut' && s.name === 'Turgut')
+      );
+      if (matched) {
+        changed = true;
+        return {
+          ...s,
+          isCompanion: true,
+          companionId: matched,
+          isNonCombatant: !COMPANIONS[matched].isCombatant,
+          upkeepAkce: 0,
+        };
+      }
+    }
+    return s;
+  });
+
+  for (const cid of owned) {
+    const def = COMPANIONS[cid];
+    if (!def) continue;
+    const exists = soldiers.some(
+      (s) => s.companionId === cid || (s.isCompanion && s.name === def.name)
+    );
+    if (!exists) {
+      soldiers.push(createCompanionSoldier(cid));
+      changed = true;
+    }
+  }
+  return changed ? { ...state, soldiers } : state;
 }
 
 export function getRecruitCost(role: SoldierRole, fromOwnOba = false): number {
@@ -101,7 +152,7 @@ export function getRecruitCost(role: SoldierRole, fromOwnOba = false): number {
 
 export function getPromotableSoldiersCount(state: GameState): number {
   return state.soldiers.filter(
-    (s) => !s.isHero && s.xp >= s.maxXp && (SOLDIER_ROLES[s.role]?.promotesTo.length || 0) > 0
+    (s) => !s.isHero && !s.isNonCombatant && s.xp >= s.maxXp && (SOLDIER_ROLES[s.role]?.promotesTo.length || 0) > 0
   ).length;
 }
 
@@ -328,16 +379,55 @@ export function spawnRegionWarbands(
 
   const tmpl = warbandTemplates[regionId];
   const eliteTmpl = eliteByRank[Math.min(eliteByRank.length - 1, rIdx)];
-  const eliteCount = patrolsHere.filter((p) => p.isElite).length;
 
-  // Higher living enemy density: 6 active enemy warbands per region (mix of weaker scouts that flee, matched bands, and stronger chasers/elites!)
-  const targetPatrols = 6;
-  const targetElites = rIdx >= 1 ? 2 : 1;
-  let needed = Math.max(0, targetPatrols - patrolsHere.length);
+  // Dynamic Enemy Density: scales directly with enemy vs. friendly settlements in this region!
+  // More enemy settlements => denser patrols & more elites; conquering strongholds visibly pacifies the region.
+  const enemyNodes = regionNodes.filter((n) => n.controlledBy === 'enemy');
+  const friendlyNodes = regionNodes.filter((n) => n.controlledBy === 'player' || n.controlledBy === 'neutral');
+  const enemyNodeCount = enemyNodes.length;
+  const friendlyNodeCount = friendlyNodes.length;
+
+  const targetPatrols =
+    enemyNodeCount === 0
+      ? Math.max(1, 2 - Math.floor(friendlyNodeCount / 5))
+      : Math.max(2, Math.min(8, Math.round(2 + enemyNodeCount * 1.9 - friendlyNodeCount * 0.42)));
+  const targetElites =
+    enemyNodeCount === 0
+      ? 0
+      : enemyNodeCount >= 3
+        ? rIdx >= 1
+          ? 3
+          : 2
+        : enemyNodeCount >= 2
+          ? rIdx >= 1
+            ? 2
+            : 1
+          : 1;
+
+  // Trim excess patrols when enemy settlements have been conquered so map density drops dynamically!
+  if (patrolsHere.length > targetPatrols) {
+    let toRemove = patrolsHere.length - targetPatrols;
+    const removable = [...patrolsHere].sort((a, b) => Number(!!b.isElite) - Number(!!a.isElite));
+    const dropIds = new Set<string>();
+    for (const p of removable) {
+      if (toRemove <= 0) break;
+      dropIds.add(p.id);
+      toRemove--;
+    }
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (dropIds.has(list[i].id)) list.splice(i, 1);
+    }
+  }
+
+  const remainingPatrolsHere = list.filter((r) => r.regionId === regionId && r.kind === 'patrol');
+  const eliteCount = remainingPatrolsHere.filter((p) => p.isElite).length;
+  let needed = Math.max(0, targetPatrols - remainingPatrolsHere.length);
   let elitesNeeded = Math.max(0, targetElites - eliteCount);
 
   while (needed > 0) {
-    const a = regionNodes[Math.floor(Math.random() * regionNodes.length)];
+    // Prefer originating enemy patrols near enemy-held strongholds when enemy settlements exist
+    const originPool = enemyNodes.length > 0 && Math.random() < 0.72 ? enemyNodes : regionNodes;
+    const a = originPool[Math.floor(Math.random() * originPool.length)];
     const others = regionNodes.filter((n) => n.id !== a.id);
     const b = others[Math.floor(Math.random() * others.length)];
     const makeElite = elitesNeeded > 0;
@@ -397,11 +487,24 @@ export function spawnRegionWarbands(
     caravansNeeded--;
   }
 
-  // Spawn Enemy Supply Caravans in regions with enemy strongholds!
-  // More enemy settlements => higher enemy caravan traffic (1 for 1 enemy node, 2 for 2+ enemy nodes)
-  const enemyNodes = regionNodes.filter((n) => n.controlledBy === 'enemy');
-  const targetEnemyCaravans = enemyNodes.length >= 2 ? 2 : enemyNodes.length === 1 ? 1 : 0;
-  let enemyCaravansNeeded = Math.max(0, targetEnemyCaravans - enemyCaravansHere.length);
+  // Spawn / Trim Enemy Supply Caravans dynamically based on enemy stronghold count!
+  const targetEnemyCaravans = enemyNodeCount >= 2 ? 2 : enemyNodeCount === 1 ? 1 : 0;
+  if (enemyCaravansHere.length > targetEnemyCaravans) {
+    let dropEc = enemyCaravansHere.length - targetEnemyCaravans;
+    const dropIds = new Set<string>();
+    for (const ec of enemyCaravansHere) {
+      if (dropEc <= 0) break;
+      dropIds.add(ec.id);
+      dropEc--;
+    }
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (dropIds.has(list[i].id)) list.splice(i, 1);
+    }
+  }
+  const remainingEnemyCaravans = list.filter(
+    (r) => r.regionId === regionId && r.kind === 'caravan' && r.faction === 'enemy'
+  );
+  let enemyCaravansNeeded = Math.max(0, targetEnemyCaravans - remainingEnemyCaravans.length);
   const enemyCaravanTemplates: Record<RegionId, { names: string[]; minP: number; maxP: number; goods: TradeGoodId[] }> = {
     bati_uc: {
       names: ['Tekfur İkmal Kervanı', 'Harami Ganimet Kolu', 'Sınır Cephane Kervanı'],
@@ -488,7 +591,7 @@ export function createInitialState(): GameState {
     nodes: initNodes,
     soldiers: [
       createSoldier('bey', 'Alptekin (Sen)', true),
-      createSoldier('alp', 'Turgut', false, { isCompanion: true, fromOwnOba: true }),
+      createCompanionSoldier('turgut'),
       createSoldier('kemankes', undefined, false, { fromOwnOba: true }),
     ],
     buildings: { otag: 0, kisla: 0, demirci: 0, ahir: 0, sifahane: 0, ambar: 0, sur: 0 },
@@ -1572,6 +1675,13 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
           next.nodes = next.nodes.map((n) =>
             n.id === node.id ? { ...n, controlledBy: 'player' } : n
           );
+          next.roamingEntities = spawnRegionWarbands(
+            next.nodes,
+            node.regionId,
+            next.roamingEntities || [],
+            next.rank,
+            computeQuickSquadPower(next)
+          );
           const reward = node.captureReward || { akce: 45, azik: 6, demir: 2, kereste: 2, nam: 18 };
           const gainedAkce = Math.round(reward.akce * (isIntimidate ? 0.65 : 0.58));
           const gainedNam = Math.round(reward.nam * (isIntimidate ? 0.75 : 0.6));
@@ -1753,6 +1863,13 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
       if (heroScore >= enemyBossScore) {
         next.nodes = next.nodes.map((n) =>
           n.id === node.id ? { ...n, controlledBy: 'player' } : n
+        );
+        next.roamingEntities = spawnRegionWarbands(
+          next.nodes,
+          node.regionId,
+          next.roamingEntities || [],
+          next.rank,
+          computeQuickSquadPower(next)
         );
         const reward = node.captureReward || { akce: 60, azik: 8, demir: 3, kereste: 3, nam: 30 };
         next.akce += reward.akce;
@@ -2220,17 +2337,29 @@ export function resolveBattleOutcome(
     next.nodes = next.nodes.map((n) =>
       n.id === node.id ? { ...n, controlledBy: 'player' } : n
     );
+    next.roamingEntities = spawnRegionWarbands(
+      next.nodes,
+      node.regionId,
+      next.roamingEntities || [],
+      next.rank,
+      computeQuickSquadPower(next)
+    );
 
     const intensity = Math.max(0.08, 1 - playerHpRemainingRatio);
     const survivors: Soldier[] = [];
     for (const s of next.soldiers) {
-      if (s.woundedDays > 0 && !s.isHero) {
+      if ((s.woundedDays > 0 && !s.isHero) || s.isNonCombatant) {
         survivors.push(s);
         continue;
       }
       const dmg = Math.round(s.maxHp * intensity * (0.55 + Math.random() * 0.55));
       const newHp = Math.max(0, s.hp - dmg);
       if (newHp <= 0 && !s.isHero) {
+        if (s.isCompanion) {
+          woundedNames.push(s.name);
+          survivors.push({ ...s, hp: 14, woundedDays: 3, xp: s.xp + 24 });
+          continue;
+        }
         const deathChance = Math.max(0.12, 0.34 - deathReduction);
         if (Math.random() < deathChance) {
           killedNames.push(s.name);
@@ -2671,14 +2800,27 @@ export function recruitCompanion(state: GameState, id: CompanionId): GameState {
   if (!def) return state;
   if (state.companions?.includes(id)) return state;
   if (state.akce < def.recruitCost) return state;
+  if (state.soldiers.length >= getSquadCap(state)) return state;
+
+  const alreadyInRoster = state.soldiers.some(
+    (s) => s.companionId === id || (s.isCompanion && s.name === def.name)
+  );
+  const nextSoldiers = alreadyInRoster
+    ? state.soldiers
+    : [...state.soldiers, createCompanionSoldier(id)];
 
   return syncRankAndQuests({
     ...state,
     akce: state.akce - def.recruitCost,
     companions: [...(state.companions || ['turgut']), id],
+    soldiers: nextSoldiers,
     nam: state.nam + 10,
     moral: Math.min(100, state.moral + 6),
-    logs: addLog(state, `${def.name} (${def.title}) yoldaşın olarak bölüğe katıldı! (${def.perkTitle})`, 'good'),
+    logs: addLog(
+      state,
+      `${def.name} (${def.title}) yoldaşın olarak bölüğe katıldı! (${def.perkTitle}${def.isCombatant ? ' • Savaşçı' : ' • Destek'})`,
+      'good'
+    ),
   });
 }
 
@@ -3019,13 +3161,18 @@ export function resolveSkirmishOutcome(
     const intensity = Math.max(0.08, 1 - playerHpRemainingRatio);
     const survivors: Soldier[] = [];
     for (const s of next.soldiers) {
-      if (s.woundedDays > 0 && !s.isHero) {
+      if ((s.woundedDays > 0 && !s.isHero) || s.isNonCombatant) {
         survivors.push(s);
         continue;
       }
       const dmg = Math.round(s.maxHp * intensity * (0.45 + Math.random() * 0.45));
       const newHp = Math.max(0, s.hp - dmg);
       if (newHp <= 0 && !s.isHero) {
+        if (s.isCompanion) {
+          woundedNames.push(s.name);
+          survivors.push({ ...s, hp: 14, woundedDays: 2, xp: s.xp + 22 });
+          continue;
+        }
         const deathChance = Math.max(0.08, 0.25 - deathReduction);
         if (Math.random() < deathChance) {
           killedNames.push(s.name);

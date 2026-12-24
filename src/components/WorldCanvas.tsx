@@ -23,6 +23,7 @@ interface WorldCanvasProps {
   state: GameState;
   mapView: 'region' | 'anatolia';
   selectedNodeId: string | null;
+  selectedRoamingId?: string | null;
   activeMarch: ActiveMarch | null;
   livePlayerPosRef?: React.MutableRefObject<{ x: number; y: number }>;
   onSelectNode: (node: MapNode) => void;
@@ -67,6 +68,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   state,
   mapView,
   selectedNodeId,
+  selectedRoamingId = null,
   activeMarch,
   livePlayerPosRef,
   onSelectNode,
@@ -96,6 +98,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   const stateRef = useRef(state);
   const viewRef = useRef(mapView);
   const selRef = useRef(selectedNodeId);
+  const selRoamRef = useRef(selectedRoamingId);
   const marchRef = useRef(activeMarch);
   const onReachRef = useRef(onReachRoaming);
   const onInterceptRef = useRef(onInterceptedByEnemy);
@@ -103,6 +106,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
   stateRef.current = state;
   viewRef.current = mapView;
+  selRoamRef.current = selectedRoamingId;
   selRef.current = selectedNodeId;
   marchRef.current = activeMarch;
   onReachRef.current = onReachRoaming;
@@ -658,6 +662,23 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           const p1 = toScreen(stationaryAnchor.x, stationaryAnchor.y);
           const p2 = toScreen(targetNode.x, targetNode.y);
           drawSmoothRoute(p1.sx, p1.sy, p2.sx, p2.sy, 1, targetNode.controlledBy === 'enemy');
+        }
+      } else if (selRoamRef.current) {
+        const selRoamEntity = (st.roamingEntities || []).find(
+          (re) => re.id === selRoamRef.current && re.regionId === st.activeRegionId
+        );
+        const selSim = selRoamEntity ? roamerSimRef.current[selRoamEntity.id] : undefined;
+        if (selRoamEntity && selSim) {
+          const p1 = toScreen(stationaryAnchor.x, stationaryAnchor.y);
+          const p2 = toScreen(selSim.x, selSim.y);
+          drawSmoothRoute(
+            p1.sx,
+            p1.sy,
+            p2.sx,
+            p2.sy,
+            1,
+            selRoamEntity.kind === 'patrol' || selRoamEntity.faction === 'enemy'
+          );
         }
       }
 
@@ -1329,13 +1350,23 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         if (minDist > sightRadius && march?.targetEntityId !== r.id) continue;
 
         const visAlpha =
-          march?.targetEntityId === r.id ? 1 : Math.max(0.28, Math.min(1, (sightRadius - minDist) / 0.12));
+          march?.targetEntityId === r.id || selRoamRef.current === r.id
+            ? 1
+            : Math.max(0.28, Math.min(1, (sightRadius - minDist) / 0.12));
         const sc = toScreen(sim.x, sim.y);
         const pt = { x: sc.sx, y: sc.sy };
         hitList.push({ entity: r, x: pt.x, y: pt.y, normX: sim.x, normY: sim.y });
 
         ctx.save();
         ctx.globalAlpha = visAlpha;
+        if (selRoamRef.current === r.id && !march) {
+          const selPulse = 1 + Math.sin(t * 6.5) * 0.14;
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y - 1, 22 * selPulse, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         const isCaravan = r.kind === 'caravan';
         const dir: 1 | -1 = sim.dir;
         if (isCaravan) {

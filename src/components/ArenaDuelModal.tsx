@@ -119,6 +119,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
   const [roundLog, setRoundLog] = useState<string>('Meydan suskun... Rakibin duruşunu okuyup hamleni seç!');
   const [locked, setLocked] = useState(false);
   const [roundsCleared, setRoundsCleared] = useState(0);
+  const [masterStrikeFlash, setMasterStrikeFlash] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastEnemyMoveRef = useRef<Move | null>(null);
@@ -128,6 +129,12 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
   const eHitRef = useRef(0);
   const pXRef = useRef(0.32);
   const eXRef = useRef(0.68);
+  const masterStrikeFxRef = useRef<{
+    timer: number;
+    duration: number;
+    dmg: number;
+    sparks: { x: number; y: number; vx: number; vy: number; size: number; color: string }[];
+  }>({ timer: 0, duration: 0.85, dmg: 0, sparks: [] });
   const oppRef = useRef(currentOpp);
   oppRef.current = currentOpp;
 
@@ -192,18 +199,20 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
     setRoundIdx(nextIdx);
     setPlayerHp(nextHp);
     setEnemyHp(nextOpp.hp);
-    setMomentum((m) => Math.min(3, m + 1)); // Carry a bit of champion momentum forward!
+    // Carry ONLY +1 Momentum into next round if player finished at MAX momentum (3); otherwise reset to 0!
+    setMomentum((m) => (m >= 3 ? 1 : 0));
     rollNextRound(nextOpp);
     setRoundLog(`${nextOpp.stageLabel}: ${nextOpp.name} (${nextOpp.styleTag}) meydana çıktı!`);
     setPhase('duel');
   };
 
-  const finishTurn = (newPHp: number, newEHp: number) => {
+  const finishTurn = (newPHp: number, newEHp: number, delayMs = 520) => {
     setPlayerHp(newPHp);
     setEnemyHp(newEHp);
     setTimeout(() => {
       pXRef.current = 0.32;
       eXRef.current = 0.68;
+      setMasterStrikeFlash(false);
       if (newEHp <= 0 || newPHp <= 0) {
         const wonRound = newEHp <= 0 && newPHp > 0;
         if (wonRound) {
@@ -224,24 +233,43 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
         rollNextRound(currentOpp);
         setLocked(false);
       }
-    }, 520);
+    }, delayMs);
   };
 
-  /** Guaranteed tactical finisher unlocked at 2+ Momentum (pure skill reward, zero RNG!) */
+  /** Guaranteed signature finisher unlocked at FULL 3 Momentum — dramatic animation, shockwave, slash trail & layered SFX! */
   const playMasterStrike = () => {
-    if (locked || phase !== 'duel' || momentum < 2) return;
+    if (locked || phase !== 'duel' || momentum < 3) return;
     setLocked(true);
-    pSwingRef.current = 1;
-    eSwingRef.current = 0.4;
-    pXRef.current = 0.48;
-    eXRef.current = 0.62;
-    const dmg = Math.round(34 + heroAtkBonus * 0.85);
+    setMasterStrikeFlash(true);
+    pSwingRef.current = 1.4;
+    eSwingRef.current = 0.25;
+    pXRef.current = 0.52;
+    eXRef.current = 0.78; // Dramatic knockback stagger!
+    const dmg = Math.round(44 + heroAtkBonus * 0.95);
     const newEHp = Math.max(0, enemyHp - dmg);
-    eHitRef.current = 1;
-    setMomentum((m) => Math.max(0, m - 2));
+    eHitRef.current = 1.35;
+    setMomentum(0);
+
+    // Spawn 24 high-energy golden/crimson impact sparks for canvas VFX!
+    const sparks = Array.from({ length: 24 }, (_, idx) => {
+      const ang = -Math.PI * 0.85 + Math.random() * Math.PI * 1.45;
+      const spd = 95 + Math.random() * 210;
+      return {
+        x: 0.66,
+        y: 0.62,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 45,
+        size: 2.2 + Math.random() * 3.2,
+        color: idx % 3 === 0 ? '#fef08a' : idx % 3 === 1 ? '#f59e0b' : '#ef4444',
+      };
+    });
+    masterStrikeFxRef.current = { timer: 0.88, duration: 0.88, dmg, sparks };
+
     sound.playSiegeImpact();
-    setRoundLog(`⚡ KESİN YARMA VURUŞU! Üstünlüğünü kullandın ve rakibin gardını parçaladın (-${dmg} Can)!`);
-    finishTurn(playerHp, newEHp);
+    sound.playSword();
+    window.setTimeout(() => sound.playBattleCry(), 90);
+    setRoundLog(`⚡ KESİN YARMA VURUŞU! Tam üstünlükle gök gürültüsü gibi indin, rakibin gardı tuzla buz oldu (-${dmg} Can)!`);
+    finishTurn(playerHp, newEHp, 840);
   };
 
   const playMove = (playerMove: Move) => {
@@ -338,6 +366,22 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
       pHitRef.current = Math.max(0, pHitRef.current - dt * 2.5);
       eHitRef.current = Math.max(0, eHitRef.current - dt * 2.5);
 
+      const ms = masterStrikeFxRef.current;
+      const msActive = ms.timer > 0;
+      if (msActive) {
+        ms.timer = Math.max(0, ms.timer - dt);
+      }
+      const msProgress = msActive ? 1 - ms.timer / ms.duration : 0;
+
+      ctx.save();
+      if (msActive && msProgress < 0.6) {
+        const shakeAmp = (1 - msProgress / 0.6) * 8.5;
+        ctx.translate(
+          (Math.random() - 0.5) * shakeAmp * 2,
+          (Math.random() - 0.5) * shakeAmp * 1.4
+        );
+      }
+
       const bgG = ctx.createLinearGradient(0, 0, 0, h);
       bgG.addColorStop(0, '#5a3d28');
       bgG.addColorStop(0.45, '#b89462');
@@ -355,16 +399,37 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
       ctx.ellipse(w * 0.5, h * 0.72, w * 0.4, h * 0.2, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      // Dramatic dark crimson vignette spotlight during Kesin Yarma Vuruşu!
+      if (msActive) {
+        const dimAlpha = Math.sin(Math.min(1, msProgress) * Math.PI) * 0.42;
+        const spot = ctx.createRadialGradient(w * 0.62, h * 0.6, 12, w * 0.62, h * 0.6, w * 0.55);
+        spot.addColorStop(0, `rgba(251, 191, 36, ${dimAlpha * 0.55})`);
+        spot.addColorStop(0.55, `rgba(127, 29, 29, ${dimAlpha * 0.5})`);
+        spot.addColorStop(1, `rgba(12, 8, 6, ${dimAlpha})`);
+        ctx.fillStyle = spot;
+        ctx.fillRect(0, 0, w, h);
+
+        // Golden speed-dash streak behind the hero!
+        const trailAlpha = Math.max(0, 1 - msProgress * 1.6) * 0.65;
+        if (trailAlpha > 0.02) {
+          const trailG = ctx.createLinearGradient(w * 0.22, 0, pXRef.current * w, 0);
+          trailG.addColorStop(0, 'rgba(251, 191, 36, 0)');
+          trailG.addColorStop(1, `rgba(253, 224, 71, ${trailAlpha})`);
+          ctx.fillStyle = trailG;
+          ctx.fillRect(w * 0.2, h * 0.5, (pXRef.current - 0.2) * w, h * 0.26);
+        }
+      }
+
       drawAnimatedWarrior(ctx, {
         x: pXRef.current * w,
         y: h * 0.74,
-        scale: 1.65,
+        scale: msActive && msProgress < 0.5 ? 1.8 : 1.65,
         facing: 1,
         isHero: true,
         primaryColor: '#b91c1c',
         trimColor: '#fbbf24',
         walkPhase: t * 3.5,
-        attackSwing: pSwingRef.current,
+        attackSwing: Math.min(1, pSwingRef.current),
         hitFlash: pHitRef.current,
       });
 
@@ -379,8 +444,92 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
         trimColor: cur.trimColor,
         walkPhase: t * 3.5 + 1.5,
         attackSwing: eSwingRef.current,
-        hitFlash: eHitRef.current,
+        hitFlash: Math.min(1, eHitRef.current),
       });
+
+      // Signature KESİN YARMA VURUŞU Canvas VFX: crescent blade arc, shockwave ring, sparks & bold callout!
+      if (msActive) {
+        const hitX = w * 0.67;
+        const hitY = h * 0.58;
+
+        // 1. Expanding golden-crimson shockwave ring
+        const ringAlpha = Math.max(0, 1 - msProgress * 1.25);
+        if (ringAlpha > 0.01) {
+          const ringR = 14 + msProgress * 92;
+          ctx.strokeStyle = `rgba(253, 224, 71, ${ringAlpha * 0.92})`;
+          ctx.lineWidth = Math.max(1.5, 6 * (1 - msProgress));
+          ctx.beginPath();
+          ctx.arc(hitX, hitY, ringR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(239, 68, 68, ${ringAlpha * 0.75})`;
+          ctx.lineWidth = Math.max(1, 3.2 * (1 - msProgress));
+          ctx.beginPath();
+          ctx.arc(hitX, hitY, ringR * 0.72, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // 2. Bold diagonal glowing sword-slash crescent cutting across the opponent!
+        const slashAlpha = Math.max(0, 1 - msProgress * 1.45);
+        if (slashAlpha > 0.02) {
+          ctx.save();
+          ctx.translate(hitX, hitY);
+          ctx.rotate(-0.58);
+          // Outer crimson-amber glow
+          ctx.strokeStyle = `rgba(249, 115, 22, ${slashAlpha * 0.85})`;
+          ctx.lineWidth = 14 * (1 - msProgress * 0.5);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-64, -22);
+          ctx.quadraticCurveTo(4, -34, 68, 24);
+          ctx.stroke();
+          // Razor-bright white-gold core
+          ctx.strokeStyle = `rgba(254, 249, 195, ${slashAlpha})`;
+          ctx.lineWidth = 5 * (1 - msProgress * 0.4);
+          ctx.beginPath();
+          ctx.moveTo(-58, -20);
+          ctx.quadraticCurveTo(4, -30, 62, 22);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 3. Initial bright impact flash
+        if (msProgress < 0.22) {
+          ctx.fillStyle = `rgba(254, 240, 138, ${(1 - msProgress / 0.22) * 0.48})`;
+          ctx.fillRect(-12, -12, w + 24, h + 24);
+        }
+
+        // 4. Shower of glowing sparks
+        for (const sp of ms.sparks) {
+          sp.x += (sp.vx * dt) / Math.max(1, w);
+          sp.y += (sp.vy * dt) / Math.max(1, h);
+          sp.vy += 320 * dt;
+          const spAlpha = Math.max(0, 1 - msProgress * 1.1);
+          ctx.fillStyle = sp.color;
+          ctx.globalAlpha = spAlpha;
+          ctx.beginPath();
+          ctx.arc(sp.x * w, sp.y * h, sp.size * (1 - msProgress * 0.4), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        // 5. Bold floating callout text rising above impact
+        const textAlpha = msProgress < 0.72 ? 1 : Math.max(0, (1 - msProgress) / 0.28);
+        const floatY = hitY - 26 - msProgress * 32;
+        ctx.save();
+        ctx.globalAlpha = textAlpha;
+        ctx.font = '900 15px Cinzel, serif';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(20, 10, 6, 0.92)';
+        const label = `⚡ KESİN YARMA! -${ms.dmg}`;
+        ctx.strokeText(label, w * 0.56, floatY);
+        ctx.fillStyle = '#fde047';
+        ctx.fillText(label, w * 0.56, floatY);
+        ctx.restore();
+      }
+
+      ctx.restore();
 
       raf = requestAnimationFrame(render);
     };
@@ -429,7 +578,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
                 ))}
               </div>
               <div className="info-note" style={{ fontSize: 11 }}>
-                <strong>Taktik Düello:</strong> Doğru karşılıklar <strong>+1 Üstünlük</strong> kazandırır; 2 Üstünlükle <strong>Kesin Yarma Vuruşu</strong> açılır! <strong>Kalkan Siperi</strong> ağır darbeleri yarıya indirip nefes aldırır.
+                <strong>Taktik Düello:</strong> Doğru karşılıklar <strong>+1 Üstünlük</strong> kazandırır; <strong>3 Üstünlükle</strong> yıkıcı <strong>Kesin Yarma Vuruşu</strong> açılır! Turu tam 3 Üstünlükle bitirirsen sonraki tura +1 Üstünlük taşınır. <strong>Kalkan Siperi</strong> ağır darbeleri yarıya indirip nefes aldırır.
               </div>
 
               {/* Adjustable & Wealth-Proportional Wager Picker */}
@@ -520,14 +669,19 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
 
         {phase === 'round_win' && (() => {
           const { nextHp, fatigueCarry } = computeNextRoundRecovery();
+          const carriesMomentum = momentum >= 3;
           return (
             <div className="chronicle-section" style={{ marginTop: 6 }}>
               <div className="chronicle-title pos">🏆 {currentOpp.stageLabel} GEÇİLDİ!</div>
               <p className="item-desc" style={{ margin: 0 }}>
                 <strong>{currentOpp.name}</strong> diz çöktü! Meydan senin adını haykırıyor. Soluklanıp sıradaki tura{' '}
                 <strong>{nextHp}/{heroMaxHp} Can</strong>
-                {fatigueCarry > 0 ? ` (önceki turdan yalnızca -${fatigueCarry} yorgunluk)` : ' (tam güç!)'} ve{' '}
-                <strong>+1 Üstünlük</strong> ile çıkıyorsun!
+                {fatigueCarry > 0 ? ` (önceki turdan yalnızca -${fatigueCarry} yorgunluk)` : ' (tam güç!)'} ile çıkıyorsun.{' '}
+                {carriesMomentum ? (
+                  <strong className="pos">Turu tam üstünlükle (3/3) bitirdiğin için +1 Üstünlük sonraki tura taşınıyor!</strong>
+                ) : (
+                  <span>Sonraki turda Üstünlük sıfırlanır (tam 3/3 ile bitirirsen +1 taşınır).</span>
+                )}
               </p>
               <div className="res-highlight info">
                 ⚔️ Sıradaki Rakip: <strong>{ladder[roundIdx + 1]?.name}</strong> ({ladder[roundIdx + 1]?.hp} Can)
@@ -557,7 +711,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
               </div>
             </div>
 
-            <div className="arena-canvas-box">
+            <div className={`arena-canvas-box ${masterStrikeFlash ? 'master-strike-flash' : ''}`}>
               <canvas ref={canvasRef} className="arena-canvas" />
             </div>
 
@@ -568,7 +722,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
                 <div className="arena-momentum-bar">
                   <span className="arena-style-pill">{currentOpp.styleTag}</span>
                   <span className="arena-mom-pips">
-                    ⚡ Üstünlük:{' '}
+                    ⚡ Üstünlük ({momentum}/3):{' '}
                     {[0, 1, 2].map((i) => (
                       <i key={i} className={`mom-pip ${i < momentum ? 'filled' : ''}`} />
                     ))}
@@ -577,13 +731,13 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
                 <div className={`arena-telegraph ${isFeintWarning ? 'feint-cue' : ''}`}>
                   👁️ {telegraphText}
                 </div>
-                {momentum >= 2 && (
+                {momentum >= 3 && (
                   <button
                     className="btn-primary full arena-master-btn"
                     disabled={locked}
                     onClick={playMasterStrike}
                   >
-                    <Zap size={15} /> ⚡ KESİN YARMA VURUŞU! (2 Üstünlük • Gardı Parçalar)
+                    <Zap size={15} /> ⚡ KESİN YARMA VURUŞU! (3 Üstünlük • Yıkıcı Darbe)
                   </button>
                 )}
                 {/* 5 pure tactical moves — NO counter-hints printed underneath during combat! */}
