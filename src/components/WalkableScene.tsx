@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CompanionId, GameState, MapNode } from '../types/game';
 import { COMPANIONS, getRankDef, SCENE_ASSETS, SETTLEMENT_SCENE_ASSETS } from '../data/worldData';
-import { drawAnimatedWarrior, drawTownNPC } from '../engine/warriorRenderer';
+import { drawAnimatedWarrior, drawCivilian, drawTownNPC } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
 import { getTotalObaLevel, isQuestUnlocked } from '../engine/gameLogic';
 import { sound } from '../engine/sound';
@@ -47,6 +47,25 @@ interface AmbientWalker {
   robe: string;
   trim: string;
   bark: string;
+  isFemale?: boolean;
+  hasTurban?: boolean;
+  hasBeard?: boolean;
+  prop?: 'none' | 'basket' | 'jug' | 'staff';
+}
+
+interface BackgroundCivilian {
+  x: number;
+  yOffset: number;
+  scale: number;
+  facing: 1 | -1;
+  robe: string;
+  trim: string;
+  isFemale?: boolean;
+  hasTurban?: boolean;
+  hasBeard?: boolean;
+  prop?: 'none' | 'basket' | 'jug' | 'staff';
+  pairId?: number;
+  pairSlot?: 0 | 1;
 }
 
 interface WalkableSceneProps {
@@ -72,6 +91,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
   const moveDirRef = useRef<-1 | 0 | 1>(0);
   const pendingActionRef = useRef<InteriorAction | null>(null);
   const walkersRef = useRef<AmbientWalker[]>([]);
+  const bgCiviliansRef = useRef<BackgroundCivilian[]>([]);
   const camXRef = useRef<number | null>(null);
   const tapMarkerRef = useRef<{ x: number; life: number } | null>(null);
   const footDustRef = useRef<{ x: number; y: number; life: number; size: number }[]>([]);
@@ -332,27 +352,56 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
     const activeBuild = (state.activeConstructions || [])[0];
     if (node.type === 'city') {
       walkersRef.current = [
-        { x: 0.19, dir: 1, speed: 0.023, robe: '#6b4423', trim: '#e5c185', bark: `Hoş geldin ${honor}! Kervan taze baharat getirdi.` },
-        { x: 0.41, dir: -1, speed: 0.021, robe: '#1e40af', trim: '#f59e0b', bark: 'Turnuva meydanında bugün yaman pehlivanlar var!' },
-        { x: 0.62, dir: 1, speed: 0.019, robe: '#0f766e', trim: '#fde68a', bark: state.rank === 'sultan' ? 'Yaşasın Anadolu Sultanı! Çarşı bayram ediyor!' : `Çarşı bugün pek bereketli ${honor}.` },
-        { x: 0.82, dir: -1, speed: 0.018, robe: '#7f1d1d', trim: '#cbd5e1', bark: state.rank === 'adsiz_alp' ? 'Surlar güvende genç er, gözünü dört aç.' : `Surlar ve meydan emrinizde ${honor}!` },
+        { x: 0.19, dir: 1, speed: 0.019, robe: '#7c5032', trim: '#e5c185', isFemale: true, prop: 'basket', bark: `Hoş geldin ${honor}! Çarşıya taze baharat ve kumaş geldi.` },
+        { x: 0.41, dir: -1, speed: 0.017, robe: '#3b4d6b', trim: '#d6c39c', hasTurban: true, bark: 'Turnuva meydanında bugün yaman pehlivanlar var!' },
+        { x: 0.62, dir: 1, speed: 0.016, robe: '#3f5f58', trim: '#e6d3a7', isFemale: true, prop: 'jug', bark: state.rank === 'sultan' ? 'Yaşasın Anadolu Sultanı! Çarşı bayram ediyor!' : `Çarşı bugün pek bereketli ${honor}.` },
+        { x: 0.82, dir: -1, speed: 0.015, robe: '#6b4c35', trim: '#cbd5e1', hasBeard: true, prop: 'staff', bark: state.rank === 'adsiz_alp' ? 'Surlar güvende genç yolcu, işin rast gelsin.' : `Şehir huzur içinde, bereketiniz daim olsun ${honor}!` },
+      ];
+      bgCiviliansRef.current = [
+        // Pair 1: Bazaar townswomen chatting calmly
+        { x: 0.155, yOffset: -15, scale: 0.82, facing: 1, robe: '#8c4a32', trim: '#e5cfab', isFemale: true, prop: 'basket', pairId: 1, pairSlot: 0 },
+        { x: 0.184, yOffset: -14, scale: 0.81, facing: -1, robe: '#4d5d3b', trim: '#e2d5be', isFemale: true, pairId: 1, pairSlot: 1 },
+        // Quiet elder waiting near the fountain
+        { x: 0.345, yOffset: -17, scale: 0.8, facing: 1, robe: '#5c4b3b', trim: '#d6cbb8', hasBeard: true, hasTurban: true, prop: 'staff' },
+        // Pair 2: Two merchants / townsmen conversing softly
+        { x: 0.515, yOffset: -16, scale: 0.82, facing: 1, robe: '#3b4d6b', trim: '#d8c59e', hasTurban: true, pairId: 2, pairSlot: 0 },
+        { x: 0.545, yOffset: -15, scale: 0.82, facing: -1, robe: '#7a5a3a', trim: '#e2d5be', hasBeard: true, pairId: 2, pairSlot: 1 },
+        // Calm townswoman waiting near the inn
+        { x: 0.695, yOffset: -15, scale: 0.81, facing: -1, robe: '#6d3b47', trim: '#e5d6be', isFemale: true, prop: 'jug' },
+        // Pair 3: Citizens talking near the right quarter
+        { x: 0.825, yOffset: -16, scale: 0.8, facing: 1, robe: '#4a5568', trim: '#d6cbb8', hasTurban: true, pairId: 3, pairSlot: 0 },
+        { x: 0.854, yOffset: -15, scale: 0.8, facing: -1, robe: '#855834', trim: '#e2d5be', pairId: 3, pairSlot: 1 },
       ];
     } else {
       walkersRef.current = [
         {
           x: 0.24,
           dir: 1,
-          speed: 0.021,
-          robe: '#7c2d12',
-          trim: '#fbbf24',
+          speed: 0.017,
+          robe: '#854d27',
+          trim: '#e6cfa3',
+          isFemale: true,
+          prop: 'jug',
           bark: activeBuild
             ? `Ustalar ${activeBuild.title} inşaatında harıl harıl çalışıyor (${activeBuild.daysRemaining}g)!`
             : state.rank === 'adsiz_alp'
-              ? 'Kılıcını bile genç er, yol uzun.'
-              : `Atlar hazır, emrini bekleriz ${honor}!`,
+              ? 'Oba ocağı tütüyor, yolun açık olsun yiğit.'
+              : `Oba huzur içinde, bereketiniz daim olsun ${honor}!`,
         },
-        { x: 0.54, dir: -1, speed: 0.018, robe: '#92400e', trim: '#fde68a', bark: 'Ocak tütüyor, sıcak aş kazanları kaynıyor.' },
-        { x: 0.78, dir: -1, speed: 0.02, robe: '#365314', trim: '#e7cba0', bark: state.rank === 'sultan' ? 'Saltanatınız daim olsun Sultanım!' : `Sancağımız daim olsun ${honor}!` },
+        { x: 0.54, dir: -1, speed: 0.015, robe: '#6b4c35', trim: '#e2d5be', prop: 'basket', bark: 'Ocak tütüyor, sıcak aş kazanları kaynıyor.' },
+        { x: 0.78, dir: -1, speed: 0.016, robe: '#4d5d3b', trim: '#e7cba0', hasBeard: true, prop: 'staff', bark: state.rank === 'sultan' ? 'Saltanatınız daim olsun Sultanım!' : `Oba halkı duacınızdır ${honor}!` },
+      ];
+      bgCiviliansRef.current = [
+        // Pair 1: Two Turkmen women conversing softly near the yurts
+        { x: 0.195, yOffset: -16, scale: 0.82, facing: 1, robe: '#7f3f38', trim: '#e5cfab', isFemale: true, prop: 'jug', pairId: 1, pairSlot: 0 },
+        { x: 0.224, yOffset: -15, scale: 0.81, facing: -1, robe: '#8c6239', trim: '#e2d5be', isFemale: true, pairId: 1, pairSlot: 1 },
+        // Peaceful elder waiting near the center of the oba
+        { x: 0.405, yOffset: -17, scale: 0.8, facing: 1, robe: '#574c41', trim: '#d6cbb8', hasBeard: true, hasTurban: true, prop: 'staff' },
+        // Pair 2: Two oba villagers talking gently
+        { x: 0.585, yOffset: -16, scale: 0.81, facing: 1, robe: '#4d5d3b', trim: '#dfd2b8', pairId: 2, pairSlot: 0 },
+        { x: 0.614, yOffset: -15, scale: 0.81, facing: -1, robe: '#6b4c35', trim: '#e5cfab', prop: 'basket', pairId: 2, pairSlot: 1 },
+        // Quiet villager waiting near the right yurts
+        { x: 0.795, yOffset: -16, scale: 0.8, facing: -1, robe: '#6d3b47', trim: '#e2d5be', isFemale: true },
       ];
     }
   }, [node.type, node.id, state.rank, state.activeConstructions]);
@@ -628,20 +677,20 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
             ctx.fill();
           }
 
-          const extraSoldiers = state.soldiers.filter((s) => !s.isHero).slice(0, 5);
+          const extraSoldiers = state.soldiers.filter((s) => !s.isHero).slice(0, 2);
           extraSoldiers.forEach((sol, idx) => {
-            const sx = worldW * (0.23 + idx * 0.13);
+            const sx = worldW * (0.66 + idx * 0.08);
             drawAnimatedWarrior(ctx, {
               x: sx,
               y: groundY - 8,
-              scale: 1.02,
+              scale: 0.96,
               facing: idx % 2 === 0 ? 1 : -1,
               mounted: false,
               ranged: sol.role === 'kemankes' || sol.role === 'akinci',
               isHero: false,
               primaryColor: '#991b1b',
               trimColor: '#fbbf24',
-              walkPhase: t * 1.8 + idx,
+              walkPhase: t * 1.4 + idx,
               attackSwing: 0,
               hitFlash: 0,
             });
@@ -649,24 +698,57 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         }
       }
 
-      // Ambient walkers + single closest speech bubble (prevents overlapping bubbles!)
+      // Calm background civilians: standing/waiting villagers & chatting pairs (soft depth, never eye-straining)
+      for (const civ of bgCiviliansRef.current) {
+        let talking = false;
+        let listening = false;
+        let showChatDot = false;
+        if (civ.pairId !== undefined && civ.pairSlot !== undefined) {
+          const cycle = Math.sin(t * 0.55 + civ.pairId * 2.1);
+          const speakerSlot: 0 | 1 = cycle >= 0 ? 0 : 1;
+          talking = civ.pairSlot === speakerSlot && Math.abs(cycle) > 0.22;
+          listening = civ.pairSlot !== speakerSlot;
+          // Show subtle "···" only during the middle of a turn, and keep it gentle
+          showChatDot = talking && Math.abs(cycle) > 0.62;
+        }
+        drawCivilian(ctx, {
+          x: civ.x * worldW,
+          y: groundY + civ.yOffset,
+          t,
+          scale: civ.scale,
+          alpha: 0.86,
+          facing: civ.facing,
+          robeColor: civ.robe,
+          trimColor: civ.trim,
+          isFemale: civ.isFemale,
+          hasTurban: civ.hasTurban,
+          hasBeard: civ.hasBeard,
+          prop: civ.prop,
+          talking,
+          listening,
+          showChatDot,
+        });
+      }
+
+      // Strolling unarmed civilian walkers + single closest speech bubble (prevents overlapping bubbles!)
       let talkingWalker: (typeof walkersRef.current)[number] | null = null;
       let talkingDist = 0.085;
       for (const wk of walkersRef.current) {
         const wx = wk.x * worldW;
-        drawAnimatedWarrior(ctx, {
+        drawCivilian(ctx, {
           x: wx,
           y: groundY + 4,
+          t,
           scale: 0.96,
+          alpha: 0.95,
           facing: wk.dir,
-          mounted: false,
-          ranged: false,
-          isHero: false,
-          primaryColor: wk.robe,
+          robeColor: wk.robe,
           trimColor: wk.trim,
-          walkPhase: t * 6.5,
-          attackSwing: 0,
-          hitFlash: 0,
+          isFemale: wk.isFemale,
+          hasTurban: wk.hasTurban,
+          hasBeard: wk.hasBeard,
+          prop: wk.prop,
+          walkPhase: t * 6.0,
         });
 
         const dist = Math.abs(wk.x - playerXRef.current);

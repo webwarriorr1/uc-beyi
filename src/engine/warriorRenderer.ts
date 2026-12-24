@@ -486,3 +486,215 @@ export function drawTownNPC(
 
   ctx.restore();
 }
+
+export interface CivilianDrawOpts {
+  x: number;
+  y: number;
+  t: number;
+  scale?: number;
+  alpha?: number;
+  facing?: 1 | -1;
+  robeColor: string;
+  trimColor: string;
+  isFemale?: boolean;
+  hasTurban?: boolean;
+  hasBeard?: boolean;
+  walkPhase?: number;
+  prop?: 'none' | 'basket' | 'jug' | 'staff';
+  talking?: boolean;
+  listening?: boolean;
+  showChatDot?: boolean;
+}
+
+/**
+ * Unarmed Anatolian civilian (townsperson / villager / merchant / woman / elder)
+ * Designed for calm, non-distracting settlement background life and gentle strolling.
+ */
+export function drawCivilian(ctx: CanvasRenderingContext2D, opts: CivilianDrawOpts) {
+  const {
+    x,
+    y,
+    t,
+    scale = 0.86,
+    alpha = 0.9,
+    facing = 1,
+    robeColor,
+    trimColor,
+    isFemale = false,
+    hasTurban = false,
+    hasBeard = false,
+    walkPhase = 0,
+    prop = 'none',
+    talking = false,
+    listening = false,
+    showChatDot = false,
+  } = opts;
+
+  const isWalking = walkPhase !== 0;
+  const stride = isWalking ? Math.sin(walkPhase) * 3.8 : 0;
+  const bob = isWalking ? Math.abs(Math.sin(walkPhase)) * 1.4 : Math.sin(t * 1.9 + x * 0.04) * 0.75;
+  const headNod = talking
+    ? Math.sin(t * 4.2 + x) * 1.1
+    : listening
+      ? Math.sin(t * 1.6 + x) * 0.65
+      : 0;
+  const handLift = talking ? Math.max(0, Math.sin(t * 3.4 + x * 0.07)) * 5.2 : 0;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // Soft ground shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 10.5, 3.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.scale(facing, 1);
+
+  // Boots / feet
+  ctx.fillStyle = '#3b2416';
+  ctx.fillRect(-4.5 - stride * 0.55, -4, 3.6, 5);
+  ctx.fillRect(1 + stride * 0.55, -4, 3.6, 5);
+
+  // Simple civilian tunic / entari / kaftan (soft, unarmed silhouette)
+  ctx.fillStyle = robeColor;
+  ctx.beginPath();
+  ctx.moveTo(-8.5, -3);
+  ctx.lineTo(-6.2, -26 - bob);
+  ctx.lineTo(6.2, -26 - bob);
+  ctx.lineTo(8.5, -3);
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtle woven sash & collar trim
+  ctx.fillStyle = trimColor;
+  ctx.globalAlpha = alpha * 0.85;
+  ctx.fillRect(-6.8, -16 - bob, 13.6, 2.5);
+  ctx.fillRect(-1.3, -25.5 - bob, 2.6, 10);
+  ctx.globalAlpha = alpha;
+
+  // Back arm / gesturing hand (subtle when talking or strolling)
+  ctx.strokeStyle = robeColor;
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(4.5, -22 - bob);
+  if (talking) {
+    ctx.lineTo(10.5, -17 - bob - handLift);
+  } else if (prop === 'staff') {
+    ctx.lineTo(9.5, -15 - bob);
+  } else {
+    ctx.lineTo(6.8 + stride * 0.45, -13 - bob);
+  }
+  ctx.stroke();
+
+  // Small hand tip
+  ctx.fillStyle = '#e4bc96';
+  ctx.beginPath();
+  if (talking) {
+    ctx.arc(10.8, -17 - bob - handLift, 2.0, 0, Math.PI * 2);
+  } else if (prop === 'staff') {
+    ctx.arc(9.5, -15 - bob, 1.9, 0, Math.PI * 2);
+  } else {
+    ctx.arc(6.8 + stride * 0.45, -13 - bob, 1.8, 0, Math.PI * 2);
+  }
+  ctx.fill();
+
+  // Optional calm civilian props (no weapons!)
+  if (prop === 'staff') {
+    ctx.strokeStyle = '#6b4423';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(10.5, -31 - bob);
+    ctx.lineTo(9.2, 1);
+    ctx.stroke();
+  } else if (prop === 'basket') {
+    ctx.fillStyle = '#a16207';
+    ctx.beginPath();
+    ctx.roundRect(-12, -16 - bob, 8.5, 7.2, 2.2);
+    ctx.fill();
+    ctx.strokeStyle = '#713f12';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(-7.7, -16 - bob, 3.2, Math.PI, 0);
+    ctx.stroke();
+  } else if (prop === 'jug') {
+    ctx.fillStyle = '#9a4d2c';
+    ctx.beginPath();
+    ctx.ellipse(-8.5, -18 - bob, 3.4, 4.8, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#7c3a1d';
+    ctx.fillRect(-9.7, -23.5 - bob, 2.4, 2.2);
+  }
+
+  // Head
+  const headY = -31.5 - bob + headNod;
+  ctx.fillStyle = '#e5be98';
+  ctx.beginPath();
+  ctx.arc(0, headY, 5.0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (isFemale) {
+    // Soft draped headscarf (yazma / başörtüsü)
+    ctx.fillStyle = '#f3ead8';
+    ctx.beginPath();
+    ctx.arc(0, headY - 0.8, 5.4, Math.PI * 0.95, Math.PI * 2.05);
+    ctx.lineTo(4.6, headY + 11);
+    ctx.lineTo(-5.8, headY + 12);
+    ctx.closePath();
+    ctx.fill();
+    // Subtle decorative edge band
+    ctx.fillStyle = trimColor;
+    ctx.fillRect(-4.6, headY - 4.4, 9.2, 1.5);
+  } else {
+    if (hasBeard) {
+      ctx.fillStyle = '#d6d3d1';
+      ctx.beginPath();
+      ctx.arc(0.8, headY + 2.4, 3.8, 0, Math.PI);
+      ctx.fill();
+    }
+    if (hasTurban) {
+      ctx.fillStyle = '#ede5d5';
+      ctx.beginPath();
+      ctx.ellipse(0, headY - 4.0, 6.4, 4.0, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = trimColor;
+      ctx.fillRect(-4.4, headY - 2.6, 8.8, 1.4);
+    } else {
+      // Simple Anatolian felt cap (keçe külah / börk)
+      ctx.fillStyle = '#573b26';
+      ctx.beginPath();
+      ctx.arc(0, headY - 3.0, 5.2, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = '#3f2818';
+      ctx.fillRect(-5.4, headY - 3.6, 10.8, 2.2);
+    }
+  }
+
+  ctx.restore();
+
+  // Very gentle, low-contrast conversation bubble ("···") — calm & never eye-straining
+  if (showChatDot) {
+    const floatY = -47 - bob + Math.sin(t * 2.2) * 1.4;
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.68;
+    ctx.fillStyle = 'rgba(255, 248, 232, 0.82)';
+    ctx.beginPath();
+    ctx.roundRect(-10, floatY - 6, 20, 11, 5.5);
+    ctx.fill();
+    ctx.fillStyle = '#57534e';
+    for (let i = -1; i <= 1; i++) {
+      const dotPulse = 0.45 + 0.55 * Math.abs(Math.sin(t * 2.6 + i * 0.9));
+      ctx.globalAlpha = alpha * 0.68 * dotPulse;
+      ctx.beginPath();
+      ctx.arc(i * 4.2, floatY - 0.5, 1.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
