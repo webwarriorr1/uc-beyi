@@ -273,6 +273,8 @@ export interface Quest {
   shortObjective: string;
   kind:
     | 'visit_node'
+    | 'talk_npc'
+    | 'hunt_roaming'
     | 'capture_node'
     | 'trade_pact'
     | 'build_oba'
@@ -287,6 +289,7 @@ export interface Quest {
     | 'win_battles'
     | 'hoard_akce';
   targetNodeId?: string;
+  targetBuildingId?: BuildingId;
   targetCount: number;
   progress: number;
   rewardAkce: number;
@@ -321,6 +324,7 @@ export interface DialogueChoice {
     | 'duel'
     | 'accept_quest'
     | 'claim_quest'
+    | 'complete_talk_quest'
     | 'recruit_companion'
     | 'tribe_diplo'
     | 'event_effect';
@@ -329,7 +333,20 @@ export interface DialogueChoice {
   tribeDiplo?: { tribeId: TribeId; action: 'gift' | 'feast' | 'pact' };
   surrenderChance?: number;
   surrenderReward?: { akce: number; nam: number; removeRoamingId?: string };
-  dynamicQuestPatch?: Partial<Pick<Quest, 'title' | 'description' | 'shortObjective' | 'kind' | 'targetCount' | 'startValue' | 'rewardAkce' | 'rewardNam'>>;
+  dynamicQuestPatch?: Partial<
+    Pick<
+      Quest,
+      | 'title'
+      | 'description'
+      | 'shortObjective'
+      | 'kind'
+      | 'targetBuildingId'
+      | 'targetCount'
+      | 'startValue'
+      | 'rewardAkce'
+      | 'rewardNam'
+    >
+  >;
   skirmish?: SkirmishTarget;
   effect?: {
     akce?: number;
@@ -515,6 +532,7 @@ export interface GameState {
 
   // Stats
   battlesWon: number;
+  roamingBattlesWon?: number;
   battlesLost: number;
   totalFallen: number;
   campaignWon: boolean;

@@ -79,13 +79,24 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
   const [nearHotspot, setNearHotspot] = useState<Hotspot | null>(null);
 
   const lordQuestIcon = useMemo<'!' | '?' | null>(() => {
+    const mainTalk = state.quests.find(
+      (q) =>
+        q.category === 'main' &&
+        q.kind === 'talk_npc' &&
+        q.accepted &&
+        !q.completed &&
+        !q.claimed &&
+        q.targetNodeId === node.id
+    );
+    if (mainTalk) return '!';
     const turnIn = state.quests.find(
       (q) =>
         q.category === 'npc' &&
         q.accepted &&
         !q.claimed &&
         q.completed &&
-        (q.giverNodeId === node.id || (q.kind === 'deliver_letter' && q.targetNodeId === node.id))
+        ((q.kind === 'deliver_letter' && q.targetNodeId === node.id) ||
+          (q.kind !== 'deliver_letter' && q.giverNodeId === node.id))
     );
     if (turnIn) return '?';
     const avail = state.quests.find(

@@ -28,6 +28,7 @@ import {
 } from '../data/worldData';
 import {
   buildPreBattleParley,
+  buildQuestCompletionDialogue,
   computeQuickSquadPower,
   getDirlikEffects,
   rollDivanPetition,
@@ -621,6 +622,7 @@ export function createInitialState(): GameState {
     lastDivanDay: 0,
 
     battlesWon: 0,
+    roamingBattlesWon: 0,
     battlesLost: 0,
     totalFallen: 0,
     campaignWon: false,
@@ -1018,17 +1020,30 @@ export function syncRankAndQuests(state: GameState): GameState {
   next.quests = next.quests.map((q) => {
     // Auto-unlock and accept Main Story chapters as previous chapters are completed!
     let accepted = q.accepted;
+    let startValue = q.startValue;
     if (q.category === 'main' && !accepted && !q.claimed && isQuestUnlocked(next, q)) {
       accepted = true;
+      if (q.kind === 'hunt_roaming' && startValue === undefined) {
+        startValue = next.roamingBattlesWon || 0;
+      }
     }
-    if (!accepted || q.completed) return accepted !== q.accepted ? { ...q, accepted } : q;
+    if (!accepted || q.completed) {
+      return accepted !== q.accepted || startValue !== q.startValue
+        ? { ...q, accepted, startValue }
+        : q;
+    }
 
     let progress = q.progress;
     if (q.kind === 'capture_node' && q.targetNodeId) {
       const target = next.nodes.find((n) => n.id === q.targetNodeId);
       progress = target?.controlledBy === 'player' ? 1 : 0;
     } else if (q.kind === 'build_oba') {
-      progress = Math.min(q.targetCount, totalBuildings);
+      progress = q.targetBuildingId
+        ? Math.min(q.targetCount, next.buildings[q.targetBuildingId] || 0)
+        : Math.min(q.targetCount, totalBuildings);
+    } else if (q.kind === 'hunt_roaming') {
+      const base = startValue || 0;
+      progress = Math.min(q.targetCount, Math.max(0, (next.roamingBattlesWon || 0) - base));
     } else if (q.kind === 'trade_pact') {
       if (q.targetNodeId === 'yaylaci_oba') {
         progress = next.tribes.yaylaci.tradePact ? 1 : 0;
@@ -1042,7 +1057,7 @@ export function syncRankAndQuests(state: GameState): GameState {
     } else if (q.kind === 'supply_azik') {
       progress = Math.min(q.targetCount, next.azik);
     } else if (q.kind === 'win_tournament') {
-      const base = q.startValue || 0;
+      const base = startValue || 0;
       progress = Math.min(q.targetCount, Math.max(0, (next.tournamentsWon || 0) - base));
     } else if (q.kind === 'recruit_companion') {
       progress = Math.min(q.targetCount, (next.companions || ['turgut']).length);
@@ -1053,16 +1068,16 @@ export function syncRankAndQuests(state: GameState): GameState {
     } else if (q.kind === 'reach_squad_size') {
       progress = Math.min(q.targetCount, next.soldiers.length);
     } else if (q.kind === 'reach_nam') {
-      const base = q.startValue || 0;
+      const base = startValue || 0;
       progress = Math.min(q.targetCount, Math.max(0, next.nam - base));
     } else if (q.kind === 'win_battles') {
-      const base = q.startValue || 0;
+      const base = startValue || 0;
       progress = Math.min(q.targetCount, Math.max(0, next.battlesWon - base));
     } else if (q.kind === 'hoard_akce') {
       progress = Math.min(q.targetCount, next.akce);
     }
     const completed = progress >= q.targetCount;
-    return { ...q, accepted, progress, completed };
+    return { ...q, accepted, startValue, progress, completed };
   });
 
   const mogol = next.nodes.find((n) => n.id === 'mogol_karargah');
@@ -1642,6 +1657,17 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
     return claimQuestReward(next, choice.questId);
   }
 
+  if (choice.action === 'complete_talk_quest' && choice.questId) {
+    const tq = next.quests.find((x) => x.id === choice.questId);
+    if (tq && !tq.claimed) {
+      next.quests = next.quests.map((x) =>
+        x.id === choice.questId ? { ...x, accepted: true, progress: x.targetCount, completed: true } : x
+      );
+      return claimQuestReward(next, choice.questId);
+    }
+    return syncRankAndQuests(next);
+  }
+
   if (choice.action === 'start_battle' && dialogue.battleNodeId) {
     next.activeBattleNodeId = dialogue.battleNodeId;
     return next;
@@ -1765,6 +1791,7 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
         next.moral = Math.min(100, next.moral + 5);
         if (rew.removeRoamingId) {
           next.roamingEntities = (next.roamingEntities || []).filter((r) => r.id !== rew.removeRoamingId);
+          next.roamingBattlesWon = (next.roamingBattlesWon || 0) + 1;
         }
         let extraNote = '';
         if (choice.skirmish?.isEnemyCaravan) {
@@ -2788,7 +2815,11 @@ export function claimQuestReward(state: GameState, questId: string): GameState {
   }
 
   next.logs = addLog(next, `Görev Ödülü Alındı: ${q.title} (+${q.rewardAkce} Akçe, +${q.rewardNam} Nam)!`, 'good');
-  return syncRankAndQuests(next);
+  const synced = syncRankAndQuests(next);
+  if (!synced.pendingUcBeyiFinale) {
+    synced.activeDialogue = buildQuestCompletionDialogue(synced, q);
+  }
+  return synced;
 }
 
 function nextMoral(cur: number, delta: number) {
@@ -3153,9 +3184,10 @@ export function resolveSkirmishOutcome(
   if (outcome === 'victory') {
     next.battlesWon += 1;
 
-    // Remove defeated roaming warband and organically keep region populated
+    // Remove defeated roaming warband and count toward frontier patrol clearing quests!
     if (sk.roamingId) {
       next.roamingEntities = (next.roamingEntities || []).filter((r) => r.id !== sk.roamingId);
+      next.roamingBattlesWon = (next.roamingBattlesWon || 0) + 1;
     }
 
     const intensity = Math.max(0.08, 1 - playerHpRemainingRatio);
@@ -3622,29 +3654,33 @@ export function getTacticalGuidance(state: GameState): {
         ? readyNpcQuest.targetNodeId
         : readyNpcQuest.giverNodeId;
     const turnInNode = state.nodes.find((n) => n.id === turnInNodeId);
+    const turnInWho =
+      readyNpcQuest.kind === 'deliver_letter' && turnInNode?.lordName
+        ? turnInNode.lordName
+        : readyNpcQuest.giverName;
     const inField = !!(state.playerMapPos && state.playerMapPos.regionId === state.activeRegionId);
     if (turnInNode) {
       if (turnInNode.regionId !== state.activeRegionId) {
         const reg = REGIONS.find((r) => r.id === turnInNode.regionId);
         return {
-          headline: `🗣️ Ödül İçin Dön: ${readyNpcQuest.giverName}`,
-          advice: `Anadolu’dan ${reg?.name || 'bölgeye'} geçip ${turnInNode.name} içinde ödülünü teslim al!`,
+          headline: `🗣️ Teslim Et: ${turnInWho}`,
+          advice: `Anadolu’dan ${reg?.name || 'bölgeye'} geçip ${turnInNode.name} içinde ${turnInWho} ile görüş!`,
           ctaLabel: 'Anadolu →',
           actionType: 'anatolia',
         };
       }
       if (state.currentNodeId === turnInNode.id && !inField && turnInNode.walkable) {
         return {
-          headline: `🗣️ Ödül Hazır: ${readyNpcQuest.giverName}`,
-          advice: `${turnInNode.name} içine girip ${readyNpcQuest.giverName} ile konuşarak ödülünü teslim al!`,
+          headline: `🗣️ Teslim Hazır: ${turnInWho}`,
+          advice: `${turnInNode.name} içine girip ${turnInWho} ile konuşarak ödülünü teslim al!`,
           ctaLabel: 'İçeri Gir',
           actionType: 'enter_current',
           targetNodeId: turnInNode.id,
         };
       }
       return {
-        headline: `🗣️ Ödül İçin Git: ${readyNpcQuest.giverName}`,
-        advice: `${turnInNode.name} yerleşkesine gidip ${readyNpcQuest.giverName} yanından ödülünü al!`,
+        headline: `🗣️ Teslim İçin Git: ${turnInWho}`,
+        advice: `${turnInNode.name} yerleşkesine gidip ${turnInWho} yanından ödülünü al!`,
         ctaLabel: 'Göster →',
         actionType: 'focus_node',
         targetNodeId: turnInNode.id,
@@ -3661,8 +3697,8 @@ export function getTacticalGuidance(state: GameState): {
     const totalSteps = Math.max(1, allMain.length);
     const chapTag = `[${stepNum}/${totalSteps}]`;
 
-    // Visit a specific city/oba (e.g. Bölüm I: Söğüt'e İlk Adım)
-    if (activeMain.kind === 'visit_node' && activeMain.targetNodeId) {
+    // Visit a specific city/oba OR talk to a specific NPC inside (e.g. Bölüm I: Söğüt & Subaşı Hasan Bey)
+    if ((activeMain.kind === 'visit_node' || activeMain.kind === 'talk_npc') && activeMain.targetNodeId) {
       const target = state.nodes.find((n) => n.id === activeMain.targetNodeId);
       if (target) {
         if (target.regionId !== state.activeRegionId) {
@@ -3674,10 +3710,14 @@ export function getTacticalGuidance(state: GameState): {
             actionType: 'anatolia',
           };
         }
-        if (state.currentNodeId === target.id) {
+        const inField = !!(state.playerMapPos && state.playerMapPos.regionId === state.activeRegionId);
+        if (state.currentNodeId === target.id && !inField) {
           return {
             headline: `${chapTag} ${activeMain.title}`,
-            advice: `${target.name} kapısındasın — şimdi içeri girip gez!`,
+            advice:
+              activeMain.kind === 'talk_npc'
+                ? `${target.name} içine gir ve meydandaki ${target.lordName || activeMain.giverName} (!) ile konuş!`
+                : `${target.name} kapısındasın — şimdi içeri girip gez!`,
             ctaLabel: 'İçeri Gir',
             actionType: 'enter_current',
             targetNodeId: target.id,
@@ -3685,12 +3725,25 @@ export function getTacticalGuidance(state: GameState): {
         }
         return {
           headline: `${chapTag} ${activeMain.title}`,
-          advice: `Haritada «${target.name}» noktasına yürü ve içeri gir.`,
+          advice:
+            activeMain.kind === 'talk_npc'
+              ? `Haritada «${target.name}» şehrine git, içeri gir ve ${target.lordName || activeMain.giverName} ile konuş.`
+              : `Haritada «${target.name}» noktasına yürü ve içeri gir.`,
           ctaLabel: 'Göster →',
           actionType: 'focus_node',
           targetNodeId: target.id,
         };
       }
+    }
+
+    // Hunt roaming enemy patrols to secure the frontier before raiding the bandit lair!
+    if (activeMain.kind === 'hunt_roaming') {
+      return {
+        headline: `${chapTag} ${activeMain.title} (${activeMain.progress}/${activeMain.targetCount})`,
+        advice: 'Haritada dolaşan kırmızı düşman birliklerine dokun, «Buraya Yönel» diyerek onları avla!',
+        ctaLabel: 'Detay →',
+        actionType: 'quests',
+      };
     }
 
     // Recruit squad size (Bölüm II: İlk Bölüğünü Kur) — always recruit inside settlements (best at own Oba!)

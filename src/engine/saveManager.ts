@@ -131,12 +131,30 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
       parsed.state.roamingEntities || [],
       parsed.state.rank
     );
-    // Seamlessly merge any newly added progressive quests into existing saves!
-    const existingIds = new Set((parsed.state.quests || []).map((q) => q.id));
-    const missingQuests = INITIAL_QUESTS.filter((q) => !existingIds.has(q.id)).map((q) => ({ ...q }));
-    if (missingQuests.length > 0) {
-      parsed.state.quests = [...(parsed.state.quests || []), ...missingQuests];
+    if (typeof parsed.state.roamingBattlesWon !== 'number') {
+      parsed.state.roamingBattlesWon = 0;
     }
+    // Seamlessly merge any newly added progressive quests into existing saves & migrate updated story flow!
+    const existingIds = new Set((parsed.state.quests || []).map((q) => q.id));
+    const existingBandit = (parsed.state.quests || []).find((q) => q.id === 'main_2_bandit');
+    const banditAlreadyStarted = !!(existingBandit && (existingBandit.accepted || existingBandit.completed || existingBandit.claimed));
+    const missingQuests = INITIAL_QUESTS.filter((q) => !existingIds.has(q.id)).map((q) => {
+      if (q.id === 'main_2a_patrols' && banditAlreadyStarted) {
+        return { ...q, accepted: true, completed: true, claimed: true, progress: q.targetCount };
+      }
+      return { ...q };
+    });
+    const mergedQuests = [...(parsed.state.quests || []), ...missingQuests].map((q) => {
+      if (q.id === 'main_1_sogut' && !q.claimed && q.kind === 'visit_node') {
+        const fresh = INITIAL_QUESTS.find((x) => x.id === 'main_1_sogut');
+        return fresh ? { ...fresh, accepted: q.accepted } : q;
+      }
+      if (q.id === 'main_2_bandit' && !banditAlreadyStarted) {
+        return { ...q, unlockAfterQuestId: 'main_2a_patrols' };
+      }
+      return q;
+    });
+    parsed.state.quests = mergedQuests;
     const synced = syncRankAndQuests(ensureCompanionsInSoldiers({ ...parsed.state, started: true }));
     localStorage.setItem(LAST_SLOT_KEY, String(slotId));
     return synced;

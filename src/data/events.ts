@@ -10,7 +10,7 @@ import {
   WorldFactionId,
   WorldNewsEntry,
 } from '../types/game';
-import { COMPANIONS, getRankDef, getRankIndex, INITIAL_WORLD_FACTIONS } from './worldData';
+import { BUILDINGS, COMPANIONS, EQUIPMENT_CATALOG, getRankDef, getRankIndex, INITIAL_WORLD_FACTIONS } from './worldData';
 
 export interface DirlikEffects {
   tier: 'coskulu' | 'dengeli' | 'huzursuz' | 'bozgun';
@@ -263,7 +263,20 @@ export function buildPreBattleParley(state: GameState, node: MapNode): DialogueE
 export function buildDynamicBilgeQuestPatch(
   state: GameState,
   q: Quest
-): Partial<Pick<Quest, 'title' | 'description' | 'shortObjective' | 'kind' | 'targetCount' | 'startValue' | 'rewardAkce' | 'rewardNam'>> {
+): Partial<
+  Pick<
+    Quest,
+    | 'title'
+    | 'description'
+    | 'shortObjective'
+    | 'kind'
+    | 'targetBuildingId'
+    | 'targetCount'
+    | 'startValue'
+    | 'rewardAkce'
+    | 'rewardNam'
+  >
+> {
   const rankDef = getRankDef(state.rank);
   const otagBonus =
     state.buildings.otag === 1 ? 2 : state.buildings.otag === 2 ? 4 : state.buildings.otag >= 3 ? 7 : 0;
@@ -271,6 +284,49 @@ export function buildDynamicBilgeQuestPatch(
   const kislaBonus = kislaLv === 1 ? 3 : kislaLv === 2 ? 6 : kislaLv >= 3 ? 10 : 0;
   const squadCap = rankDef.baseCap + otagBonus + kislaBonus;
   const totalBuildings = Object.values(state.buildings).reduce((a, b) => a + b, 0);
+
+  // Prevent Oba construction quests from ever being pre-completed if player already built ahead!
+  if (q.kind === 'build_oba') {
+    if (q.targetBuildingId) {
+      const curLv = state.buildings[q.targetBuildingId] || 0;
+      const bDef = BUILDINGS[q.targetBuildingId];
+      if (curLv >= q.targetCount) {
+        if (bDef && curLv < bDef.maxLevel) {
+          const nextLv = curLv + 1;
+          return {
+            targetBuildingId: q.targetBuildingId,
+            targetCount: nextLv,
+            title: `Oba Gelişimi: ${bDef.name} (Sv.${nextLv})`,
+            shortObjective: `Obanda ${bDef.name} yapısını ${nextLv}. seviyeye yükselt (Mevcut: Sv.${curLv})`,
+            description: `"Maşallah evlat, ${bDef.name} şimdiden ${curLv}. seviyede! Şimdi ustaları çağırıp onu ${nextLv}. seviyeye yükselterek obamızı daha da sağlamlaştır."`,
+            rewardAkce: q.rewardAkce + 30,
+            rewardNam: q.rewardNam + 2,
+          };
+        }
+        const nextTotal = totalBuildings + 2;
+        return {
+          targetBuildingId: undefined,
+          targetCount: nextTotal,
+          title: `Oba Gelişimi: ${nextTotal} Yapı Seviyesi`,
+          shortObjective: `Obandaki toplam bina seviyesini ${nextTotal}’ye çıkar (Mevcut: ${totalBuildings})`,
+          description: `"${bDef?.name || 'O yapı'} zaten zirveye ulaşmış evlat! Şimdi Bey Otağı’ndan başka yapılar ekleyip obamızı toplam ${nextTotal} yapı seviyesine çıkar."`,
+          rewardAkce: q.rewardAkce + 40,
+          rewardNam: q.rewardNam + 4,
+        };
+      }
+    } else if (totalBuildings >= q.targetCount) {
+      const nextTotal = totalBuildings + 2;
+      return {
+        targetBuildingId: undefined,
+        targetCount: nextTotal,
+        title: `Oba Gelişimi: ${nextTotal} Yapı Seviyesi`,
+        shortObjective: `Obandaki toplam bina seviyesini ${nextTotal}’ye çıkar (Mevcut: ${totalBuildings})`,
+        description: `"Oban şimdiden ${totalBuildings} yapı seviyesine ulaşmış, helal olsun! Durmak yok — 2 yapı seviyesi daha ekleyip obamızı ${nextTotal} seviyesine taşı!"`,
+        rewardAkce: q.rewardAkce + 40,
+        rewardNam: q.rewardNam + 4,
+      };
+    }
+  }
 
   if (q.id === 'npc_bilge_fame') {
     const neededGain = Math.max(55, Math.round(45 + getRankIndex(state.rank) * 18));
@@ -538,6 +594,45 @@ export function buildSettlementNpcDialogue(
     };
   }
 
+  // Special Chapter I Story Introduction with Subaşı Hasan Bey in Söğüt!
+  const activeTalkMain = state.quests.find(
+    (q) =>
+      q.kind === 'talk_npc' &&
+      q.accepted &&
+      !q.completed &&
+      !q.claimed &&
+      q.targetNodeId === node.id
+  );
+  if (activeTalkMain && node.id === 'sogut_sehri') {
+    return {
+      id: `story_hasan_intro_${state.day}`,
+      title: `${activeTalkMain.title} — Subaşı Hasan Bey`,
+      speakerName: node.lordName || 'Subaşı Hasan Bey',
+      speakerRole: node.lordTitle || 'Söğüt Şehir Beyi',
+      portrait: 'elci',
+      eventVisual: 'envoy',
+      text:
+        `"Dur hele genç yiğit... Bu sancak, bu omuz duruşu... Sen merhum beyimizin ocağından ${state.playerName} değil misin?!\n\n` +
+        `Ataların Horasan’dan bu uç boylarına adaletle geldi; Selçuklu’nun gölgesi çekilirken Anadolu yeniden yürekli bir Uç Beyi arar. Söğüt’ün kapıları da gönlü de sana açıktır evlat — ancak bil ki yollar eşkıya doludur, tekfurlar ise kuzeyden fırsat kollar. Önce bölüğünü büyüt, çevrenin güvenliğini sağla, sonra atalarının hayalini bu topraklarda dirilt!"`,
+      choices: [
+        {
+          id: 'complete_sogut_story',
+          label: '🗣️ Atalarımın vasiyetini omuzladım Hasan Bey — bu yoldan dönmem!',
+          hint: `Bölüm I tamamlanır • +${activeTalkMain.rewardAkce} Akçe, +${activeTalkMain.rewardNam} Nam`,
+          tone: 'quest',
+          action: 'complete_talk_quest',
+          questId: activeTalkMain.id,
+        },
+        {
+          id: 'story_later',
+          label: 'Şehri biraz daha gezip döneyim',
+          tone: 'neutral',
+          action: 'close',
+        },
+      ],
+    };
+  }
+
   // City Lord or Tribal Bey — M&B style Progressive Quest Giver!
   const isNpcQuestUnlocked = (q: GameState['quests'][number]) => {
     if (q.accepted || q.claimed) return true;
@@ -554,6 +649,7 @@ export function buildSettlementNpcDialogue(
       (q) =>
         q.category === 'npc' &&
         q.giverNodeId === node.id &&
+        q.kind !== 'deliver_letter' &&
         q.accepted &&
         q.completed &&
         !q.claimed
@@ -616,7 +712,7 @@ export function buildSettlementNpcDialogue(
         action: 'accept_quest',
         questId: npcQuest.id,
       });
-    } else if (npcQuest.completed && !npcQuest.claimed) {
+    } else if (npcQuest.completed && !npcQuest.claimed && npcQuest.kind !== 'deliver_letter') {
       text = `"Sözünü tuttun ${state.playerName}! ${npcQuest.title} görevini alnının akıyla tamamladın. İşte hakkın olan ödül!"`;
       choices.push({
         id: 'claim_npc_q',
@@ -625,6 +721,11 @@ export function buildSettlementNpcDialogue(
         action: 'claim_quest',
         questId: npcQuest.id,
       });
+    } else if (npcQuest.kind === 'deliver_letter') {
+      const destNode = npcQuest.targetNodeId
+        ? state.nodes.find((n) => n.id === npcQuest.targetNodeId)
+        : undefined;
+      text = `"Mühürlü fermanı vakit kaybetmeden ${destNode?.name || 'hedef şehre'} ulaştırıp ${destNode?.lordName || 'Vali’ye'} bizzat teslim et evlat!"`;
     } else {
       text = `"Verdiğim görevi unutmadın değil mi? ${npcQuest.shortObjective}. Başardığında bana dön, ödülün hazır!"`;
     }
@@ -685,6 +786,163 @@ export function buildSettlementNpcDialogue(
     portrait,
     text,
     choices,
+  };
+}
+
+/**
+ * Interactive Thank-You & Reaction Dialogue shown whenever ANY quest (main story, ferman delivery,
+ * Oba construction, tournament, or NPC contract) is turned in / completed!
+ */
+export function buildQuestCompletionDialogue(state: GameState, q: Quest): DialogueEvent {
+  const deliveryNode =
+    q.kind === 'deliver_letter' && q.targetNodeId
+      ? state.nodes.find((n) => n.id === q.targetNodeId)
+      : undefined;
+
+  const speakerName = deliveryNode?.lordName || q.giverName;
+  const speakerRole = deliveryNode?.lordTitle || q.giverRole;
+  const portrait = deliveryNode ? 'elci' : q.portrait;
+  const itemDef = q.rewardItemId ? EQUIPMENT_CATALOG.find((e) => e.id === q.rewardItemId) : undefined;
+  const tribeName = q.rewardTribeId ? state.tribes[q.rewardTribeId]?.name : undefined;
+
+  const rewardParts: string[] = [`+${q.rewardAkce}🪙 Akçe`, `+${q.rewardNam}👑 Nam`, '+8🔥 Dirlik'];
+  if (itemDef) rewardParts.push(`🎁 ${itemDef.name}`);
+  if (tribeName && q.rewardRelation) rewardParts.push(`🤝 ${tribeName} (+${q.rewardRelation} İlişki)`);
+
+  let reaction = '';
+  let eventVisual: DialogueEvent['eventVisual'] = 'envoy';
+
+  switch (q.id) {
+    case 'main_1_sogut':
+      reaction =
+        `"Sözün eriymişsin ${state.playerName}! Atalarının gözündeki o kararlılığı sende yeniden gördüm. Buyur, Söğüt çarşısından bölüğüne ilk harçlık olsun — şimdi kendi obana ya da şehrimizin Asker Ocağı’na uğrayıp yanına sağlam yiğitler topla!"`;
+      break;
+    case 'main_1b_recruit':
+      reaction =
+        `"İşte şimdi bir beyin bölüğüne benzedik Beyim! Erlerimizin gözü pek, kılıçları keskin. Aksakallı Dede obada seni bekler — doğrudan inlere dalmadan önce çevrenin güvenliğini sağlamamızı isteyecektir."`;
+      break;
+    case 'main_2a_patrols':
+      reaction =
+        `"Helal olsun evlat! Haritada cirit atan düşman birliklerini kırıp yolları yeniden emniyete aldın. Eşkıyaların gözü korktu, dış destekleri dağıldı — artık Kızıl Dere İni’nin üstüne yürüyüp Kör İshak’ın defterini dürme vaktidir!"`;
+      break;
+    case 'main_2_bandit':
+      reaction =
+        `"Müjdeler olsun! Kızıl Dere İni düştü, Söğüt yolları yeniden hürdür! Halk senin adını fısıldamaya başladı evlat. Şimdi ganimetle kendi obamızı ayağa kaldırma zamanıdır!"`;
+      break;
+    case 'main_3_oba':
+      reaction =
+        `"Şu yükselen direklere, tüten ocaklara bak Beyim! Küllenmiş ateş yeniden harlandı, obamız artık düşmana korku dosta güven veren bir yurda dönüşüyor!"`;
+      break;
+    case 'main_3b_companions':
+      reaction =
+        `"Yanına sadık ve mahir yoldaşlar katmak büyük bir beyliğin temelidir Beyim! Artık hem seferde hem obada omuz omuza yürüyecek seçkin erlerimiz var."`;
+      break;
+    case 'main_3c_caravan':
+      eventVisual = 'caravan';
+      reaction =
+        `"Kervanımız hayırla yola çıktı evlat! Artık kılıcın kadar ticaretin de güçlüdür; İpek Yolu’nun bereketi obamızın hazinesine akacak."`;
+      break;
+    case 'main_3d_alliance':
+      reaction =
+        `"Altı zaferle çeliğin de ordun da pişti evlat! Artık kuzeydeki büyük tekfur kalelerine yürümeye hazırsın; Allah kılıcını keskin eylesin!"`;
+      break;
+    case 'main_4_iznik':
+      reaction =
+        `"İznik surlarında Türkmen sancağı dalgalanıyor! Bizans’ın sınır kilidi kırıldı — artık önünde yalnızca son büyük imtihan, Kızıl Bozkır Ordugâhı kaldı!"`;
+      break;
+    case 'main_5_final':
+      reaction =
+        `"Atalarının asırlık duası kabul oldu ${state.playerName}! Kızıl Bozkır dağıldı, sınır boyunda senin adaletin ve sancağın hüküm sürecek!"`;
+      break;
+    case 'npc_hasan_letter':
+      eventVisual = 'envoy';
+      reaction =
+        `"Mühür kırılmadan elime ulaştı! *Emir Alâeddin balmumunu açıp fermanı dikkatle okur ve başını kaldırır.* Subaşı Hasan Bey’in bu uyarısı Karahisar için hayati kıymettedir ${state.playerName}. Eşkıya dolu yollardan sağ salim getirdiğin için sana minnettarım — hakkın olan kese ve övgü senindir!"`;
+      break;
+    case 'npc_hasan_tournament':
+      reaction =
+        `"Meydanda kılıcını konuşturduğunu gözlerimle gördüm ${state.playerName}! Söğüt halkı hâlâ senin adını haykırıyor. Şampiyonluk hakkındır — işte vaat ettiğim ödül!"`;
+      break;
+    case 'npc_alaeddin_grand_tourney':
+      reaction =
+        `"Bileği bükülmeyen gerçek bir cengâvermişsin ${state.playerName}! Karahisar divanı önünde adını övgüyle andık; bu bey tolgası ancak senin gibi bir yiğide yakışır."`;
+      break;
+    case 'npc_selcan_pact':
+      reaction =
+        `"Yaylacı Obası’yla kardeşlik ve ticaret bağımız hayırlı olsun ${state.playerName}! Obanın bereketi daim olsun, binek atımız da seferlerinde rüzgâr gibi uçsun!"`;
+      break;
+    case 'npc_selcan_winter_stock':
+      reaction =
+        `"Aferin yiğidim, kilerini kış gelmeden doldurmuşsun! Tedbirli bey ne fırtınadan korkar ne kıtlıktan. Sözüm sözdür, işte ödülün!"`;
+      break;
+    case 'npc_oba_kisla':
+      reaction =
+        `"Kışlamızın çatı kirişleri yükseldi, talim meydanından kılıç sesleri geliyor evlat! Artık daha kalabalık ve seçkin bir bölük besleyebiliriz. Elin dert görmesin!"`;
+      break;
+    case 'npc_oba_demirci':
+      reaction =
+        `"Örsün sesi obanın dört bir yanında yankılanıyor! Demirci Ocağı sayesinde erlerimizin kılıçları artık daha keskin, zırhları daha sağlam olacak. Hayırlı olsun evlat!"`;
+      break;
+    case 'npc_oba_fortify':
+      reaction =
+        `"Oban artık derme çatma bir konak değil, surları ve ocaklarıyla müstahkem bir Türkmen yurdudur! Atalarının ruhu şad oldu evlat — bu zırhı gururla kuşan!"`;
+      break;
+    case 'npc_oba_citadel':
+      reaction =
+        `"Şu ihtişama bak ${state.playerName}! Küçük bir ateşten koskoca bir Uç Beyliği merkezi kurdun. Dört bir yandan tüccarlar ve yiğitler artık bizim obamıza akın edecek!"`;
+      break;
+    case 'npc_alaeddin_bandits':
+      reaction =
+        `"Kara Rüstem’in Sarpkaya belasını temizledin ya, Karahisar kervanları rahat nefes aldı ${state.playerName}! Minnettarım — işte altın kesen ve örme zincir zırhın!"`;
+      break;
+    case 'npc_oguz_mine':
+      reaction =
+        `"Karadağ ocağımız yeniden Türkmen çekiçleriyle çınlıyor ${state.playerName}! Kızılkaya Obası bu iyiliğini asla unutmaz — bundan böyle ebedî müttefikiniz!"`;
+      break;
+    case 'npc_oguz_treasury':
+      reaction =
+        `"Hazineyi doldurup ticaretin hakkını vermişsin Beyim! Hem kılıçta hem hesapta usta olan beyin sırtı yere gelmez. Buyur payın!"`;
+      break;
+    case 'npc_timur_fortress':
+      reaction =
+        `"Demirkapı Hisarı düştü, Tekfur Leon’un kibri yerle bir oldu! Bozok atlıları bundan sonra nerede sancak açarsan yanında dörtnala koşacaktır ${state.playerName}!"`;
+      break;
+    case 'npc_timur_five_wins':
+      reaction =
+        `"Beş muharebeden alnının akıyla çıktın ${state.playerName}! Biz Bozoklar gerçek savaşçıya hürmet ederiz — ganimet payın ve dostluğumuz senindir!"`;
+      break;
+    default: {
+      if (q.kind === 'build_oba') {
+        reaction = `"Obamızın yeni yapıları tamamlandı evlat! Her yükselen çatı, atalarının mirasını biraz daha ölümsüz kılıyor. Emeklerin için teşekkürler — ödülün hazır!"`;
+      } else if (q.kind === 'deliver_letter') {
+        reaction = `"Fermanı vaktiyle ve eksiksiz ulaştırdığın için çok teşekkür ederim ${state.playerName}! Güvenirliğini ispatladın — işte vaat edilen ödülün!"`;
+      } else if (q.kind === 'capture_node') {
+        reaction = `"Düşman sığınağını dağıttığını duyduk ${state.playerName}! Bölge halkı sana duacıdır. Sözümüz sözdür — işte hakkın olan ödül!"`;
+      } else if (q.kind === 'win_tournament') {
+        reaction = `"Meydandaki zaferin dilden dile dolaşıyor ${state.playerName}! Tebrikler şampiyon — işte ödülün!"`;
+      } else {
+        reaction = `"Sözünü tuttun ve «${q.title}» görevini alnının akıyla tamamladın ${state.playerName}! Emeklerin için teşekkür ederim — ödülün hayırlı olsun!"`;
+      }
+      break;
+    }
+  }
+
+  return {
+    id: `quest_done_${q.id}_${state.day}_${Date.now()}`,
+    title: `✅ GÖREV TAMAMLANDI: ${q.title}`,
+    speakerName,
+    speakerRole,
+    portrait,
+    eventVisual,
+    text: `${reaction}\n\n🏆 Teslim Alınan Ödül: ${rewardParts.join(' • ')}`,
+    choices: [
+      {
+        id: 'quest_done_ack',
+        label: 'Sağ olasın — Yola Devam!',
+        tone: 'quest',
+        action: 'close',
+      },
+    ],
   };
 }
 

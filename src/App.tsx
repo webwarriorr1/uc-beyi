@@ -1036,9 +1036,15 @@ export function App() {
           ? newlyCompleted.targetNodeId
           : newlyCompleted.giverNodeId;
       const turnInNode = state.nodes.find((n) => n.id === turnInNodeId);
+      const turnInWho =
+        newlyCompleted.kind === 'deliver_letter' && turnInNode?.lordName
+          ? turnInNode.lordName
+          : newlyCompleted.giverName;
       const subText =
         newlyCompleted.category === 'npc'
-          ? `Ödülü teslim almak için ${turnInNode?.name || 'yerleşke'} içinde ${newlyCompleted.giverName} yanına git!`
+          ? newlyCompleted.kind === 'deliver_letter'
+            ? `Fermanı teslim etmek için ${turnInNode?.name || 'şehir'} içinde ${turnInWho} ile görüş!`
+            : `Ödülü teslim almak için ${turnInNode?.name || 'yerleşke'} içinde ${turnInWho} yanına git!`
           : `Ödül hazır (+${newlyCompleted.rewardAkce}🪙, +${newlyCompleted.rewardNam} Nam) — Almak için dokun!`;
       showQuestBanner('completed', newlyCompleted.title, subText, newlyCompleted.category);
       return;
@@ -1052,7 +1058,7 @@ export function App() {
   }, [state.quests, inMenu, state.started]);
 
   const handleDialogueChoice = (choice: DialogueChoice) => {
-    if (choice.action === 'claim_quest' && choice.questId) {
+    if ((choice.action === 'claim_quest' || choice.action === 'complete_talk_quest') && choice.questId) {
       sound.playVictory();
       const q = state.quests.find((x) => x.id === choice.questId);
       if (q) {
@@ -2314,6 +2320,7 @@ export function App() {
               if (cq) {
                 flashSaveToast(`🏆 Görev Ödülü: +${cq.rewardAkce}🪙 Akçe • +${cq.rewardNam}👑 Nam`, 3000);
               }
+              setSheet(null);
               setState((s) => claimQuestReward(s, qid));
             }}
             onFocusQuestNode={(nodeId) => {
