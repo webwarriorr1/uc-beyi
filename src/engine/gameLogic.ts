@@ -35,6 +35,7 @@ import {
   buildQuestCompletionDialogue,
   computeQuickSquadPower,
   getDirlikEffects,
+  getWorldFactionEffects,
   rollDivanPetition,
   rollTurningPointEvent,
   simulateWorldDiplomacy,
@@ -344,7 +345,8 @@ export function spawnRegionWarbands(
   rank: RankId = 'adsiz_alp',
   playerPower = 60,
   tribes?: GameState['tribes'],
-  buildings?: GameState['buildings']
+  buildings?: GameState['buildings'],
+  worldFactions?: GameState['worldFactions']
 ): RoamingEntity[] {
   const regionNodes = nodes.filter((n) => n.regionId === regionId);
   if (regionNodes.length < 2) return existing;
@@ -610,6 +612,41 @@ export function spawnRegionWarbands(
       originNodeId: playerGarrisonNode.id,
       power: Math.max(46, Math.round(playerPower * 0.65 + (playerGarrisonNode.garrisonLevel || 1) * 14)),
     });
+  }
+  if (regionId === 'ic_bozkir' && (worldFactions?.karaman?.relationWithPlayer ?? 0) >= 25) {
+    const entryNode = regionNodes.find((n) => n.id === 'karahisar_sehri') || regionNodes[0];
+    if (entryNode) {
+      desiredAllies.push({
+        key: 'faction_karaman',
+        name: 'Karaman Müttefik Devriyesi',
+        originNodeId: entryNode.id,
+        power: Math.max(68, Math.round(playerPower * 0.72)),
+      });
+    }
+  }
+  // If at war with Germiyan (<= -30), an enemy Germiyan raider band can patrol İç Bozkır!
+  if (
+    regionId === 'ic_bozkir' &&
+    (worldFactions?.germiyan?.relationWithPlayer ?? 0) <= -30 &&
+    !list.some((r) => r.regionId === 'ic_bozkir' && r.name === 'Germiyan Akıncı Kolu')
+  ) {
+    const a = regionNodes[0];
+    const b = regionNodes[regionNodes.length - 1];
+    if (a && b && a.id !== b.id) {
+      list.push({
+        id: `roam_germiyan_${Date.now()}`,
+        kind: 'patrol',
+        faction: 'enemy',
+        regionId: 'ic_bozkir',
+        name: 'Germiyan Akıncı Kolu',
+        power: Math.max(85, Math.round(playerPower * 1.02)),
+        fromNodeId: a.id,
+        toNodeId: b.id,
+        progress: 0.25,
+        speed: 0.01,
+        isElite: true,
+      });
+    }
   }
 
   // Trim friendly patrols if their source ally/garrison no longer qualifies
@@ -989,16 +1026,23 @@ export function getDailyPassiveIncome(state: GameState): {
     azik += 4;
   }
 
-  // Own Trade Caravans income (boosted by Tüccar Yunus, Kervan Koruma Decree & Kervan İttifakı Trait!)
+  // Own Trade Caravans income (boosted by Tüccar Yunus, Kervan Koruma Decree, Kervan İttifakı Trait & Germiyan!)
+  const factionFx = getWorldFactionEffects(state);
   const yunusMult = state.companions?.includes('yunus') ? 1.25 : 1.0;
   const caravanDecreeMult = state.activeDecree?.id === 'kervan_koruma' ? 1.3 : 1.0;
   const caravanTraitMult = state.beylikTraits?.includes('kervan_ittifaki') ? 1.25 : 1.0;
   for (const cv of state.caravans || []) {
     if (cv.active) {
-      akce += Math.round(cv.dailyAkce * yunusMult * caravanDecreeMult * caravanTraitMult);
+      akce += Math.round(
+        cv.dailyAkce * yunusMult * caravanDecreeMult * caravanTraitMult * factionFx.germiyanCaravanMult
+      );
       azik += cv.dailyAzik;
     }
   }
+
+  // Great Powers passive contributions (Selçuklu legitimacy tribute, Germiyan iron supply)
+  akce += factionFx.selcukluDailyAkce;
+  demir += factionFx.germiyanDailyDemir;
 
   // İmar & Tahkimat Fermanı daily timber & iron supply!
   if (state.activeDecree?.id === 'demir_seferi') {
@@ -1387,7 +1431,8 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       next.rank,
       curPow,
       next.tribes,
-      next.buildings
+      next.buildings,
+      next.worldFactions
     );
     next.roamingEntities = currentRoamers;
 
@@ -1431,6 +1476,10 @@ export function advanceDay(state: GameState, phases = 1): GameState {
     }
     if (next.beylikTraits?.includes('adalet_ocagi')) {
       next.moral = Math.min(100, next.moral + 2);
+    }
+    const dailyFactionFx = getWorldFactionEffects(next);
+    if (dailyFactionFx.ahilerDailyDirlik > 0) {
+      next.moral = Math.min(100, next.moral + dailyFactionFx.ahilerDailyDirlik);
     }
 
     // Expire overdue pending Oba Divan gently if ignored past deadline (gives 10 generous days!)
@@ -1482,7 +1531,7 @@ export function advanceDay(state: GameState, phases = 1): GameState {
     const activeAlliesForRaid = Object.values(next.tribes).filter((t) => t.relation >= 60).length;
     const playerHoldingsCount = next.nodes.filter((n) => n.controlledBy === 'player' && n.id !== 'player_oba').length;
     const soloCoalitionRaid = activeAlliesForRaid === 0 && playerHoldingsCount >= 2;
-    const raidRollChance = soloCoalitionRaid ? 0.24 : 0.16;
+    const raidRollChance = (soloCoalitionRaid ? 0.24 : 0.16) * getWorldFactionEffects(next).bizansRaidMult;
     if (next.activeRaid) {
       const left = next.activeRaid.daysLeft - 1;
       if (left <= 0) {
@@ -1765,7 +1814,7 @@ export function performCampAction(
     const atOwnOba =
       next.currentNodeId === 'player_oba' &&
       !(next.playerMapPos && next.playerMapPos.regionId === next.activeRegionId);
-    const healBonus = atOwnOba ? 42 : 26;
+    const healBonus = (atOwnOba ? 42 : 26) + getWorldFactionEffects(next).ahilerRestHealBonus;
     next.soldiers = next.soldiers.map((s) => ({
       ...s,
       hp: Math.min(s.maxHp, s.hp + healBonus + next.buildings.sifahane * 12),
@@ -2745,7 +2794,8 @@ export function resolveBattleOutcome(
       (resultTier === 'mutlak_zafer' ? 1.2 : resultTier === 'pirus_zaferi' ? 0.8 : 1.0) *
       0.78 *
       (next.beylikTraits?.includes('demir_intikam') ? 1.15 : 1.0) *
-      (DIFFICULTY_DEFS[next.difficulty || 'normal']?.namMult || 1.0);
+      (DIFFICULTY_DEFS[next.difficulty || 'normal']?.namMult || 1.0) *
+      getWorldFactionEffects(next).selcukluNamMult;
     const moralGain =
       (resultTier === 'mutlak_zafer' ? 16 : resultTier === 'pirus_zaferi' ? 3 : 12) +
       (next.beylikTraits?.includes('bagimsiz_sancak') ? 5 : 0);
@@ -3132,7 +3182,9 @@ export function claimQuestReward(state: GameState, questId: string): GameState {
   const q = state.quests.find((item) => item.id === questId);
   if (!q || !q.completed || q.claimed) return state;
 
-  const diffNamMult = DIFFICULTY_DEFS[state.difficulty || 'normal']?.namMult || 1.0;
+  const diffNamMult =
+    (DIFFICULTY_DEFS[state.difficulty || 'normal']?.namMult || 1.0) *
+    getWorldFactionEffects(state).selcukluNamMult;
   const awardedNam = Math.round(q.rewardNam * diffNamMult);
   let next: GameState = {
     ...state,
@@ -3575,7 +3627,8 @@ export function resolveSkirmishOutcome(
       (resultTier === 'mutlak_zafer' ? 1.2 : resultTier === 'pirus_zaferi' ? 0.8 : 1.0) *
       0.72 *
       (next.beylikTraits?.includes('demir_intikam') ? 1.15 : 1.0) *
-      (DIFFICULTY_DEFS[next.difficulty || 'normal']?.namMult || 1.0);
+      (DIFFICULTY_DEFS[next.difficulty || 'normal']?.namMult || 1.0) *
+      getWorldFactionEffects(next).selcukluNamMult;
     const moralGain =
       (resultTier === 'mutlak_zafer' ? 12 : resultTier === 'pirus_zaferi' ? 2 : 8) +
       (next.beylikTraits?.includes('bagimsiz_sancak') ? 5 : 0);
@@ -4347,4 +4400,4 @@ export function getTacticalGuidance(state: GameState): {
   };
 }
 
-export { computeQuickSquadPower, getDirlikEffects };
+export { computeQuickSquadPower, getDirlikEffects, getWorldFactionEffects };

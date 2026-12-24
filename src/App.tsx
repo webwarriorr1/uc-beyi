@@ -125,6 +125,7 @@ import {
   DoorOpen,
   Flame,
   Globe2,
+  Handshake,
   Map as MapIcon,
   Menu,
   PictureInPicture2,
@@ -1201,7 +1202,8 @@ export function App() {
         loaded.rank,
         pow,
         loaded.tribes,
-        loaded.buildings
+        loaded.buildings,
+        loaded.worldFactions
       );
     });
     const hydrated: GameState = { ...loaded, roamingEntities: populatedRoamers };
@@ -1968,8 +1970,8 @@ export function App() {
             </div>
           )}
 
-          {/* Clean 5-Button Navigation Dock (Anadolu, Karakter, Bölük, Envanter, Görevler) */}
-          <div className="nav-dock-5">
+          {/* Clean 6-Button Navigation Dock (Anadolu, Karakter, Bölük, Taraflar, Envanter, Görevler) */}
+          <div className="nav-dock-6">
             <button
               className={`dock-btn ${mapView === 'anatolia' && !insideNode ? 'active' : ''}`}
               onClick={() => {
@@ -1988,7 +1990,7 @@ export function App() {
                 }
               }}
             >
-              {insideNode ? <MapIcon size={17} /> : mapView === 'region' ? <Globe2 size={17} /> : <MapIcon size={17} />}
+              {insideNode ? <MapIcon size={16} /> : mapView === 'region' ? <Globe2 size={16} /> : <MapIcon size={16} />}
               <span>{insideNode ? 'Harita' : mapView === 'region' ? 'Anadolu' : 'Bölge'}</span>
             </button>
 
@@ -2000,7 +2002,7 @@ export function App() {
                 setSheet('character');
               }}
             >
-              <Crown size={17} />
+              <Crown size={16} />
               <span>Karakter</span>
             </button>
 
@@ -2013,10 +2015,21 @@ export function App() {
               }}
             >
               <div className="badge-wrap">
-                <Shield size={17} />
+                <Shield size={16} />
                 {promotableCount > 0 && <span className="promo-dot">↑{promotableCount}</span>}
               </div>
               <span>Bölük ({state.soldiers.length})</span>
+            </button>
+
+            <button
+              className={`dock-btn ${sheet === 'diplomacy' ? 'active' : ''}`}
+              onClick={() => {
+                sound.playClick();
+                setSheet('diplomacy');
+              }}
+            >
+              <Handshake size={16} />
+              <span>Taraflar</span>
             </button>
 
             <button
@@ -2026,7 +2039,7 @@ export function App() {
                 setSheet('inventory');
               }}
             >
-              <Backpack size={17} />
+              <Backpack size={16} />
               <span>Envanter</span>
             </button>
 

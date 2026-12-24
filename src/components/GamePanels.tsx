@@ -40,6 +40,7 @@ import {
   getRelationLabel,
   getSquadCap,
   getTotalObaLevel,
+  getWorldFactionEffects,
   isQuestUnlocked,
   isRankedRecruitAvailableToday,
 } from '../engine/gameLogic';
@@ -906,7 +907,7 @@ export const CharacterSheet: React.FC<{
                 onOpenDiplomacy();
               }}
             >
-              🌍 Beylikler, Diplomasi & Dünya Haberleri
+              🏛️ Tüm Taraflar & Diplomasi (9 Taraf)
             </button>
 
             {state.worldNews && state.worldNews.length > 0 && (
@@ -2079,12 +2080,15 @@ export const MarketSheet: React.FC<{
   const tribe = node.tribeId ? state.tribes[node.tribeId] : null;
   const yunusActive = state.companions?.includes('yunus');
   const rankDef = getRankDef(state.rank);
+  const ahilerCityMult =
+    node.type === 'city' ? getWorldFactionEffects(state).ahilerCityDiscountMult : 1.0;
   const discount =
     (tribe?.tradePact ? 0.82 : 1.0) *
     (yunusActive ? 0.88 : 1.0) *
     (1 - rankDef.marketDiscount) *
     (state.activeDecree?.id === 'kervan_koruma' ? 0.85 : 1.0) *
-    (state.beylikTraits?.includes('kervan_ittifaki') ? 0.9 : 1.0);
+    (state.beylikTraits?.includes('kervan_ittifaki') ? 0.9 : 1.0) *
+    ahilerCityMult;
   const sellBonus = yunusActive ? 1.15 : 1.0;
   const { used: cargoUsed, cap: cargoCap } = getCargoWeightAndCap(state);
   const cargoFull = cargoUsed + 2 > cargoCap;
@@ -2541,11 +2545,16 @@ export const DiplomacySheet: React.FC<{
   onAction: (tribeId: TribeId, action: 'gift' | 'pact' | 'feast') => void;
   onClose: () => void;
 }> = ({ state, onAction, onClose }) => {
-  const [tab, setTab] = useState<'tribes' | 'factions' | 'news'>('tribes');
+  const [tab, setTab] = useState<'all' | 'news'>('all');
   const activeNode = state.nodes.find((n) => n.id === (state.insideNodeId || state.currentNodeId));
   const hereTribeId = activeNode?.tribeId || null;
   const worldFactions = state.worldFactions || INITIAL_WORLD_FACTIONS;
+  const factionFx = getWorldFactionEffects(state);
   const news = state.worldNews || [];
+
+  const anatolianPowers: WorldFactionId[] = ['selcuklu', 'germiyan', 'karaman', 'ahiler'];
+  const enemyEmpires: WorldFactionId[] = ['bizans', 'ilhanli'];
+  const totalFactions = Object.keys(state.tribes).length + Object.keys(worldFactions).length;
 
   const stanceMeta: Record<'baris' | 'gergin' | 'savas' | 'muttefik', { label: string; color: string }> = {
     muttefik: { label: 'Müttefik', color: '#4ade80' },
@@ -2554,13 +2563,50 @@ export const DiplomacySheet: React.FC<{
     savas: { label: 'Savaşta', color: '#f87171' },
   };
 
+  const renderGreatFactionCard = (fid: WorldFactionId) => {
+    const f = worldFactions[fid];
+    if (!f) return null;
+    const sm = stanceMeta[f.stance];
+    const badge = factionFx.perFactionBadge[fid];
+    return (
+      <div key={fid} className="item-card faction-card">
+        <div className="item-head">
+          <div className="item-title">
+            <span className="emoji">{f.icon}</span>
+            <div>
+              <strong>{f.name}</strong>
+              <small>👑 {f.leaderName} ({f.leaderTitle})</small>
+            </div>
+          </div>
+          <span className="pill-badge" style={{ borderColor: sm.color, color: sm.color }}>
+            {sm.label} ({f.relationWithPlayer >= 0 ? '+' : ''}{f.relationWithPlayer})
+          </span>
+        </div>
+        <p className="item-desc">{f.description}</p>
+        {badge && (
+          <div className={`faction-effect-pill tone-${badge.tone}`}>
+            ⚡ {badge.text}
+          </div>
+        )}
+        <div className="bars-row">
+          <div className="mini-bar" style={{ gridColumn: '1 / -1' }}>
+            <span>Nüfuz & Güç: {f.strength}/100 • <em>{f.activeStatus}</em></span>
+            <div className="bar-track">
+              <div className="bar-fill xp" style={{ width: `${f.strength}%`, background: f.color }} />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-header">
           <div>
-            <div className="eyebrow">YAŞAYAN ANADOLU & YÜZ YÜZE DİPLOMASİ</div>
-            <h2>Beylikler & Diplomasi</h2>
+            <div className="eyebrow">ANADOLU SİYASETİ • TOPLAM {totalFactions} TARAF</div>
+            <h2>🏛️ Taraflar & Diplomasi</h2>
           </div>
           <div className="sheet-header-right">
             <span className="sheet-akce-pill">🪙 {state.akce}</span>
@@ -2569,33 +2615,38 @@ export const DiplomacySheet: React.FC<{
         </div>
 
         <div className="sheet-treasury-strip">
-          <span>🪙 Akçe: <strong>{state.akce}</strong></span>
-          <span>🍞 Azık: <strong>{state.azik}</strong></span>
+          <span>⛺ <strong>3</strong> Türkmen Obası</span>
+          <span>👑 <strong>4</strong> Beylik & Ocak</span>
+          <span>⚔️ <strong>2</strong> Düşman Devlet</span>
         </div>
 
         <div className="tab-strip">
-          <button className={tab === 'tribes' ? 'active' : ''} onClick={() => setTab('tribes')}>
-            🤝 Obalar
-          </button>
-          <button className={tab === 'factions' ? 'active' : ''} onClick={() => setTab('factions')}>
-            🦅 Güçler ({Object.keys(worldFactions).length})
+          <button className={tab === 'all' ? 'active' : ''} onClick={() => setTab('all')}>
+            🏛️ Tüm Taraflar ({totalFactions})
           </button>
           <button className={tab === 'news' ? 'active' : ''} onClick={() => setTab('news')}>
-            🌍 Haberler ({news.length})
+            🌍 Anadolu Haberleri ({news.length})
           </button>
         </div>
 
-        {tab === 'tribes' && (
+        {tab === 'all' && (
           <div className="scroll-list">
             <div className="info-note">
-              🤝 Diplomasi <strong>o obanın başındaki liderle yüz yüze</strong> yapılır. İttifak zorunlu değildir; ancak kuzey kalelerinde yalnız kalan bey ağır düşman takviyeleriyle yüzleşir!
+              Anadolu’da senin dışında toplam <strong>9 taraf</strong> vardır: <strong>3 komşu Türkmen obası</strong> (yüz yüze diplomasi & savaş çağrısı), <strong>4 Anadolu beyliği/ocağı</strong> (kalıcı pasif etkiler) ve <strong>2 büyük düşman devlet</strong>.
             </div>
 
+            <div className="section-label">⛺ Komşu Türkmen Obaları (3) — Yüz Yüze Diplomasi & Savaş Desteği</div>
             {(Object.keys(state.tribes) as TribeId[]).map((tid) => {
               const t = state.tribes[tid];
               const rel = getRelationLabel(t.relation);
               const isHere = hereTribeId === tid;
               const tNode = state.nodes.find((n) => n.id === t.nodeId);
+              const pactBonus =
+                tid === 'bozok'
+                  ? '+14 Akçe/gün, -%18 Pazar'
+                  : tid === 'kizilkaya'
+                    ? '+8 Akçe & +1 Demir/gün, -%18 Pazar'
+                    : '+8 Akçe & +4 Azık/gün, -%18 Pazar';
               return (
                 <div key={tid} className={`item-card ${isHere ? 'hero-card' : ''}`}>
                   <div className="item-head">
@@ -2612,19 +2663,18 @@ export const DiplomacySheet: React.FC<{
                   </div>
                   <p className="item-desc">{t.description}</p>
 
-                  <div className="tribe-badges">
-                    {t.tradePact && <span className="mini-tag good"><Handshake size={12} /> Ticaret Anlaşması Aktif</span>}
-                    {t.relation >= 60 && (
-                      <span className="mini-tag ally">
-                        ⚔ Savaş Desteği: {t.allyCooldownDays > 0 ? `${t.allyCooldownDays}g sonra` : `Hazır (+${t.allyBonusPower} Güç)`}
-                      </span>
-                    )}
+                  <div className={`faction-effect-pill tone-${t.relation >= 60 || t.tradePact ? 'good' : 'neutral'}`}>
+                    ⚡ {t.relation >= 60
+                      ? `Müttefik: Savaşta çağrılır (+${t.allyBonusPower} Güç) • Haritada dost devriye${t.tradePact ? ` • ${pactBonus}` : ''}`
+                      : t.tradePact
+                        ? `Anlaşmalı: ${pactBonus} (60+ ilişkide savaş desteği & dost devriye)`
+                        : `25+ ilişkide Ticaret (${pactBonus}) • 60+ ilişkide Savaş Desteği`}
                   </div>
 
                   {isHere ? (
                     <div className="promo-row">
                       <button className="btn-sm secondary" disabled={state.akce < 45} onClick={() => onAction(tid, 'gift')}>
-                        🎁 {t.beyName.split(' ')[0]}’a Hediye (45🪙)
+                        🎁 Hediye (45🪙)
                       </button>
                       <button className="btn-sm secondary" disabled={state.azik < 12} onClick={() => onAction(tid, 'feast')}>
                         🔥 Toy Kur (12🍞)
@@ -2641,49 +2691,18 @@ export const DiplomacySheet: React.FC<{
                     </div>
                   ) : (
                     <div className="face-to-face-note">
-                      📍 Yüz yüze görüşmek için <strong>{tNode?.name || t.name}</strong> yerleşkesine gidip <strong>{t.beyName}</strong> ile konuş.
+                      📍 Yüz yüze görüşmek için <strong>{tNode?.name || t.name}</strong> içine girip <strong>{t.beyName}</strong> ile konuş.
                     </div>
                   )}
                 </div>
               );
             })}
-          </div>
-        )}
 
-        {tab === 'factions' && (
-          <div className="scroll-list">
-            <div className="info-note">
-              Anadolu’daki büyük beylikler ve imparatorluklar senden bağımsız olarak ticaret yapar, savaşır ve güç dengesini değiştirir.
-            </div>
-            {(Object.keys(worldFactions) as WorldFactionId[]).map((fid) => {
-              const f = worldFactions[fid];
-              const sm = stanceMeta[f.stance];
-              return (
-                <div key={fid} className="item-card faction-card">
-                  <div className="item-head">
-                    <div className="item-title">
-                      <span className="emoji">{f.icon}</span>
-                      <div>
-                        <strong>{f.name}</strong>
-                        <small>👑 {f.leaderName} ({f.leaderTitle})</small>
-                      </div>
-                    </div>
-                    <span className="pill-badge" style={{ borderColor: sm.color, color: sm.color }}>
-                      {sm.label} ({f.relationWithPlayer >= 0 ? '+' : ''}{f.relationWithPlayer})
-                    </span>
-                  </div>
-                  <p className="item-desc">{f.description}</p>
-                  <div className="bars-row">
-                    <div className="mini-bar" style={{ gridColumn: '1 / -1' }}>
-                      <span>Nüfuz & Askerî Güç: {f.strength}/100 • <em>{f.activeStatus}</em></span>
-                      <div className="bar-track">
-                        <div className="bar-fill xp" style={{ width: `${f.strength}%`, background: f.color }} />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+            <div className="section-label">👑 Anadolu Beylikleri & Ocaklar (4) — Divan & Stratejik Etkiler</div>
+            {anatolianPowers.map(renderGreatFactionCard)}
+
+            <div className="section-label">⚔️ Büyük Düşman Devletler (2) — Sınır Tehditleri</div>
+            {enemyEmpires.map(renderGreatFactionCard)}
           </div>
         )}
 

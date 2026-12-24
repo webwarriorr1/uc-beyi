@@ -77,6 +77,104 @@ export function getDirlikEffects(moral: number): DirlikEffects {
   };
 }
 
+export interface WorldFactionMechanicalSummary {
+  ahilerCityDiscountMult: number; // 0.85 at >=50, 0.90 at >=20, else 1.0
+  ahilerRestHealBonus: number;    // +10 at >=50, +8 at >=20
+  ahilerDailyDirlik: number;      // +2 at >=50
+  selcukluNamMult: number;        // 1.15 at >=20, 0.90 at <=-15, else 1.0
+  selcukluDailyAkce: number;      // +12 at >=20
+  germiyanCaravanMult: number;    // 1.20 at >=25, else 1.0
+  germiyanDailyDemir: number;     // +1 at >=25
+  germiyanHostile: boolean;       // true at <=-30
+  karamanCombatMult: number;      // 1.08 at >=25, else 1.0
+  karamanAllied: boolean;         // true at >=25
+  bizansRaidMult: number;         // 0.55 at >=5 (barış), 1.12 at <=-50, else 1.0
+  ilhanliWeakened: boolean;       // true when strength <= 65
+  perFactionBadge: Record<WorldFactionId, { text: string; tone: 'good' | 'warn' | 'neutral' }>;
+}
+
+/** Computes REAL, transparent gameplay bonuses/penalties for all 6 Anatolian Great Powers! */
+export function getWorldFactionEffects(state: GameState): WorldFactionMechanicalSummary {
+  const wf = state.worldFactions || INITIAL_WORLD_FACTIONS;
+  const ah = wf.ahiler?.relationWithPlayer ?? 25;
+  const se = wf.selcuklu?.relationWithPlayer ?? 15;
+  const ge = wf.germiyan?.relationWithPlayer ?? -5;
+  const ka = wf.karaman?.relationWithPlayer ?? 10;
+  const bi = wf.bizans?.relationWithPlayer ?? -45;
+  const il = wf.ilhanli?.relationWithPlayer ?? -60;
+  const ilStr = wf.ilhanli?.strength ?? 92;
+
+  const ahilerCityDiscountMult = ah >= 50 ? 0.85 : ah >= 20 ? 0.9 : 1.0;
+  const ahilerRestHealBonus = ah >= 50 ? 10 : ah >= 20 ? 8 : 0;
+  const ahilerDailyDirlik = ah >= 50 ? 2 : 0;
+
+  const selcukluNamMult = se >= 20 ? 1.15 : se <= -15 ? 0.9 : 1.0;
+  const selcukluDailyAkce = se >= 20 ? 12 : 0;
+
+  const germiyanCaravanMult = ge >= 25 ? 1.2 : 1.0;
+  const germiyanDailyDemir = ge >= 25 ? 1 : 0;
+  const germiyanHostile = ge <= -30;
+
+  const karamanCombatMult = ka >= 25 ? 1.08 : 1.0;
+  const karamanAllied = ka >= 25;
+
+  const bizansRaidMult = bi >= 5 ? 0.55 : bi <= -50 ? 1.12 : 1.0;
+  const ilhanliWeakened = ilStr <= 65;
+
+  return {
+    ahilerCityDiscountMult,
+    ahilerRestHealBonus,
+    ahilerDailyDirlik,
+    selcukluNamMult,
+    selcukluDailyAkce,
+    germiyanCaravanMult,
+    germiyanDailyDemir,
+    germiyanHostile,
+    karamanCombatMult,
+    karamanAllied,
+    bizansRaidMult,
+    ilhanliWeakened,
+    perFactionBadge: {
+      ahiler:
+        ah >= 50
+          ? { text: 'Aktif: -%15 Şehir Pazarı • +2 Dirlik/gün • Dinlenme +10 Can', tone: 'good' }
+          : ah >= 20
+            ? { text: 'Aktif: -%10 Şehir Pazarı • Dinlenme +8 Can (50+ ile -%15)', tone: 'good' }
+            : { text: '20+ ilişkide: -%10 Şehir Pazarı & Dinlenme +8 Can', tone: 'neutral' },
+      selcuklu:
+        se >= 20
+          ? { text: 'Aktif: +%15 Nam Kazancı • +12 Akçe/gün Saltanat Desteği', tone: 'good' }
+          : se <= -15
+            ? { text: 'Ceza: -%10 Nam (Divan gerginliği)', tone: 'warn' }
+            : { text: '20+ ilişkide: +%15 Nam & +12 Akçe/gün Saltanat Desteği', tone: 'neutral' },
+      germiyan:
+        ge >= 25
+          ? { text: 'Aktif: +%20 Kervan Geliri • +1 Demir/gün', tone: 'good' }
+          : ge <= -30
+            ? { text: 'Tehdit: Düşman Germiyan Akıncıları haritada çıkabilir!', tone: 'warn' }
+            : { text: '25+ ilişkide: +%20 Kervan Geliri & +1 Demir/gün', tone: 'neutral' },
+      karaman:
+        ka >= 25
+          ? { text: 'Aktif: +%8 Ordu Savaş Gücü • İç Bozkır’da Karaman Devriyesi', tone: 'good' }
+          : ka <= -30
+            ? { text: 'Gergin: Türkmen cephesi bölündü (destek yok)', tone: 'warn' }
+            : { text: '25+ ilişkide: +%8 Ordu Gücü & İç Bozkır Müttefik Devriyesi', tone: 'neutral' },
+      bizans:
+        bi >= 5
+          ? { text: 'Barış Etkisi: Kuzey baskın riski -%45 azaldı', tone: 'good' }
+          : bi <= -50
+            ? { text: 'Savaşta: Marmara & Kuzey baskın riski +%12 arttı', tone: 'warn' }
+            : { text: 'Savaşta: İznik ve Demirkapı garnizonlarını besliyor', tone: 'neutral' },
+      ilhanli:
+        ilhanliWeakened
+          ? { text: 'Zayıfladı: Kuzey Moğol baskısı kırılmaya başladı!', tone: 'good' }
+          : il <= -40
+            ? { text: `Savaşta: Kuzey sınırında ağır baskı (Güç ${ilStr}/100)`, tone: 'warn' }
+            : { text: `Doğudan Anadolu’yu gözetliyor (Güç ${ilStr}/100)`, tone: 'neutral' },
+    },
+  };
+}
+
 export function computeQuickSquadPower(state: GameState): number {
   const smithAtk =
     (state.buildings.demirci === 1 ? 3 : state.buildings.demirci === 2 ? 6 : state.buildings.demirci >= 3 ? 10 : 0) +
@@ -121,7 +219,9 @@ export function computeQuickSquadPower(state: GameState): number {
   const traitMult =
     (traits.includes('demir_intikam') ? 1.1 : 1.0) *
     (traits.includes('bagimsiz_sancak') ? 1.12 : 1.0);
-  const effectiveGlobalMult = 0.55 + (moraleMult * rankMult * charterMult * decreeMult * traitMult) * 0.45;
+  const factionCombatMult = getWorldFactionEffects(state).karamanCombatMult;
+  const effectiveGlobalMult =
+    0.55 + (moraleMult * rankMult * charterMult * decreeMult * traitMult * factionCombatMult) * 0.45;
   const lineDepthFactor = 0.82 + Math.min(0.28, activeCount * 0.032);
   return Math.round(total * effectiveGlobalMult * lineDepthFactor);
 }
