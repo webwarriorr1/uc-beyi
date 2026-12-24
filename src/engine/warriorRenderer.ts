@@ -698,3 +698,460 @@ export function drawCivilian(ctx: CanvasRenderingContext2D, opts: CivilianDrawOp
 
   ctx.restore();
 }
+
+/**
+ * Calm background vignette: Two Anatolian women cooking over a tripod cauldron
+ * with gentle rising steam and rhythmic wooden ladle stirring.
+ */
+export function drawCookingVignette(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  t: number,
+  scale = 0.82
+) {
+  ctx.save();
+  ctx.globalAlpha = 0.88;
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // Soft hearth ground shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 34, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Warm low hearth embers under the cauldron
+  const glow = 0.78 + Math.sin(t * 5.2) * 0.18;
+  const fg = ctx.createRadialGradient(0, -3, 1, 0, -3, 18 * glow);
+  fg.addColorStop(0, 'rgba(255, 190, 70, 0.62)');
+  fg.addColorStop(0.55, 'rgba(234, 88, 12, 0.26)');
+  fg.addColorStop(1, 'rgba(234, 88, 12, 0)');
+  ctx.fillStyle = fg;
+  ctx.beginPath();
+  ctx.arc(0, -3, 18 * glow, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Small hearth stones
+  ctx.fillStyle = '#57534e';
+  for (let i = -2; i <= 2; i++) {
+    ctx.beginPath();
+    ctx.ellipse(i * 4.5, 0.5, 3.2, 2.0, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Gentle fire tongues
+  ctx.fillStyle = 'rgba(251, 146, 60, 0.75)';
+  ctx.beginPath();
+  ctx.moveTo(-4, -1);
+  ctx.quadraticCurveTo(-1, -10 - Math.sin(t * 7) * 1.6, 2, -1);
+  ctx.moveTo(0, -1);
+  ctx.quadraticCurveTo(3, -9 + Math.cos(t * 6.5) * 1.4, 5, -1);
+  ctx.fill();
+
+  // Tripod wooden poles
+  ctx.strokeStyle = '#5c3a21';
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.moveTo(-13, 1);
+  ctx.lineTo(0, -29);
+  ctx.lineTo(13, 1);
+  ctx.moveTo(0, -29);
+  ctx.lineTo(-2, -16);
+  ctx.stroke();
+
+  // Black iron cauldron (kara kazan)
+  ctx.fillStyle = '#292524';
+  ctx.beginPath();
+  ctx.ellipse(0, -11, 9.5, 6.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#44403c';
+  ctx.fillRect(-9.5, -16.5, 19, 2.4);
+
+  // Soft rising steam wisps (calm, low contrast)
+  for (let s = 0; s < 3; s++) {
+    const p = (t * 0.36 + s * 0.33) % 1;
+    const sx = Math.sin(t * 1.8 + s * 2.1) * 4.2;
+    const sy = -18 - p * 22;
+    ctx.fillStyle = `rgba(255, 250, 240, ${(1 - p) * 0.28})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 2.8 + p * 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Woman 1 (left): stirring the cauldron smoothly with a wooden ladle
+  const stir = Math.sin(t * 2.5);
+  const bob1 = Math.sin(t * 2.5) * 0.8;
+  ctx.save();
+  ctx.translate(-22, 0);
+  ctx.fillStyle = '#3b2416';
+  ctx.fillRect(-4, -3, 3.5, 4);
+  ctx.fillRect(1, -3, 3.5, 4);
+  ctx.fillStyle = '#8c4a32';
+  ctx.beginPath();
+  ctx.moveTo(-8, -2);
+  ctx.lineTo(-6, -25 - bob1);
+  ctx.lineTo(6, -25 - bob1);
+  ctx.lineTo(8, -2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#e5cfab';
+  ctx.fillRect(-6.5, -15 - bob1, 13, 2.4);
+  ctx.fillStyle = '#e5be98';
+  ctx.beginPath();
+  ctx.arc(0, -30.5 - bob1, 4.9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#f3ead8';
+  ctx.beginPath();
+  ctx.arc(0, -31.2 - bob1, 5.3, Math.PI * 0.95, Math.PI * 2.05);
+  ctx.lineTo(4.2, -20 - bob1);
+  ctx.lineTo(-5.8, -19 - bob1);
+  ctx.closePath();
+  ctx.fill();
+  // Stirring arm + wooden ladle reaching into the pot
+  const handX = 11 + stir * 2.4;
+  const handY = -19 - bob1 + Math.cos(t * 2.5) * 1.4;
+  ctx.strokeStyle = '#8c4a32';
+  ctx.lineWidth = 3.0;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(4, -21 - bob1);
+  ctx.lineTo(handX, handY);
+  ctx.stroke();
+  ctx.strokeStyle = '#92400e';
+  ctx.lineWidth = 1.9;
+  ctx.beginPath();
+  ctx.moveTo(handX - 2, handY - 3);
+  ctx.lineTo(22 + stir * 2.8, -13);
+  ctx.stroke();
+  ctx.restore();
+
+  // Woman 2 (right): tending a bread/dough wooden tray (sini)
+  const knead = Math.sin(t * 3.1 + 1.2) * 1.4;
+  ctx.save();
+  ctx.translate(22, 0);
+  ctx.scale(-1, 1);
+  ctx.fillStyle = '#3b2416';
+  ctx.fillRect(-4, -3, 3.5, 4);
+  ctx.fillRect(1, -3, 3.5, 4);
+  ctx.fillStyle = '#4d5d3b';
+  ctx.beginPath();
+  ctx.moveTo(-8, -2);
+  ctx.lineTo(-6, -24 - knead * 0.4);
+  ctx.lineTo(6, -24 - knead * 0.4);
+  ctx.lineTo(8, -2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#dfd2b8';
+  ctx.fillRect(-6.5, -14.5, 13, 2.2);
+  ctx.fillStyle = '#e5be98';
+  ctx.beginPath();
+  ctx.arc(0, -29.5 - knead * 0.4, 4.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#efe5d0';
+  ctx.beginPath();
+  ctx.arc(0, -30.2 - knead * 0.4, 5.2, Math.PI * 0.95, Math.PI * 2.05);
+  ctx.lineTo(4.2, -19);
+  ctx.lineTo(-5.6, -18);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#4d5d3b';
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.moveTo(4, -20);
+  ctx.lineTo(10, -15 + knead * 0.5);
+  ctx.stroke();
+  ctx.fillStyle = '#a16207';
+  ctx.beginPath();
+  ctx.ellipse(12, -14 + knead * 0.4, 6.2, 2.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#f5e6c8';
+  ctx.beginPath();
+  ctx.ellipse(12, -15.3 + knead * 0.4, 3.8, 1.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.restore();
+}
+
+/**
+ * Calm background vignette: Two soldiers practicing rhythmic sword & shield drills.
+ */
+export function drawSparringVignette(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  t: number,
+  scale = 0.83,
+  primaryColor = '#7f1d1d'
+) {
+  ctx.save();
+  ctx.globalAlpha = 0.87;
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // Soft dust shadow under both fighters
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(-18, 2, 11, 3.6, 0, 0, Math.PI * 2);
+  ctx.ellipse(18, 2, 11, 3.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Smooth alternating drill cycle (~3.4s full cycle: left strikes, pause, right strikes, pause)
+  const phase = (t * 0.58) % 2;
+  const leftSwing = phase < 0.55 ? Math.sin((phase / 0.55) * Math.PI) : 0;
+  const rightSwing = phase >= 1.0 && phase < 1.55 ? Math.sin(((phase - 1.0) / 0.55) * Math.PI) : 0;
+
+  const drawTrainee = (
+    tx: number,
+    facing: 1 | -1,
+    swing: number,
+    blocking: number,
+    tunic: string
+  ) => {
+    const lunge = swing * 4.5 - blocking * 1.8;
+    const bob = Math.sin(t * 2.8 + tx) * 0.7;
+    ctx.save();
+    ctx.translate(tx + facing * lunge, 0);
+    ctx.scale(facing, 1);
+
+    ctx.fillStyle = '#292524';
+    ctx.fillRect(-6, -4, 3.8, 5);
+    ctx.fillRect(2.5, -4, 3.8, 5);
+
+    ctx.fillStyle = tunic;
+    ctx.beginPath();
+    ctx.moveTo(-7.5, -3);
+    ctx.lineTo(-6, -26 - bob);
+    ctx.lineTo(6, -26 - bob);
+    ctx.lineTo(7.5, -3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#92400e';
+    ctx.fillRect(-6.8, -15 - bob, 13.6, 2.8);
+
+    ctx.fillStyle = '#e5be98';
+    ctx.beginPath();
+    ctx.arc(0, -31.5 - bob, 4.9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#64748b';
+    ctx.beginPath();
+    ctx.moveTo(-5.5, -33 - bob);
+    ctx.lineTo(0, -40 - bob);
+    ctx.lineTo(5.5, -33 - bob);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sword arm + wooden practice sword (talim kılıcı)
+    const swordAngle = -0.9 + swing * 1.55;
+    ctx.save();
+    ctx.translate(4, -21 - bob);
+    ctx.rotate(swordAngle);
+    ctx.strokeStyle = tunic;
+    ctx.lineWidth = 3.0;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(8, 0);
+    ctx.stroke();
+    ctx.strokeStyle = '#d6b68a';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(8, 0);
+    ctx.lineTo(22, -2);
+    ctx.stroke();
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(9, -3.5);
+    ctx.lineTo(9, 3.5);
+    ctx.stroke();
+    ctx.restore();
+
+    // Round wooden buckler shield raised slightly when blocking
+    ctx.fillStyle = '#78350f';
+    ctx.strokeStyle = '#d6b68a';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(7.5 + blocking * 2.5, -17.5 - bob - blocking * 2.2, 4.2, 6.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  };
+
+  drawTrainee(-18, 1, leftSwing, rightSwing, primaryColor);
+  drawTrainee(18, -1, rightSwing, leftSwing, '#57534e');
+
+  // Subtle wood-clash dust puff at peak contact (gentle, never flashy)
+  const clash = Math.max(
+    leftSwing > 0.82 ? (leftSwing - 0.82) / 0.18 : 0,
+    rightSwing > 0.82 ? (rightSwing - 0.82) / 0.18 : 0
+  );
+  if (clash > 0) {
+    ctx.fillStyle = `rgba(254, 243, 199, ${clash * 0.55})`;
+    ctx.beginPath();
+    ctx.arc(0, -21, 3 + clash * 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Calm background vignette: Two carpenters / builders working on timber framing
+ * (one hammering rhythmically, the other sawing planks on a wooden sawhorse).
+ */
+export function drawConstructionVignette(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  t: number,
+  scale = 0.82,
+  isActiveProject = false
+) {
+  ctx.save();
+  ctx.globalAlpha = 0.88;
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 36, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Wooden sawhorse workbench
+  ctx.strokeStyle = '#784421';
+  ctx.lineWidth = 3.0;
+  ctx.beginPath();
+  ctx.moveTo(-18, 1);
+  ctx.lineTo(-12, -13);
+  ctx.moveTo(-6, 1);
+  ctx.lineTo(-12, -13);
+  ctx.moveTo(6, 1);
+  ctx.lineTo(12, -13);
+  ctx.moveTo(18, 1);
+  ctx.lineTo(12, -13);
+  ctx.stroke();
+
+  if (isActiveProject) {
+    ctx.strokeStyle = '#854d27';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-22, 1);
+    ctx.lineTo(-22, -46);
+    ctx.moveTo(22, 1);
+    ctx.lineTo(22, -46);
+    ctx.moveTo(-25, -40);
+    ctx.lineTo(25, -40);
+    ctx.stroke();
+  }
+
+  // Timber log resting across sawhorse
+  ctx.fillStyle = '#a16207';
+  ctx.fillRect(-20, -16, 40, 4.6);
+  ctx.fillStyle = '#d6b68a';
+  ctx.fillRect(-19, -15.4, 38, 1.4);
+
+  // Worker 1 (left): Hammering rhythmically with wooden mallet
+  const hCycle = (t * 0.95) % 1;
+  const hammerLift = hCycle < 0.65 ? Math.sin((hCycle / 0.65) * Math.PI * 0.5) : 1 - (hCycle - 0.65) / 0.35;
+  const hammerImpact = hCycle > 0.9;
+
+  ctx.save();
+  ctx.translate(-24, 0);
+  ctx.fillStyle = '#3b2416';
+  ctx.fillRect(-4, -3, 3.6, 4.5);
+  ctx.fillRect(1, -3, 3.6, 4.5);
+  ctx.fillStyle = '#5c4b3b';
+  ctx.beginPath();
+  ctx.moveTo(-7.5, -2);
+  ctx.lineTo(-5.8, -25);
+  ctx.lineTo(5.8, -25);
+  ctx.lineTo(7.5, -2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(-4.5, -18, 9, 13);
+  ctx.fillStyle = '#e5be98';
+  ctx.beginPath();
+  ctx.arc(0, -30.5, 4.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#4a3525';
+  ctx.beginPath();
+  ctx.arc(0, -33.2, 5.0, Math.PI, 0);
+  ctx.fill();
+
+  const armAngle = -1.1 * hammerLift + 0.35;
+  ctx.save();
+  ctx.translate(4, -21);
+  ctx.rotate(armAngle);
+  ctx.strokeStyle = '#5c4b3b';
+  ctx.lineWidth = 3.0;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(10, 0);
+  ctx.stroke();
+  ctx.strokeStyle = '#92400e';
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.moveTo(10, 1);
+  ctx.lineTo(16, -6);
+  ctx.stroke();
+  ctx.fillStyle = '#57534e';
+  ctx.fillRect(13.5, -9, 5.2, 3.4);
+  ctx.restore();
+  ctx.restore();
+
+  if (hammerImpact) {
+    ctx.fillStyle = 'rgba(231, 213, 180, 0.52)';
+    ctx.beginPath();
+    ctx.arc(-8, -17, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Worker 2 (right): Sawing the timber plank back and forth calmly
+  const sawSlide = Math.sin(t * 3.6) * 3.8;
+  ctx.save();
+  ctx.translate(23, 0);
+  ctx.scale(-1, 1);
+  ctx.fillStyle = '#3b2416';
+  ctx.fillRect(-4, -3, 3.6, 4.5);
+  ctx.fillRect(1, -3, 3.6, 4.5);
+  ctx.fillStyle = '#3f5246';
+  ctx.beginPath();
+  ctx.moveTo(-7.5, -2);
+  ctx.lineTo(-5.8, -24.5);
+  ctx.lineTo(5.8, -24.5);
+  ctx.lineTo(7.5, -2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#d6c39c';
+  ctx.fillRect(-6.2, -15, 12.4, 2.4);
+  ctx.fillStyle = '#e5be98';
+  ctx.beginPath();
+  ctx.arc(0, -30, 4.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ede5d5';
+  ctx.beginPath();
+  ctx.ellipse(0, -33.6, 5.8, 3.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#3f5246';
+  ctx.lineWidth = 3.0;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(4, -20);
+  ctx.lineTo(10 + sawSlide * 0.7, -16 + sawSlide * 0.25);
+  ctx.stroke();
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(10 + sawSlide * 0.7, -16 + sawSlide * 0.25);
+  ctx.lineTo(18 + sawSlide, -12 + sawSlide * 0.35);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
+}
