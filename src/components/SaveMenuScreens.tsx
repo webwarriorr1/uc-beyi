@@ -27,6 +27,8 @@ import {
   Copy,
   Download,
   Upload,
+  Music,
+  Swords,
 } from 'lucide-react';
 import { AkceIcon, SwordIcon } from './MedievalIcons';
 
@@ -414,6 +416,8 @@ interface InGameMenuModalProps {
   slots: Record<SaveSlotId, SaveSlotSummary | null>;
   currentState: GameState;
   muted: boolean;
+  musicMuted: boolean;
+  sfxMuted: boolean;
   pipMode: boolean;
   tutorialActive: boolean;
   onManualSave: (slotId: SaveSlotId) => void;
@@ -422,6 +426,8 @@ interface InGameMenuModalProps {
   onImportComplete: (slotId: SaveSlotId, summary: SaveSlotSummary) => void;
   onToggleTutorial: () => void;
   onToggleMute: () => void;
+  onToggleMusicMute: () => void;
+  onToggleSfxMute: () => void;
   onTogglePip: () => void;
   onSaveAndExit: () => void;
   onClose: () => void;
@@ -432,6 +438,8 @@ export const InGameMenuModal: React.FC<InGameMenuModalProps> = ({
   slots,
   currentState,
   muted,
+  musicMuted,
+  sfxMuted,
   pipMode,
   tutorialActive,
   onManualSave,
@@ -440,6 +448,8 @@ export const InGameMenuModal: React.FC<InGameMenuModalProps> = ({
   onImportComplete,
   onToggleTutorial,
   onToggleMute,
+  onToggleMusicMute,
+  onToggleSfxMute,
   onTogglePip,
   onSaveAndExit,
   onClose,
@@ -570,13 +580,35 @@ export const InGameMenuModal: React.FC<InGameMenuModalProps> = ({
         </button>
 
         <div className="menu-toggles-row">
+          <button
+            className={`toggle-tile ${!muted && !musicMuted ? 'active' : ''}`}
+            onClick={() => {
+              sound.playClick();
+              onToggleMusicMute();
+            }}
+          >
+            <Music size={15} />
+            <span>Müzik: {!muted && !musicMuted ? 'Açık' : 'Kapalı'}</span>
+          </button>
+          <button
+            className={`toggle-tile ${!muted && !sfxMuted ? 'active' : ''}`}
+            onClick={() => {
+              onToggleSfxMute();
+            }}
+          >
+            <Swords size={15} />
+            <span>Efekt: {!muted && !sfxMuted ? 'Açık' : 'Kapalı'}</span>
+          </button>
+        </div>
+
+        <div className="menu-toggles-row">
           <button className={`toggle-tile ${pipMode ? 'active' : ''}`} onClick={onTogglePip}>
             <PictureInPicture2 size={15} />
             <span>PiP: {pipMode ? 'Açık' : 'Kapalı'}</span>
           </button>
           <button className={`toggle-tile ${!muted ? 'active' : ''}`} onClick={onToggleMute}>
             {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-            <span>Ses: {muted ? 'Kapalı' : 'Açık'}</span>
+            <span>Tüm Ses: {muted ? 'Kapalı' : 'Açık'}</span>
           </button>
           <button
             className={`toggle-tile ${tutorialActive ? 'active' : ''}`}

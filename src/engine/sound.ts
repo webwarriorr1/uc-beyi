@@ -702,13 +702,40 @@ type BattleSfxCategory =
   | 'horseWalk'
   | 'horseWhinny'
   | 'warriorShout'
-  | 'battleStruggle';
+  | 'battleStruggle'
+  | 'coin'
+  | 'equip'
+  | 'gate';
+
+const SCENE_MUSIC_URLS: Record<AmbienceScene, string> = {
+  menu: './audio/music_menu.mp3',
+  map: './audio/music_map.mp3',
+  oba: './audio/music_oba.mp3',
+  city: './audio/music_city.mp3',
+  battle: './audio/music_battle.mp3',
+};
+
+const SCENE_MUSIC_VOL: Record<AmbienceScene, number> = {
+  menu: 0.27,
+  map: 0.24,
+  oba: 0.22,
+  city: 0.22,
+  battle: 0.29,
+};
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private loopCache = new Map<string, AudioBuffer>();
   private activeSource: AudioBufferSourceNode | null = null;
   private activeGain: GainNode | null = null;
+
+  // Real studio CC0 streaming music players (zero RAM bloat, seamless crossfade, instant WebAudio fallback if offline)
+  private musicPlayers = new Map<AmbienceScene, HTMLAudioElement>();
+  private failedMusicScenes = new Set<AmbienceScene>();
+  private activeHtmlAudio: HTMLAudioElement | null = null;
+  private activeHtmlScene: AmbienceScene | null = null;
+  private fadeTimers = new Map<HTMLAudioElement, number>();
+  private duckRestoreTimer: number | null = null;
 
   // Dedicated compressed, warm stereo SFX bus + voice limiter for non-fatiguing battle audio
   private sfxBusInput: GainNode | null = null;
@@ -725,6 +752,8 @@ class SoundEngine {
   private weather: WeatherType = 'acik';
   private inGame = false;
   private _muted = false;
+  private _musicMuted = false;
+  private _sfxMuted = false;
   private currentPlayingKey: string | null = null;
   private lastVariantByScene: Record<AmbienceScene, 0 | 1 | 2> = {
     menu: 0,
@@ -744,7 +773,7 @@ class SoundEngine {
       const unlock = () => {
         if (this._muted) return;
         const ctx = this.ensureContext();
-        if (ctx && !this.activeSource) {
+        if (ctx && !this._musicMuted && !this.activeSource && !this.activeHtmlAudio) {
           this.startSceneTrack(this.scene, this.weather, false);
         }
       };
@@ -765,8 +794,45 @@ class SoundEngine {
       this.stopMarchLoop();
     } else {
       this.ensureContext();
+      if (!this._musicMuted) {
+        this.startSceneTrack(this.scene, this.weather, false);
+      }
+    }
+  }
+
+  public get musicMuted() {
+    return this._musicMuted;
+  }
+
+  public set musicMuted(val: boolean) {
+    if (this._musicMuted === val) return;
+    this._musicMuted = val;
+    if (val || this._muted) {
+      this.stopMusic(0.25);
+    } else {
+      this.ensureContext();
       this.startSceneTrack(this.scene, this.weather, false);
     }
+  }
+
+  public get sfxMuted() {
+    return this._sfxMuted;
+  }
+
+  public set sfxMuted(val: boolean) {
+    if (this._sfxMuted === val) return;
+    this._sfxMuted = val;
+    if (val) {
+      this.stopMarchLoop();
+    }
+  }
+
+  private get isMusicSilent(): boolean {
+    return this._muted || this._musicMuted;
+  }
+
+  private get isSfxSilent(): boolean {
+    return this._muted || this._sfxMuted;
   }
 
   private ensureContext(): AudioContext | null {
@@ -872,7 +938,7 @@ class SoundEngine {
 
   /** Polyphony + per-category cooldown gate so combat audio stays spacious & never fatigues ears */
   private claimSfxVoice(category: string, minGapMs: number, holdMs: number, priority = false): boolean {
-    if (this._muted) return false;
+    if (this.isSfxSilent) return false;
     const now = performance.now();
     const prev = this.lastCategoryTime.get(category) || 0;
     if (now - prev < minGapMs) return false;
@@ -894,6 +960,7 @@ class SoundEngine {
     rateMin = 0.92,
     rateMax = 1.08
   ): boolean {
+    if (this.isSfxSilent) return false;
     const list = this.sampleBank.get(category);
     if (!list || list.length === 0) return false;
     const ctx = this.ensureContext();
@@ -1013,12 +1080,12 @@ class SoundEngine {
     this.scene = nextScene;
     this.weather = weather;
 
-    if (this._muted) {
+    if (this.isMusicSilent) {
       this.stopMusic(0.35);
       return;
     }
 
-    if (!sceneChanged && !weatherChangedOnMap && this.activeSource) {
+    if (!sceneChanged && !weatherChangedOnMap && (this.activeSource || this.activeHtmlAudio)) {
       return;
     }
     this.startSceneTrack(nextScene, weather, sceneChanged);
@@ -1043,9 +1110,50 @@ class SoundEngine {
     }
   }
 
+  private fadeHtmlAudio(el: HTMLAudioElement, targetVol: number, durationMs: number, pauseOnEnd = false) {
+    const existing = this.fadeTimers.get(el);
+    if (existing !== undefined) {
+      window.clearInterval(existing);
+      this.fadeTimers.delete(el);
+    }
+    const startVol = el.volume;
+    const steps = Math.max(4, Math.round(durationMs / 35));
+    let cur = 0;
+    const timer = window.setInterval(() => {
+      cur += 1;
+      const ratio = Math.min(1, cur / steps);
+      el.volume = Math.max(0, Math.min(1, startVol + (targetVol - startVol) * ratio));
+      if (ratio >= 1) {
+        window.clearInterval(timer);
+        this.fadeTimers.delete(el);
+        if (pauseOnEnd && targetVol <= 0.002) {
+          try {
+            el.pause();
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }, 35);
+    this.fadeTimers.set(el, timer);
+  }
+
   private stopMusic(fadeSec = 0.35) {
     this.clearRotateTimer();
     this.currentPlayingKey = null;
+
+    if (this.duckRestoreTimer !== null) {
+      window.clearTimeout(this.duckRestoreTimer);
+      this.duckRestoreTimer = null;
+    }
+
+    if (this.activeHtmlAudio) {
+      const prevEl = this.activeHtmlAudio;
+      this.activeHtmlAudio = null;
+      this.activeHtmlScene = null;
+      this.fadeHtmlAudio(prevEl, 0, Math.max(180, Math.round(fadeSec * 1000)), true);
+    }
+
     if (!this.activeSource || !this.activeGain) return;
     const oldSrc = this.activeSource;
     const oldGain = this.activeGain;
@@ -1071,8 +1179,8 @@ class SoundEngine {
     }
   }
 
-  private startSceneTrack(scene: AmbienceScene, weather: WeatherType, advanceVariant: boolean) {
-    if (this._muted) return;
+  private startProceduralTrack(scene: AmbienceScene, weather: WeatherType, advanceVariant: boolean) {
+    if (this.isMusicSilent) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
@@ -1104,18 +1212,85 @@ class SoundEngine {
     this.activeSource = src;
     this.activeGain = gain;
 
-    // Smoothly rotate to the next authentic track in this scene every ~28s so long sessions stay fresh!
     this.clearRotateTimer();
     if (scene !== 'menu') {
       this.rotateTimer = window.setTimeout(() => {
-        if (!this._muted && this.scene === scene) {
-          this.startSceneTrack(scene, this.weather, true);
+        if (!this.isMusicSilent && this.scene === scene) {
+          this.startProceduralTrack(scene, this.weather, true);
         }
       }, 28000);
     }
   }
 
+  private startSceneTrack(scene: AmbienceScene, weather: WeatherType, advanceVariant: boolean) {
+    if (this.isMusicSilent || typeof window === 'undefined') return;
+    // Also ensure WebAudio context & SFX manifest begin loading on first gesture
+    this.ensureContext();
+
+    // Primary: Stream real studio CC0 MP3 track for the active scene with smooth crossfade!
+    if (!this.failedMusicScenes.has(scene) && typeof Audio !== 'undefined') {
+      if (this.activeHtmlScene === scene && this.activeHtmlAudio && !this.activeHtmlAudio.paused) {
+        return;
+      }
+
+      this.stopMusic(0.55);
+
+      let el = this.musicPlayers.get(scene);
+      if (!el) {
+        el = new Audio(SCENE_MUSIC_URLS[scene]);
+        el.loop = true;
+        el.preload = 'auto';
+        el.onerror = () => {
+          this.failedMusicScenes.add(scene);
+          if (this.activeHtmlAudio === el) {
+            this.activeHtmlAudio = null;
+            this.activeHtmlScene = null;
+          }
+          if (!this.isMusicSilent && this.scene === scene) {
+            this.startProceduralTrack(scene, this.weather, false);
+          }
+        };
+        this.musicPlayers.set(scene, el);
+      }
+
+      el.volume = 0.001;
+      const targetVol = SCENE_MUSIC_VOL[scene] ?? 0.24;
+      this.activeHtmlAudio = el;
+      this.activeHtmlScene = scene;
+
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            if (this.activeHtmlAudio === el && !this.isMusicSilent) {
+              this.fadeHtmlAudio(el!, targetVol, 900, false);
+            } else {
+              try {
+                el!.pause();
+              } catch {
+                // ignore
+              }
+            }
+          })
+          .catch(() => {
+            // Autoplay blocked before user gesture — clear active handle so first pointerdown unlocks cleanly!
+            if (this.activeHtmlAudio === el) {
+              this.activeHtmlAudio = null;
+              this.activeHtmlScene = null;
+            }
+          });
+      } else {
+        this.fadeHtmlAudio(el, targetVol, 900, false);
+      }
+      return;
+    }
+
+    // Fallback: Built-in 12-track procedural Anatolian Kopuz/Ney WebAudio soundtrack
+    this.startProceduralTrack(scene, weather, advanceVariant);
+  }
+
   private playSnippet(pcm: Float32Array, volume = 0.5) {
+    if (this.isSfxSilent) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     // Soft peak limiter so rich layered SFX never clip
@@ -1140,6 +1315,23 @@ class SoundEngine {
   }
 
   private duckMusic(holdSec = 2.0, duckRatio = 0.28) {
+    if (this.isMusicSilent) return;
+
+    if (this.activeHtmlAudio && this.activeHtmlScene) {
+      const el = this.activeHtmlAudio;
+      const baseVol = SCENE_MUSIC_VOL[this.activeHtmlScene] ?? 0.24;
+      this.fadeHtmlAudio(el, baseVol * duckRatio, 160, false);
+      if (this.duckRestoreTimer !== null) {
+        window.clearTimeout(this.duckRestoreTimer);
+      }
+      this.duckRestoreTimer = window.setTimeout(() => {
+        this.duckRestoreTimer = null;
+        if (this.activeHtmlAudio === el && !this.isMusicSilent) {
+          this.fadeHtmlAudio(el, baseVol, 850, false);
+        }
+      }, Math.round(holdSec * 1000));
+    }
+
     if (!this.ctx || !this.activeGain) return;
     try {
       const now = this.ctx.currentTime;
@@ -1180,6 +1372,7 @@ class SoundEngine {
     volume: number,
     endFreq?: number
   ) {
+    if (this.isSfxSilent) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime + delaySec;
@@ -1213,7 +1406,7 @@ class SoundEngine {
   }
 
   playFootstep(surface: 'stone' | 'dirt', leftFoot: boolean) {
-    if (this._muted) return;
+    if (this.isSfxSilent) return;
     const jitter = 0.9 + Math.random() * 0.2;
     const sideShift = leftFoot ? 1.0 : 0.92;
 
@@ -1230,11 +1423,11 @@ class SoundEngine {
   }
 
   startMarchLoop() {
-    if (this._muted || this.marchTimer !== null) return;
+    if (this.isSfxSilent || this.marchTimer !== null) return;
     this.marchStep = 0;
 
     const triggerHoof = () => {
-      if (this._muted) {
+      if (this.isSfxSilent) {
         this.stopMarchLoop();
         return;
       }
@@ -1310,12 +1503,14 @@ class SoundEngine {
   }
 
   playGate() {
+    if (this.tryPlaySample('gate', 0.34, 0, 0.94, 1.05)) return;
     const pcm = new Float32Array(Math.floor(0.26 * SR));
     addFrameDrum(pcm, 0, 'dum', 0.48);
     this.playSnippet(pcm, 0.48);
   }
 
   playEquip() {
+    if (this.tryPlaySample('equip', 0.34, 0, 0.94, 1.06)) return;
     this.playModal(
       [
         [240, 0.6, 55],
@@ -1355,6 +1550,7 @@ class SoundEngine {
   }
 
   playCoin() {
+    if (this.tryPlaySample('coin', 0.34, 0, 0.95, 1.08)) return;
     this.playModal(
       [
         [2140, 0.55, 26],
@@ -1383,7 +1579,7 @@ class SoundEngine {
   /** Realistic layered forged-steel sword clashes (4 distinct physical variations, stereo panned) */
   playSword(pan = 0) {
     if (!this.claimSfxVoice('sword', 155, 220)) return;
-    if (this.tryPlaySample('sword', 0.44, pan, 0.9, 1.12)) return;
+    if (this.tryPlaySample('sword', 0.34, pan, 0.9, 1.12)) return;
 
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -1473,7 +1669,7 @@ class SoundEngine {
   /** Realistic wooden/rawhide shield impact + iron boss/rim clank (distinct for melee vs arrow) */
   playShieldBlock(pan = 0, fromArrow = false) {
     if (!this.claimSfxVoice('shield', 165, 200)) return;
-    if (this.tryPlaySample('shield', 0.46, pan, 0.9, 1.1)) return;
+    if (this.tryPlaySample('shield', 0.36, pan, 0.9, 1.1)) return;
 
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -1596,7 +1792,7 @@ class SoundEngine {
   /** Material-aware arrow impact (wood/shield, iron armor glance, or dry flesh/leather thwack) */
   playArrowHit(pan = 0, material: 'wood' | 'armor' | 'flesh' = 'flesh') {
     if (!this.claimSfxVoice('arrowHit', 175, 160)) return;
-    if (this.tryPlaySample('arrowHit', 0.4, pan, 0.9, 1.12)) return;
+    if (this.tryPlaySample('arrowHit', 0.28, pan, 0.9, 1.12)) return;
 
     const ctx = this.ensureContext();
     if (!ctx) return;

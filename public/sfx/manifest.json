@@ -1,14 +1,54 @@
 {
-  "description": "Optional real battle SFX audio samples (mp3/ogg/wav). Leave empty arrays to use the built-in layered acoustic Web Audio foley engine.",
+  "description": "Curated CC0 (Public Domain) real recorded medieval combat & RPG SFX samples for Uç Beyi.",
   "samples": {
-    "sword": [],
-    "shield": [],
-    "bow": [],
-    "arrowHit": [],
+    "sword": [
+      "./sfx/sword_clash_1.ogg",
+      "./sfx/sword_clash_2.ogg",
+      "./sfx/sword_clash_3.ogg",
+      "./sfx/metal_ring.wav",
+      "./sfx/metal_clink_1.wav",
+      "./sfx/metal_clink_2.wav",
+      "./sfx/sword_swing_1.wav",
+      "./sfx/sword_swing_2.wav"
+    ],
+    "shield": [
+      "./sfx/wood_hit.wav",
+      "./sfx/armor_hit.wav",
+      "./sfx/chainmail_1.wav"
+    ],
+    "bow": [
+      "./sfx/bow_release.wav",
+      "./sfx/arrow_swish_1.wav",
+      "./sfx/arrow_swish_2.wav"
+    ],
+    "arrowHit": [
+      "./sfx/hit_1.mp3",
+      "./sfx/hit_2.mp3",
+      "./sfx/hit_3.mp3"
+    ],
     "horseGallop": [],
     "horseWalk": [],
     "horseWhinny": [],
-    "warriorShout": [],
-    "battleStruggle": []
+    "warriorShout": [
+      "./sfx/grunt_1.wav",
+      "./sfx/grunt_2.wav",
+      "./sfx/grunt_3.wav"
+    ],
+    "battleStruggle": [
+      "./sfx/hit_4.mp3",
+      "./sfx/hit_5.mp3",
+      "./sfx/die_1.mp3"
+    ],
+    "coin": [
+      "./sfx/coin_1.wav",
+      "./sfx/coin_2.wav"
+    ],
+    "equip": [
+      "./sfx/equip_sword.wav",
+      "./sfx/equip_armor.wav"
+    ],
+    "gate": [
+      "./sfx/gate_door.wav"
+    ]
   }
 }

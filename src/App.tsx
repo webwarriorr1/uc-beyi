@@ -268,9 +268,11 @@ export function App() {
     }
   };
 
-    // Keep sound muted & live scene/weather ambience synced (INCLUDING noble Main Menu theme!)
+  // Keep sound muted (master / music / SFX) & live scene/weather ambience synced!
   useEffect(() => {
     sound.muted = state.muted;
+    sound.musicMuted = !!state.musicMuted;
+    sound.sfxMuted = !!state.sfxMuted;
     const activeInside = state.insideNodeId
       ? state.nodes.find((n) => n.id === state.insideNodeId) || null
       : null;
@@ -285,7 +287,18 @@ export function App() {
               : 'oba'
             : 'map';
     sound.syncAmbience(state.weather || 'acik', !inMenu && state.started, currentScene);
-  }, [state.muted, state.weather, state.activeBattleNodeId, state.activeSkirmish, state.insideNodeId, state.nodes, inMenu, state.started]);
+  }, [
+    state.muted,
+    state.musicMuted,
+    state.sfxMuted,
+    state.weather,
+    state.activeBattleNodeId,
+    state.activeSkirmish,
+    state.insideNodeId,
+    state.nodes,
+    inMenu,
+    state.started,
+  ]);
 
   // Continuous galloping horse hooves ONLY while moving (pauses cleanly when halted mid-road!)
   useEffect(() => {
@@ -2318,6 +2331,8 @@ export function App() {
             slots={slots}
             currentState={state}
             muted={state.muted}
+            musicMuted={!!state.musicMuted}
+            sfxMuted={!!state.sfxMuted}
             pipMode={state.pipMode}
             tutorialActive={!state.tutorialDismissed}
             onManualSave={(sid) => {
@@ -2344,6 +2359,12 @@ export function App() {
               }
             }}
             onToggleMute={() => setState((s) => ({ ...s, muted: !s.muted }))}
+            onToggleMusicMute={() =>
+              setState((s) => ({ ...s, muted: false, musicMuted: !s.musicMuted }))
+            }
+            onToggleSfxMute={() =>
+              setState((s) => ({ ...s, muted: false, sfxMuted: !s.sfxMuted }))
+            }
             onTogglePip={() => setState((s) => ({ ...s, pipMode: !s.pipMode }))}
             onSaveAndExit={handleSaveAndExit}
             onClose={() => setSheet(null)}

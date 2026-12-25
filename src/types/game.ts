@@ -667,5 +667,7 @@ export interface GameState {
   tutorialDismissed?: boolean;
   tutorialStep?: number;
   muted: boolean;
+  musicMuted?: boolean;
+  sfxMuted?: boolean;
   pipMode: boolean;
 }

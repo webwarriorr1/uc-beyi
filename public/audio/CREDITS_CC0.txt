@@ -1,0 +1,15 @@
+UÇ BEYİ — Audio Assets License Notice (100% CC0 1.0 Universal Public Domain)
+
+Music Tracks (public/audio/):
+- music_menu.mp3   : "A Legend Will Rise" by CodeManu (OpenGameArt.org, CC0 1.0)
+- music_map.mp3    : "The Bard's Tale" by RandomMind (OpenGameArt.org, CC0 1.0)
+- music_oba.mp3    : "The Old Tower Inn" by RandomMind (OpenGameArt.org, CC0 1.0)
+- music_city.mp3   : "Minstrel Dance" by RandomMind (OpenGameArt.org, CC0 1.0)
+- music_battle.mp3 : "Battle Theme A" by cynicmusic (OpenGameArt.org, CC0 1.0)
+
+Sound Effects (public/sfx/):
+- sword_clash_*.ogg : "20 Sword Sound Effects (Attacks and Clashes)" by StarNinjas (OpenGameArt.org, CC0 1.0)
+- metal_*, wood_hit, armor_hit, chainmail_*, sword_swing_*, coin_*, equip_*, gate_door.wav : "RPG Sound Pack" by artisticdude (OpenGameArt.org, CC0 1.0)
+- bow_release.wav, arrow_swish_*.wav : "Battle Sound Effects" (OpenGameArt.org, CC0 1.0)
+- hit_*.mp3, die_1.mp3 : "5 Hit Sounds + Dying" (OpenGameArt.org, CC0 1.0)
+- grunt_*.wav : "Male Grunt/Yelling Sounds" (OpenGameArt.org, CC0 1.0)
