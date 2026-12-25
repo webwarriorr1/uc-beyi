@@ -845,14 +845,97 @@ export function clearSave() {
 }
 
 export function isQuestUnlocked(state: GameState, q: Quest): boolean {
+  if (q.failed) return false;
   if (q.accepted || q.claimed) return true;
   if (q.unlockAfterQuestId) {
     const req = state.quests.find((x) => x.id === q.unlockAfterQuestId);
-    if (req && !req.claimed) return false;
+    if (req && !req.claimed && !req.failed) return false;
   }
   if (q.minNam && state.nam < q.minNam) return false;
   if (q.minBattlesWon && state.battlesWon < q.minBattlesWon) return false;
   return true;
+}
+
+const MAX_TOTAL_OBA_LEVELS = (Object.keys(BUILDINGS) as BuildingId[]).reduce(
+  (sum, bid) => sum + BUILDINGS[bid].maxLevel,
+  0
+);
+
+/**
+ * Captures the player's baseline when a quest is accepted/unlocked so prior progress
+ * is NEVER pre-counted! (Exception: if all relevant structures/caravans/companions/strongholds
+ * are ALREADY completed/maxed before accepting, returns `preCompleted: true`.)
+ */
+function captureQuestBaseline(
+  state: GameState,
+  q: Quest
+): { startValue?: number; secondaryStartValue?: number; preCompleted?: boolean; adjustedTarget?: number } {
+  if (q.kind === 'win_tournament') {
+    return { startValue: state.tournamentsWon || 0 };
+  }
+  if (q.kind === 'win_battles') {
+    return { startValue: state.battlesWon || 0 };
+  }
+  if (q.kind === 'hunt_roaming') {
+    return { startValue: state.roamingBattlesWon || 0 };
+  }
+  if (q.kind === 'build_oba') {
+    if (q.targetBuildingId) {
+      const curLv = state.buildings[q.targetBuildingId] || 0;
+      const maxLv = BUILDINGS[q.targetBuildingId].maxLevel;
+      if (curLv >= maxLv) {
+        return { startValue: curLv, preCompleted: true };
+      }
+      return {
+        startValue: curLv,
+        adjustedTarget: Math.min(q.targetCount, maxLv - curLv),
+      };
+    }
+    const curTotal = getTotalObaLevel(state);
+    if (curTotal >= MAX_TOTAL_OBA_LEVELS) {
+      return { startValue: curTotal, preCompleted: true };
+    }
+    return {
+      startValue: curTotal,
+      adjustedTarget: Math.min(q.targetCount, MAX_TOTAL_OBA_LEVELS - curTotal),
+    };
+  }
+  if (q.kind === 'launch_caravan') {
+    const curCaravans = (state.caravans || []).length;
+    if (curCaravans >= MAX_CARAVANS) {
+      return { startValue: curCaravans, preCompleted: true };
+    }
+    return { startValue: curCaravans };
+  }
+  if (q.kind === 'conquer_count') {
+    const totalEnemyCapable = state.nodes.filter(
+      (n) => n.type === 'bandit' || n.type === 'fortress' || n.type === 'mongol'
+    ).length;
+    const curConquered = getConqueredStrongholdsCount(state);
+    if (curConquered >= totalEnemyCapable) {
+      return { startValue: curConquered, preCompleted: true };
+    }
+    return {
+      startValue: curConquered,
+      adjustedTarget: Math.min(q.targetCount, totalEnemyCapable - curConquered),
+    };
+  }
+  if (q.kind === 'recruit_companion') {
+    const owned = (state.companions || ['turgut']).length;
+    const totalComps = Object.keys(COMPANIONS).length;
+    if (q.id === 'main_3b_companions') {
+      // 2-stage story quest: Stage 1 recruit 1 new companion (auto-passed if all 5 already owned), Stage 2 win 1 battle!
+      if (owned >= totalComps) {
+        return { startValue: owned, secondaryStartValue: state.battlesWon || 0 };
+      }
+      return { startValue: owned };
+    }
+    if (owned >= totalComps) {
+      return { startValue: owned, preCompleted: true };
+    }
+    return { startValue: owned };
+  }
+  return {};
 }
 
 export function getActiveMainQuest(state: GameState): Quest | null {
@@ -1190,32 +1273,75 @@ export function syncRankAndQuests(state: GameState): GameState {
   const allyCount = Object.values(next.tribes).filter((t) => t.relation >= 60).length;
 
   next.quests = next.quests.map((q) => {
+    if (q.failed) return q;
     // Auto-unlock and accept Main Story chapters as previous chapters are completed!
     let accepted = q.accepted;
     let startValue = q.startValue;
+    let secondaryStartValue = q.secondaryStartValue;
+    let targetCount = q.targetCount;
+    let shortObjective = q.shortObjective;
+    let preCompleted = false;
+
     if (q.category === 'main' && !accepted && !q.claimed && isQuestUnlocked(next, q)) {
       accepted = true;
-      if (q.kind === 'hunt_roaming' && startValue === undefined) {
-        startValue = next.roamingBattlesWon || 0;
-      }
+      const base = captureQuestBaseline(next, q);
+      if (base.startValue !== undefined) startValue = base.startValue;
+      if (base.secondaryStartValue !== undefined) secondaryStartValue = base.secondaryStartValue;
+      if (base.adjustedTarget !== undefined) targetCount = base.adjustedTarget;
+      if (base.preCompleted) preCompleted = true;
     }
+
+    // Safety migration for already-accepted quests from older saves missing a baseline
+    if (
+      accepted &&
+      !q.completed &&
+      !q.claimed &&
+      startValue === undefined &&
+      (q.kind === 'win_tournament' ||
+        q.kind === 'win_battles' ||
+        q.kind === 'hunt_roaming' ||
+        q.kind === 'build_oba' ||
+        q.kind === 'launch_caravan' ||
+        q.kind === 'conquer_count' ||
+        q.kind === 'recruit_companion')
+    ) {
+      const base = captureQuestBaseline(next, q);
+      if (base.startValue !== undefined) startValue = base.startValue;
+      if (base.secondaryStartValue !== undefined) secondaryStartValue = base.secondaryStartValue;
+      if (base.adjustedTarget !== undefined) targetCount = base.adjustedTarget;
+      if (base.preCompleted) preCompleted = true;
+    }
+
     if (!accepted || q.completed) {
-      return accepted !== q.accepted || startValue !== q.startValue
-        ? { ...q, accepted, startValue }
+      return accepted !== q.accepted ||
+        startValue !== q.startValue ||
+        secondaryStartValue !== q.secondaryStartValue ||
+        targetCount !== q.targetCount
+        ? { ...q, accepted, startValue, secondaryStartValue, targetCount }
         : q;
     }
 
     let progress = q.progress;
-    if (q.kind === 'capture_node' && q.targetNodeId) {
+    if (preCompleted) {
+      progress = targetCount;
+    } else if (q.kind === 'capture_node' && q.targetNodeId) {
       const target = next.nodes.find((n) => n.id === q.targetNodeId);
       progress = target?.controlledBy === 'player' ? 1 : 0;
     } else if (q.kind === 'build_oba') {
-      progress = q.targetBuildingId
-        ? Math.min(q.targetCount, next.buildings[q.targetBuildingId] || 0)
-        : Math.min(q.targetCount, totalBuildings);
+      const base = startValue ?? 0;
+      if (q.targetBuildingId) {
+        const curLv = next.buildings[q.targetBuildingId] || 0;
+        const maxLv = BUILDINGS[q.targetBuildingId].maxLevel;
+        progress = curLv >= maxLv ? targetCount : Math.min(targetCount, Math.max(0, curLv - base));
+      } else {
+        progress =
+          totalBuildings >= MAX_TOTAL_OBA_LEVELS
+            ? targetCount
+            : Math.min(targetCount, Math.max(0, totalBuildings - base));
+      }
     } else if (q.kind === 'hunt_roaming') {
       const base = startValue || 0;
-      progress = Math.min(q.targetCount, Math.max(0, (next.roamingBattlesWon || 0) - base));
+      progress = Math.min(targetCount, Math.max(0, (next.roamingBattlesWon || 0) - base));
     } else if (q.kind === 'trade_pact') {
       if (q.targetNodeId === 'yaylaci_oba') {
         progress = next.tribes.yaylaci.tradePact ? 1 : 0;
@@ -1227,33 +1353,66 @@ export function syncRankAndQuests(state: GameState): GameState {
         progress = 1;
       }
     } else if (q.kind === 'supply_azik') {
-      progress = Math.min(q.targetCount, next.azik);
+      progress = Math.min(targetCount, next.azik);
     } else if (q.kind === 'win_tournament') {
       const base = startValue || 0;
-      progress = Math.min(q.targetCount, Math.max(0, (next.tournamentsWon || 0) - base));
+      progress = Math.min(targetCount, Math.max(0, (next.tournamentsWon || 0) - base));
     } else if (q.kind === 'recruit_companion') {
-      progress = Math.min(q.targetCount, (next.companions || ['turgut']).length);
+      const owned = (next.companions || ['turgut']).length;
+      const totalComps = Object.keys(COMPANIONS).length;
+      const base = startValue ?? 1;
+      if (q.id === 'main_3b_companions') {
+        // 2-Stage Story Quest: Stage 1 = recruit 1 new companion (or already own all 5), Stage 2 = win 1 battle using their clue!
+        const stage1Done = owned > base || owned >= totalComps;
+        if (!stage1Done) {
+          progress = 0;
+          shortObjective = '1/2: Söğüt’ten Hekim Lokman’ı (veya yeni bir yoldaşı) bölüğüne kat';
+        } else {
+          if (secondaryStartValue === undefined) {
+            secondaryStartValue = next.battlesWon || 0;
+            next.logs = addLog(
+              next,
+              '📜 YOLDAŞ İTİRAFI: Yeni yoldaşın o karanlık geceden kritik bir iz hatırladı — haritada 1 düşman birliğini yenip şifreli haritayı ele geçir!',
+              'good'
+            );
+          }
+          const stage2Done = (next.battlesWon || 0) - secondaryStartValue >= 1;
+          progress = stage2Done ? 2 : 1;
+          shortObjective = stage2Done
+            ? '2/2: Şifreli Kara Kartal ulak haritası ele geçirildi!'
+            : '2/2: Yeni yoldaşının verdiği izle 1 düşman birliğini yenip şifreli haritayı ele geçir!';
+        }
+      } else {
+        progress = owned >= totalComps ? targetCount : Math.min(targetCount, Math.max(0, owned - base));
+      }
     } else if (q.kind === 'launch_caravan') {
-      progress = Math.min(q.targetCount, (next.caravans || []).length);
+      const curCaravans = (next.caravans || []).length;
+      const base = startValue || 0;
+      progress = curCaravans >= MAX_CARAVANS ? targetCount : Math.min(targetCount, Math.max(0, curCaravans - base));
     } else if (q.kind === 'ally_tribe') {
-      progress = Math.min(q.targetCount, allyCount);
+      progress = Math.min(targetCount, allyCount);
     } else if (q.kind === 'reach_squad_size') {
-      progress = Math.min(q.targetCount, next.soldiers.length);
+      progress = Math.min(targetCount, next.soldiers.length);
     } else if (q.kind === 'reach_nam') {
       const base = startValue || 0;
-      progress = Math.min(q.targetCount, Math.max(0, next.nam - base));
+      progress = Math.min(targetCount, Math.max(0, next.nam - base));
     } else if (q.kind === 'win_battles') {
       const base = startValue || 0;
-      progress = Math.min(q.targetCount, Math.max(0, next.battlesWon - base));
+      progress = Math.min(targetCount, Math.max(0, next.battlesWon - base));
     } else if (q.kind === 'hoard_akce') {
-      progress = Math.min(q.targetCount, next.akce);
+      progress = Math.min(targetCount, next.akce);
     } else if (q.kind === 'conquer_count') {
-      progress = Math.min(q.targetCount, getConqueredStrongholdsCount(next));
+      const totalEnemyCapable = next.nodes.filter(
+        (n) => n.type === 'bandit' || n.type === 'fortress' || n.type === 'mongol'
+      ).length;
+      const curConq = getConqueredStrongholdsCount(next);
+      const base = startValue || 0;
+      progress = curConq >= totalEnemyCapable ? targetCount : Math.min(targetCount, Math.max(0, curConq - base));
     } else if (q.kind === 'reach_rank' && q.targetRankId) {
       progress = hasReachedRank(next.rank, q.targetRankId) ? 1 : 0;
     }
-    const completed = progress >= q.targetCount;
-    return { ...q, accepted, startValue, progress, completed };
+    const completed = progress >= targetCount;
+    return { ...q, accepted, startValue, secondaryStartValue, targetCount, shortObjective, progress, completed };
   });
 
   const mogol = next.nodes.find((n) => n.id === 'mogol_karargah');
@@ -1732,30 +1891,92 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       }
     }
 
-    // Expire overdue NPC character quests (accepted NPC quests have a real deadline!)
+    // Expire overdue NPC character quests — PERMANENTLY failed (cannot re-accept) with real gameplay relation penalties!
     const expiredIds: string[] = [];
     next.quests = next.quests.map((q) => {
-      if (q.category === 'npc' && q.accepted && !q.claimed && q.deadlineDay && next.day > q.deadlineDay) {
+      if (q.category === 'npc' && q.accepted && !q.claimed && !q.failed && q.deadlineDay && next.day > q.deadlineDay) {
         expiredIds.push(q.id);
-        return { ...q, accepted: false, completed: false, progress: 0, deadlineDay: undefined };
+        return { ...q, accepted: false, completed: false, failed: true, deadlineDay: undefined };
       }
       return q;
     });
     if (expiredIds.length > 0) {
       for (const eid of expiredIds) {
         const eq = state.quests.find((q) => q.id === eid);
-        next.nam = Math.max(0, next.nam - 6);
-        next.moral = Math.max(5, next.moral - 4);
-        if (eq?.rewardTribeId && next.tribes[eq.rewardTribeId]) {
-          const tr = next.tribes[eq.rewardTribeId];
+        if (!eq) continue;
+        const giverNode = next.nodes.find((n) => n.id === eq.giverNodeId);
+        const penParts: string[] = ['-10 Nam', '-7 Dirlik'];
+        next.nam = Math.max(0, next.nam - 10);
+        next.moral = Math.max(5, next.moral - 7);
+
+        const targetTribeId = eq.rewardTribeId || giverNode?.tribeId;
+        if (targetTribeId && next.tribes[targetTribeId]) {
+          const tr = next.tribes[targetTribeId];
+          const newRel = Math.max(-100, tr.relation - 18);
+          const brokePact = tr.tradePact && newRel < 25;
           next.tribes = {
             ...next.tribes,
-            [eq.rewardTribeId]: { ...tr, relation: Math.max(-100, tr.relation - 8) },
+            [targetTribeId]: {
+              ...tr,
+              relation: newRel,
+              tradePact: brokePact ? false : tr.tradePact,
+            },
           };
+          penParts.push(`${tr.name} -18 İlişki${brokePact ? ' (Anlaşma Bozuldu!)' : ''}`);
+        } else if (giverNode?.type === 'city') {
+          // Failing a City Lord (Subaşı Hasan / Emir Alâeddin) hurts Selçuklu & Ahiler relations -> higher city prices & lower Nam!
+          const curFactions = next.worldFactions
+            ? { ...next.worldFactions }
+            : JSON.parse(JSON.stringify(INITIAL_WORLD_FACTIONS));
+          for (const fid of ['selcuklu', 'ahiler'] as const) {
+            if (curFactions[fid]) {
+              const nr = Math.max(-100, curFactions[fid].relationWithPlayer - 14);
+              curFactions[fid] = {
+                ...curFactions[fid],
+                relationWithPlayer: nr,
+                stance: nr >= 40 ? 'muttefik' : nr >= 5 ? 'baris' : nr >= -30 ? 'gergin' : 'savas',
+              };
+            }
+          }
+          next.worldFactions = curFactions;
+          const updTribes = { ...next.tribes };
+          (Object.keys(updTribes) as TribeId[]).forEach((tid) => {
+            updTribes[tid] = { ...updTribes[tid], relation: Math.max(-100, updTribes[tid].relation - 5) };
+          });
+          next.tribes = updTribes;
+          penParts.push('Selçuklu & Ahiler -14 İlişki, Obalar -5');
+        } else {
+          // Failing Aksakallı's Oba quest hurts Ahiler & all neighbor tribes!
+          const curFactions = next.worldFactions
+            ? { ...next.worldFactions }
+            : JSON.parse(JSON.stringify(INITIAL_WORLD_FACTIONS));
+          if (curFactions.ahiler) {
+            const nr = Math.max(-100, curFactions.ahiler.relationWithPlayer - 10);
+            curFactions.ahiler = {
+              ...curFactions.ahiler,
+              relationWithPlayer: nr,
+              stance: nr >= 40 ? 'muttefik' : nr >= 5 ? 'baris' : nr >= -30 ? 'gergin' : 'savas',
+            };
+          }
+          next.worldFactions = curFactions;
+          const updTribes = { ...next.tribes };
+          (Object.keys(updTribes) as TribeId[]).forEach((tid) => {
+            updTribes[tid] = { ...updTribes[tid], relation: Math.max(-100, updTribes[tid].relation - 8) };
+          });
+          next.tribes = updTribes;
+          penParts.push('Ahiler -10, Tüm Obalar -8 İlişki');
         }
+
+        const penaltySummary = penParts.join(' • ');
+        next.lastExpiredQuest = {
+          title: eq.title,
+          giverName: eq.giverName,
+          penaltySummary,
+          ts: Date.now() + Math.random(),
+        };
         next.logs = addLog(
           next,
-          `⌛ GÖREV SÜRESİ DOLDU! «${eq?.title || 'Karakter Görevi'}» zamanında teslim edilmedi (-6 Nam, -4 Dirlik)!`,
+          `⌛ GÖREV TAMAMLANAMADI! «${eq.title}» (${eq.giverName}) süresi dolduğu için iptal oldu — tekrar alınamaz! (${penaltySummary})`,
           'warn'
         );
       }
@@ -1931,14 +2152,29 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
 
   if (choice.action === 'accept_quest' && choice.questId) {
     const q = next.quests.find((x) => x.id === choice.questId);
-    if (q) {
+    if (q && !q.failed) {
       const patch = choice.dynamicQuestPatch || {};
-      const finalTitle = patch.title || q.title;
-      const durDays = q.category === 'npc' ? q.durationDays || 10 : undefined;
+      const mergedQ: Quest = { ...q, ...patch };
+      const finalTitle = mergedQ.title;
+      const durDays = mergedQ.category === 'npc' ? mergedQ.durationDays || 10 : undefined;
       const deadlineDay = durDays ? next.day + durDays : undefined;
+      const base = captureQuestBaseline(next, mergedQ);
+      const startValue = patch.startValue !== undefined ? patch.startValue : base.startValue;
+      const targetCount = base.adjustedTarget !== undefined ? base.adjustedTarget : mergedQ.targetCount;
+      const preCompleted = !!base.preCompleted;
+
       next.quests = next.quests.map((x) =>
         x.id === choice.questId
-          ? { ...x, ...patch, accepted: true, completed: false, progress: 0, deadlineDay }
+          ? {
+              ...x,
+              ...patch,
+              accepted: true,
+              completed: preCompleted,
+              progress: preCompleted ? targetCount : 0,
+              startValue,
+              targetCount,
+              deadlineDay,
+            }
           : x
       );
       next.logs = addLog(

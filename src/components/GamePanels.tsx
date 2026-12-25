@@ -2199,7 +2199,43 @@ export const SquadSheet: React.FC<{
   const rankIdx = getRankIndex(state.rank);
   const curRank = RANKS[rankIdx] || RANKS[0];
   const nextRank = RANKS[rankIdx + 1];
+  const totalObaLevels = getTotalObaLevel(state);
+  const conqueredCount = getConqueredStrongholdsCount(state);
   const myCompanions = state.companions || ['turgut'];
+
+  const buildRankReqItems = (rk: (typeof RANKS)[number]) => {
+    const items: { label: string; cur: number; req: number; met: boolean }[] = [
+      { label: '👑 Nam', cur: state.nam, req: rk.minNam, met: state.nam >= rk.minNam },
+    ];
+    if (rk.minAkce) {
+      items.push({ label: '🪙 Akçe', cur: state.akce, req: rk.minAkce, met: state.akce >= rk.minAkce });
+    }
+    if (rk.minObaLevels) {
+      items.push({
+        label: '⛺ Oba Yapı',
+        cur: totalObaLevels,
+        req: rk.minObaLevels,
+        met: totalObaLevels >= rk.minObaLevels,
+      });
+    }
+    if (rk.minBattles) {
+      items.push({
+        label: '⚔️ Zafer',
+        cur: state.battlesWon,
+        req: rk.minBattles,
+        met: state.battlesWon >= rk.minBattles,
+      });
+    }
+    if (rk.minStrongholds) {
+      items.push({
+        label: '🚩 Fetih',
+        cur: conqueredCount,
+        req: rk.minStrongholds,
+        met: conqueredCount >= rk.minStrongholds,
+      });
+    }
+    return items;
+  };
   const promotableCount = getPromotableSoldiersCount(state);
   const heroIsMounted = curRank.mapMounted || !!state.equipped.mount;
   const classCounts = state.soldiers.reduce(
@@ -2274,6 +2310,15 @@ export const SquadSheet: React.FC<{
               }}
             />
           </div>
+          {nextRank && (
+            <div className="rank-reqs-grid" style={{ marginTop: 6 }}>
+              {buildRankReqItems(nextRank).map((req) => (
+                <span key={req.label} className={`rank-req-chip ${req.met ? 'met' : 'unmet'}`}>
+                  {req.met ? '✓' : '✗'} {req.label}: {req.cur}/{req.req}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="squad-class-strip">
@@ -2319,11 +2364,7 @@ export const SquadSheet: React.FC<{
             {RANKS.map((rk, idx) => {
               const isCurrent = idx === rankIdx;
               const isUnlocked = idx <= rankIdx;
-              const reqParts: string[] = [`${rk.minNam} Nam`];
-              if (rk.minAkce) reqParts.push(`${rk.minAkce}🪙`);
-              if (rk.minObaLevels) reqParts.push(`${rk.minObaLevels} Oba Yapı`);
-              if (rk.minBattles) reqParts.push(`${rk.minBattles} Zafer`);
-              if (rk.minStrongholds) reqParts.push(`${rk.minStrongholds} Fetih`);
+              const reqItems = buildRankReqItems(rk);
               return (
                 <div
                   key={rk.id}
@@ -2334,13 +2375,29 @@ export const SquadSheet: React.FC<{
                       <span className="emoji">{rk.icon}</span>
                       <div>
                         <strong>{rk.tier}. {rk.title}</strong>
-                        <small>{reqParts.join(' • ')}</small>
+                        <small>
+                          {isUnlocked
+                            ? 'Bu rütbenin tüm şartları aşıldı ✓'
+                            : 'Yükselmek için gereken tüm şartlar:'}
+                        </small>
                       </div>
                     </div>
                     <span className={`lv-pill ${isUnlocked ? 'done-text' : ''}`}>
                       {isCurrent ? '⭐ Mevcut' : isUnlocked ? 'Açık ✓' : `🔒 Aşama ${rk.tier}`}
                     </span>
                   </div>
+                  {rk.tier > 1 && (
+                    <div className="rank-reqs-grid">
+                      {reqItems.map((req) => (
+                        <span
+                          key={req.label}
+                          className={`rank-req-chip ${isUnlocked || req.met ? 'met' : 'unmet'}`}
+                        >
+                          {isUnlocked || req.met ? '✓' : '✗'} {req.label}: {isUnlocked ? req.req : req.cur}/{req.req}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   <p className="item-desc">{rk.description}</p>
                   <ul className="ascension-unlocks">
                     {rk.unlocks.map((u, uIdx) => (
@@ -2659,7 +2716,7 @@ export const MarketSheet: React.FC<{
   const ahilerCityMult =
     node.type === 'city' ? getWorldFactionEffects(state).ahilerCityDiscountMult : 1.0;
   const rawDiscount =
-    (tribe?.tradePact ? 0.86 : 1.0) *
+    (tribe?.tradePact ? 0.86 : tribe && tribe.relation < 0 ? 1.16 : 1.0) *
     (yunusActive ? 0.9 : 1.0) *
     (1 - rankDef.marketDiscount) *
     (state.activeDecree?.id === 'kervan_koruma' ? 0.88 : 1.0) *
@@ -3909,16 +3966,16 @@ export const QuestSheet: React.FC<{
   ).length;
 
   const activeNpcQuests = state.quests
-    .filter((q) => q.category === 'npc' && q.accepted && !q.claimed)
+    .filter((q) => q.category === 'npc' && q.accepted && !q.claimed && !q.failed)
     .sort((a, b) => Number(b.completed) - Number(a.completed));
   const availableNpcLeads = state.quests.filter(
-    (q) => q.category === 'npc' && !q.accepted && !q.claimed && isQuestUnlocked(state, q)
+    (q) => q.category === 'npc' && !q.accepted && !q.claimed && !q.failed && isQuestUnlocked(state, q)
   );
   const lockedNpcCount = state.quests.filter(
-    (q) => q.category === 'npc' && !q.accepted && !q.claimed && !isQuestUnlocked(state, q)
+    (q) => q.category === 'npc' && !q.accepted && !q.claimed && !q.failed && !isQuestUnlocked(state, q)
   ).length;
 
-  const completedQuests = state.quests.filter((q) => q.claimed);
+  const completedQuests = state.quests.filter((q) => q.claimed || q.failed);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -4104,7 +4161,7 @@ export const QuestSheet: React.FC<{
               <p className="empty-msg">Henüz tamamlanmış görevin yok. İlk görevini bitirdiğinde burada şanla yerini alacak!</p>
             ) : (
               completedQuests.map((q) => (
-                <div key={q.id} className="item-card compact" style={{ opacity: 0.86 }}>
+                <div key={q.id} className="item-card compact" style={{ opacity: q.failed ? 0.78 : 0.86 }}>
                   <div className="item-head">
                     <div className="item-title">
                       <img src={PORTRAIT_PATHS[q.portrait]} alt={q.giverName} className="quest-avatar" />
@@ -4113,7 +4170,11 @@ export const QuestSheet: React.FC<{
                         <small>{q.category === 'main' ? '👑 Ana Sefer' : `🤝 ${q.giverName}`} • {q.shortObjective}</small>
                       </div>
                     </div>
-                    <span className="lv-pill done-text">Tamam ✓</span>
+                    {q.failed ? (
+                      <span className="lv-pill failed-pill">✗ Süresi Doldu</span>
+                    ) : (
+                      <span className="lv-pill done-text">Tamam ✓</span>
+                    )}
                   </div>
                 </div>
               ))

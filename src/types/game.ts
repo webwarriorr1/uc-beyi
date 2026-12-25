@@ -370,12 +370,14 @@ export interface Quest {
   unlockAfterQuestId?: string;
   minNam?: number;
   minBattlesWon?: number;
-  startValue?: number; // Baseline value when dynamic quest was accepted (prevents instant pre-completion!)
+  startValue?: number; // Baseline value when quest was accepted/unlocked (prevents counting prior progress!)
+  secondaryStartValue?: number; // Stage-2 baseline (e.g. battle won after recruiting companion!)
   durationDays?: number; // Time limit in days for NPC character quests
   deadlineDay?: number;  // Exact in-game day by which accepted NPC quest must be completed
   accepted: boolean; // Main quests auto-accepted once unlocked; NPC quests accepted by talking to NPC!
   completed: boolean;
   claimed: boolean;
+  failed?: boolean; // Permanently failed after deadline expires (cannot be re-accepted!)
 }
 
 export interface DialogueChoice {
@@ -653,6 +655,7 @@ export interface GameState {
   pendingUcBeyiFinale?: { reason: 'rank' | 'campaign' } | null;
   pendingTacticUnlock?: { id: BattleFormation; reason: string } | null;
   lastAutoClaimedQuest?: { title: string; akce: number; nam: number; itemName?: string; ts: number } | null;
+  lastExpiredQuest?: { title: string; giverName: string; penaltySummary: string; ts: number } | null;
   logs: LogEntry[];
 
   // Settings & Trade Ledger

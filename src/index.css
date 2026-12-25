@@ -3552,6 +3552,58 @@ button:disabled {
   gap: 6px;
 }
 
+/* RANK ASCENSION REQUIREMENT CHIPS */
+.rank-reqs-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 4px 0 6px;
+}
+
+.rank-req-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.rank-req-chip.met {
+  background: rgba(22, 163, 74, 0.2);
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #bbf7d0;
+}
+
+.rank-req-chip.unmet {
+  background: rgba(180, 83, 9, 0.22);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+/* FAILED / EXPIRED QUEST TOAST & BADGE */
+.quest-toast.failed {
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.96) 0%, rgba(69, 10, 10, 0.96) 100%);
+  border-color: #f87171;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78), 0 0 24px rgba(239, 68, 68, 0.36);
+}
+
+.quest-toast.failed .qt-eyebrow {
+  color: #fca5a5;
+}
+
+.quest-toast.failed .qt-progress {
+  background: #ef4444;
+}
+
+.failed-pill {
+  background: rgba(220, 38, 38, 0.22) !important;
+  border-color: rgba(248, 113, 113, 0.52) !important;
+  color: #fecaca !important;
+}
+
 .divan-decision-card {
   border: 2px solid #f59e0b;
   background: radial-gradient(circle at top center, #38180c 0%, #1b0e09 55%, #120906 100%);

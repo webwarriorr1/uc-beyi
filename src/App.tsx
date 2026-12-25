@@ -195,7 +195,7 @@ export function App() {
   const [activeVignette, setActiveVignette] = useState<ActiveVignette | null>(null);
   const [questBanner, setQuestBanner] = useState<{
     id: number;
-    kind: 'accepted' | 'completed';
+    kind: 'accepted' | 'completed' | 'failed';
     category: 'main' | 'npc';
     title: string;
     sub: string;
@@ -207,7 +207,7 @@ export function App() {
   const questTimerRef = React.useRef<number | null>(null);
 
   const showQuestBanner = (
-    kind: 'accepted' | 'completed',
+    kind: 'accepted' | 'completed' | 'failed',
     title: string,
     sub: string,
     category: 'main' | 'npc' = 'main'
@@ -218,7 +218,7 @@ export function App() {
     if (questTimerRef.current !== null) clearTimeout(questTimerRef.current);
     questTimerRef.current = window.setTimeout(() => {
       setQuestBanner((cur) => (cur?.id === id ? null : cur));
-    }, kind === 'completed' ? 4200 : 3400);
+    }, kind === 'failed' ? 5200 : kind === 'completed' ? 4200 : 3400);
     window.setTimeout(() => setQuestDockPulse(false), 2200);
   };
 
@@ -1055,6 +1055,22 @@ export function App() {
       setState((s) => ({ ...s, lastCompletedBook: null }));
     }
   }, [state.lastCompletedBook, inMenu, state.started, activeBattleNode, state.activeSkirmish]);
+
+  // Play failure SFX & prominent "Görev Tamamlanamadı!" banner whenever a timed quest expires!
+  useEffect(() => {
+    if (inMenu || !state.started) return;
+    if (state.lastExpiredQuest && !activeBattleNode && !state.activeSkirmish) {
+      const ex = state.lastExpiredQuest;
+      sound.playDefeat();
+      showQuestBanner(
+        'failed',
+        ex.title,
+        `${ex.giverName} — Süresi doldu, tekrar alınamaz! (${ex.penaltySummary})`,
+        'npc'
+      );
+      setState((s) => ({ ...s, lastExpiredQuest: null }));
+    }
+  }, [state.lastExpiredQuest, inMenu, state.started, activeBattleNode, state.activeSkirmish]);
 
   // Play epic coronation fanfare when Uç Beyi Finale ceremony triggers!
   useEffect(() => {
@@ -2824,10 +2840,16 @@ export function App() {
             }}
           >
             <div className="qt-shine" />
-            <div className="qt-seal">{questBanner.kind === 'completed' ? '🏆' : '📜'}</div>
+            <div className="qt-seal">
+              {questBanner.kind === 'failed' ? '⌛' : questBanner.kind === 'completed' ? '🏆' : '📜'}
+            </div>
             <div className="qt-body">
               <span className="qt-eyebrow">
-                {questBanner.kind === 'completed' ? 'GÖREV TAMAMLANDI!' : 'YENİ GÖREV ALINDI'}
+                {questBanner.kind === 'failed'
+                  ? 'GÖREV TAMAMLANAMADI!'
+                  : questBanner.kind === 'completed'
+                    ? 'GÖREV TAMAMLANDI!'
+                    : 'YENİ GÖREV ALINDI'}
               </span>
               <strong>{questBanner.title}</strong>
               <small>{questBanner.sub}</small>

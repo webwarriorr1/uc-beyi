@@ -112,11 +112,14 @@ export function getWorldFactionEffects(state: GameState): WorldFactionMechanical
     (n) => (n.id === 'karadag_maden' || n.id === 'demirkapi_kale') && n.controlledBy === 'enemy'
   ).length;
 
-  const ahilerCityDiscountMult = ah >= 50 ? 0.85 : ah >= 20 ? 0.9 : 1.0;
+  // Low/negative relations with Ahiler & Selçuklu genuinely hurt city trade prices & Nam growth!
+  const ahilerCityDiscountMult =
+    ah >= 50 ? 0.85 : ah >= 20 ? 0.9 : ah <= -30 ? 1.24 : ah <= -10 ? 1.14 : 1.0;
   const ahilerRestHealBonus = ah >= 50 ? 10 : ah >= 20 ? 8 : 0;
-  const ahilerDailyDirlik = ah >= 50 ? 2 : 0;
+  const ahilerDailyDirlik = ah >= 50 ? 2 : ah <= -25 ? -1 : 0;
 
-  const selcukluNamMult = se >= 20 ? 1.15 : se <= -15 ? 0.9 : 1.0;
+  const selcukluNamMult =
+    se >= 20 ? 1.15 : se <= -35 ? 0.78 : se <= -15 ? 0.88 : 1.0;
   const selcukluDailyAkce = se >= 20 ? 12 : 0;
 
   const germiyanCaravanMult = ge >= 25 ? 1.2 : 1.0;
@@ -611,10 +614,11 @@ export function buildSettlementNpcDialogue(
   }
   if (npcType === 'bilge') {
     const isUnlocked = (q: GameState['quests'][number]) => {
+      if (q.failed) return false;
       if (q.accepted || q.claimed) return true;
       if (q.unlockAfterQuestId) {
         const req = state.quests.find((x) => x.id === q.unlockAfterQuestId);
-        if (req && !req.claimed) return false;
+        if (req && !req.claimed && !req.failed) return false;
       }
       if (q.minNam && state.nam < q.minNam) return false;
       if (q.minBattlesWon && state.battlesWon < q.minBattlesWon) return false;
@@ -625,12 +629,13 @@ export function buildSettlementNpcDialogue(
         (q) =>
           q.category === 'npc' &&
           q.giverNodeId === 'player_oba' &&
+          !q.failed &&
           q.accepted &&
           q.completed &&
           !q.claimed
       ) ||
       state.quests.find(
-        (q) => q.category === 'npc' && q.giverNodeId === 'player_oba' && !q.claimed && isUnlocked(q)
+        (q) => q.category === 'npc' && q.giverNodeId === 'player_oba' && !q.failed && !q.claimed && isUnlocked(q)
       );
     const bilgeChoices: DialogueChoice[] = [];
     let bilgeText =
@@ -766,12 +771,13 @@ export function buildSettlementNpcDialogue(
     };
   }
 
-  // City Lord or Tribal Bey — M&B style Progressive Quest Giver!
+  // City Lord or Tribal Bey — M&B style Progressive Quest Giver (never re-offers failed quests!)
   const isNpcQuestUnlocked = (q: GameState['quests'][number]) => {
+    if (q.failed) return false;
     if (q.accepted || q.claimed) return true;
     if (q.unlockAfterQuestId) {
       const req = state.quests.find((x) => x.id === q.unlockAfterQuestId);
-      if (req && !req.claimed) return false;
+      if (req && !req.claimed && !req.failed) return false;
     }
     if (q.minNam && state.nam < q.minNam) return false;
     if (q.minBattlesWon && state.battlesWon < q.minBattlesWon) return false;
@@ -782,13 +788,14 @@ export function buildSettlementNpcDialogue(
       (q) =>
         q.category === 'npc' &&
         q.giverNodeId === node.id &&
+        !q.failed &&
         q.kind !== 'deliver_letter' &&
         q.accepted &&
         q.completed &&
         !q.claimed
     ) ||
     state.quests.find(
-      (q) => q.category === 'npc' && q.giverNodeId === node.id && !q.claimed && isNpcQuestUnlocked(q)
+      (q) => q.category === 'npc' && q.giverNodeId === node.id && !q.failed && !q.claimed && isNpcQuestUnlocked(q)
     );
 
   // Also check if player has a delivery quest targeted AT this city!
@@ -968,7 +975,7 @@ export function buildQuestCompletionDialogue(state: GameState, q: Quest): Dialog
       break;
     case 'main_3b_companions':
       reaction =
-        `"Hekim Lokman’ın anlattıkları taşları yerine oturttu Beyim! O gece babanın mührünü ikiye bölen adamlar kuzeye kaçmış. Artık hem yoldaşlarımız güçlü hem de izimiz net — İç Bozkır’da kulak kesilmek için kendi kervanımızı yola çıkaralım!"`;
+        `"Yeni yoldaşının verdiği iz tam isabet çıktı Beyim! Yakaladığın düşman birliğinin heybesinden çıkan şifreli ulak haritası her şeyi açığa çıkardı: babanın mührünü çalan Kara Kartal ulakları İç Bozkır kervan yollarını kullanıyor! Şimdi kendi kervanımızı kurup o yollara kulak kesilme vaktidir!"`;
       break;
     case 'main_3c_caravan':
       eventVisual = 'caravan';

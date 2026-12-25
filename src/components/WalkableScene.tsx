@@ -136,6 +136,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         q.giverNodeId === node.id &&
         !q.accepted &&
         !q.claimed &&
+        !q.failed &&
         isQuestUnlocked(state, q)
     );
     if (avail) return '!';
@@ -145,11 +146,11 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
   const bilgeQuestIcon = useMemo<'!' | '?' | null>(() => {
     if (node.id !== 'player_oba') return null;
     const turnIn = state.quests.find(
-      (q) => q.category === 'npc' && q.giverNodeId === 'player_oba' && q.accepted && q.completed && !q.claimed
+      (q) => q.category === 'npc' && q.giverNodeId === 'player_oba' && q.accepted && q.completed && !q.claimed && !q.failed
     );
     if (turnIn) return '?';
     const avail = state.quests.find(
-      (q) => q.category === 'npc' && q.giverNodeId === 'player_oba' && !q.accepted && !q.claimed && isQuestUnlocked(state, q)
+      (q) => q.category === 'npc' && q.giverNodeId === 'player_oba' && !q.accepted && !q.claimed && !q.failed && isQuestUnlocked(state, q)
     );
     if (avail) return '!';
     return null;
