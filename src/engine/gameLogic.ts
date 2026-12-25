@@ -996,9 +996,9 @@ export function getDailyPassiveIncome(state: GameState): {
     kereste += 1;
   }
 
-  if (state.buildings.sur === 1) akce += 10;
-  else if (state.buildings.sur === 2) akce += 22;
-  else if (state.buildings.sur >= 3) akce += 45;
+  if (state.buildings.sur === 1) akce += 6;
+  else if (state.buildings.sur === 2) akce += 14;
+  else if (state.buildings.sur >= 3) akce += 26;
 
   for (const n of state.nodes) {
     if (n.controlledBy === 'player') {
@@ -1016,13 +1016,13 @@ export function getDailyPassiveIncome(state: GameState): {
     }
   }
 
-  if (state.tribes.bozok.tradePact) akce += 14;
+  if (state.tribes.bozok.tradePact) akce += 10;
   if (state.tribes.kizilkaya.tradePact) {
-    akce += 8;
+    akce += 6;
     demir += 1;
   }
   if (state.tribes.yaylaci.tradePact) {
-    akce += 8;
+    akce += 6;
     azik += 4;
   }
 
@@ -2879,11 +2879,17 @@ export function resolveBattleOutcome(
     next.nam += namDelta;
     next.moral = Math.min(100, next.moral + moralGain);
 
-    if (node.isBoss || Math.random() < (resultTier === 'mutlak_zafer' ? 0.48 : 0.35)) {
-      const tier = node.isBoss ? ['usta', 'efsanevi'] : ['siradan', 'usta'];
+    // Equipment drops are rare — players primarily buy quality gear at Markets!
+    const battleDropChance = node.isBoss ? 0.35 : resultTier === 'mutlak_zafer' ? 0.16 : 0.1;
+    if (Math.random() < battleDropChance) {
+      const tier: EquipmentItem['rarity'][] = node.isBoss
+        ? ['seckin', 'usta']
+        : Math.random() < 0.72
+          ? ['siradan']
+          : ['seckin'];
       const candidates = EQUIPMENT_CATALOG.filter((e) => tier.includes(e.rarity));
       if (candidates.length > 0) {
-        lootedItem = { ...candidates[Math.floor(Math.random() * candidates.length)] };
+        lootedItem = { ...candidates[Math.floor(Math.random() * candidates.length)], upgradeLevel: 0 };
         next.inventory = [...next.inventory, lootedItem];
       }
     }
@@ -3331,14 +3337,14 @@ export function unequipSlot(state: GameState, slot: 'weapon' | 'armor' | 'helmet
 export function sellInventoryItem(state: GameState, index: number): GameState {
   const item = state.inventory[index];
   if (!item) return state;
-  const sellVal = Math.round(item.value * 0.6 * (state.companions?.includes('yunus') ? 1.15 : 1));
+  const sellVal = Math.round(item.value * 0.48 * (state.companions?.includes('yunus') ? 1.15 : 1));
   const nextInv = [...state.inventory];
   nextInv.splice(index, 1);
   return syncRankAndQuests({
     ...state,
     akce: state.akce + sellVal,
     inventory: nextInv,
-    logs: addLog(state, `${item.name} satıldı (+${sellVal} Akçe).`, 'good'),
+    logs: addLog(state, `${item.name} pazarda satıldı (+${sellVal} Akçe).`, 'good'),
   });
 }
 
@@ -3357,13 +3363,13 @@ export function launchPlayerCaravan(state: GameState): GameState {
         id: `cv_${Date.now()}`,
         routeName,
         regionId,
-        dailyAkce: 18,
+        dailyAkce: 13,
         dailyAzik: 1,
         active: true,
       },
     ],
     nam: state.nam + 14,
-    logs: addLog(state, `Yeni Ticaret Kervanı yola çıktı: ${routeName} (+18 Akçe/gün)!`, 'good'),
+    logs: addLog(state, `Yeni Ticaret Kervanı yola çıktı: ${routeName} (+13 Akçe/gün)!`, 'good'),
   });
 }
 
@@ -3762,10 +3768,15 @@ export function resolveSkirmishOutcome(
       [lootedConsumable]: (curCons[lootedConsumable] || 0) + 1,
     };
 
-    if (Math.random() < (resultTier === 'mutlak_zafer' ? 0.42 : 0.3)) {
-      const candidates = EQUIPMENT_CATALOG.filter((e) => e.rarity !== 'efsanevi');
-      lootedItem = { ...candidates[Math.floor(Math.random() * candidates.length)], upgradeLevel: 0 };
-      next.inventory = [...next.inventory, lootedItem];
+    // Low equipment drop chance on skirmishes so market purchases remain vital!
+    const skirmishDropChance = resultTier === 'mutlak_zafer' ? 0.11 : 0.07;
+    if (Math.random() < skirmishDropChance) {
+      const targetRarity: EquipmentItem['rarity'] = Math.random() < 0.8 ? 'siradan' : 'seckin';
+      const candidates = EQUIPMENT_CATALOG.filter((e) => e.rarity === targetRarity);
+      if (candidates.length > 0) {
+        lootedItem = { ...candidates[Math.floor(Math.random() * candidates.length)], upgradeLevel: 0 };
+        next.inventory = [...next.inventory, lootedItem];
+      }
     }
 
     const logHead =
@@ -3862,21 +3873,41 @@ export function resolveSkirmishOutcome(
   return syncRankAndQuests(next);
 }
 
-export function getForgeCost(currentUpgradeLevel = 0): { akce: number; demir: number; kereste: number } | null {
-  if (currentUpgradeLevel >= 3) return null;
-  if (currentUpgradeLevel === 0) return { akce: 35, demir: 2, kereste: 2 };
-  if (currentUpgradeLevel === 1) return { akce: 70, demir: 4, kereste: 3 };
-  return { akce: 120, demir: 7, kereste: 5 };
+/** Max smithy (+) enhancement level allowed by Oba's Demirci Ocağı building level (0 -> 0, 1 -> +2, 2 -> +4, 3 -> +6) */
+export function getMaxForgeLevel(demirciLevel = 0): number {
+  if (demirciLevel <= 0) return 0;
+  if (demirciLevel === 1) return 2;
+  if (demirciLevel === 2) return 4;
+  return 6;
+}
+
+export function getForgeCost(
+  currentUpgradeLevel = 0,
+  demirciLevel = 3
+): { akce: number; demir: number; kereste: number } | null {
+  const maxLv = getMaxForgeLevel(demirciLevel);
+  if (currentUpgradeLevel >= maxLv || currentUpgradeLevel >= 6) return null;
+  const table: { akce: number; demir: number; kereste: number }[] = [
+    { akce: 55, demir: 2, kereste: 2 },   // 0 -> +1 (Demirci Sv.1)
+    { akce: 115, demir: 4, kereste: 3 },  // +1 -> +2 (Demirci Sv.1)
+    { akce: 210, demir: 7, kereste: 5 },  // +2 -> +3 (Demirci Sv.2)
+    { akce: 340, demir: 11, kereste: 7 }, // +3 -> +4 (Demirci Sv.2)
+    { akce: 520, demir: 16, kereste: 10 }, // +4 -> +5 (Demirci Sv.3)
+    { akce: 760, demir: 22, kereste: 14 }, // +5 -> +6 (Demirci Sv.3)
+  ];
+  return table[currentUpgradeLevel] || null;
 }
 
 export function forgeUpgradeEquipped(
   state: GameState,
   slot: 'weapon' | 'armor' | 'helmet' | 'mount'
 ): GameState {
+  if (slot === 'mount') return state;
   const item = state.equipped[slot];
   if (!item) return state;
+  const demirciLv = state.buildings.demirci || 0;
   const lv = item.upgradeLevel || 0;
-  const cost = getForgeCost(lv);
+  const cost = getForgeCost(lv, demirciLv);
   if (!cost) return state;
   if (state.akce < cost.akce || state.demir < cost.demir || state.kereste < cost.kereste) {
     return state;
@@ -3884,14 +3915,14 @@ export function forgeUpgradeEquipped(
 
   const nextLv = lv + 1;
   const baseName = item.name.replace(/\s+\+\d+$/, '');
-  const atkGain = slot === 'weapon' || slot === 'mount' ? 3 : 1;
+  const atkGain = slot === 'weapon' ? 3 : 1;
   const defGain = slot === 'armor' || slot === 'helmet' ? 3 : 1;
   const upgraded: EquipmentItem = {
     ...item,
     name: `${baseName} +${nextLv}`,
     atkBonus: item.atkBonus + atkGain,
     defBonus: item.defBonus + defGain,
-    value: Math.round(item.value * 1.25),
+    value: Math.round(item.value * 1.18),
     upgradeLevel: nextLv,
   };
 
@@ -3904,7 +3935,7 @@ export function forgeUpgradeEquipped(
     equipped: { ...state.equipped, [slot]: upgraded },
     logs: addLog(
       state,
-      `🔨 ${upgraded.name} dövülerek güçlendirildi (+${atkGain}⚔ +${defGain}🛡, +6 Nam)!`,
+      `⚒️ Demircide ${upgraded.name} dövüldü (+${atkGain}⚔ +${defGain}🛡, +6 Nam)!`,
       'good'
     ),
   });
@@ -4075,8 +4106,8 @@ export function useConsumable(state: GameState, id: ConsumableId): { state: Game
   const bonusDemir = 2 + Math.floor(Math.random() * 3);
   let extraMsg = '';
   let nextInv = [...state.inventory];
-  if (Math.random() < 0.55) {
-    const pool = EQUIPMENT_CATALOG.filter((e) => e.rarity !== 'efsanevi');
+  if (Math.random() < 0.18) {
+    const pool = EQUIPMENT_CATALOG.filter((e) => e.rarity === 'siradan' || e.rarity === 'seckin');
     const found = { ...pool[Math.floor(Math.random() * pool.length)], upgradeLevel: 0 };
     nextInv = [...nextInv, found];
     extraMsg = ` + ⚔️ ${found.name}`;

@@ -22,6 +22,7 @@ export type InteriorAction =
   | 'talk_companion'
   | 'open_divan_hall'
   | 'open_oba'
+  | 'open_smithy'
   | 'open_market'
   | 'open_recruit'
   | 'open_arena'
@@ -91,8 +92,8 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneImgRef = useRef<HTMLImageElement | null>(null);
 
-  const playerXRef = useRef(0.18);
-  const targetXRef = useRef(0.18);
+  const playerXRef = useRef(node.type === 'oba' ? 0.16 : 0.14);
+  const targetXRef = useRef(node.type === 'oba' ? 0.16 : 0.14);
   const facingRef = useRef<1 | -1>(1);
   const walkPhaseRef = useRef(0);
   const moveDirRef = useRef<-1 | 0 | 1>(0);
@@ -169,7 +170,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       return [
         {
           id: 'campfire',
-          x: 0.11,
+          x: 0.09,
           label: 'Demirkan (Kamp)',
           actionLabel: 'Dinlen & Kamp',
           action: 'open_camp',
@@ -177,7 +178,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         },
         {
           id: 'divan_otag',
-          x: 0.30,
+          x: 0.25,
           label: hasDivan ? 'Bey Otağı (📜 Divan!)' : 'Bey Otağı (Divan)',
           actionLabel: hasDivan ? '📜 Divanı Topla (!)' : '🏛️ Otağ & Fermanlar',
           hint: hasDivan
@@ -193,7 +194,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         },
         {
           id: 'oba_architect',
-          x: 0.50,
+          x: 0.41,
           label: needFirstOtag ? 'Oba Mimarı (! İlk Yapı)' : 'Oba Mimarı (İnşa)',
           actionLabel: needFirstOtag ? '🏗️ İlk Yapıyı Kur (!)' : '🔨 İnşa & Kervan',
           hint: needFirstOtag
@@ -208,8 +209,16 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
           },
         },
         {
+          id: 'oba_smithy',
+          x: 0.57,
+          label: (state.buildings.demirci || 0) > 0 ? `Demirci (Sv.${state.buildings.demirci})` : 'Demirci Ocağı',
+          actionLabel: '⚒️ Demirci & Artı (+) Bas',
+          action: 'open_smithy',
+          npc: { robeColor: '#7c2d12', trimColor: '#f97316', hasBeard: true },
+        },
+        {
           id: 'forge',
-          x: 0.70,
+          x: 0.74,
           label: (state.buildings.kisla || 0) > 0 ? `Oba Kışlası (Sv.${state.buildings.kisla})` : 'Oba Kışlası',
           actionLabel: '⚔️ Asker Topla (Sadık Er)',
           action: 'open_recruit',
@@ -217,7 +226,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         },
         {
           id: 'bilge',
-          x: 0.89,
+          x: 0.90,
           label: 'Aksakallı Dede',
           actionLabel: 'Bilge ile Konuş',
           action: 'talk_bilge',
@@ -233,7 +242,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         {
           id: 'tribe_market',
           x: unrecruitedCompanion ? 0.12 : 0.14,
-          label: 'Oba Pazarı',
+          label: 'Pazar & Takas',
           actionLabel: '🪙 Oba Pazarı',
           action: 'open_market',
           npc: { robeColor: '#78350f', trimColor: '#fbbf24', hasTurban: true },
@@ -283,9 +292,9 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
     const citySpots: Hotspot[] = [
       {
         id: 'bazaar',
-        x: hasComp ? 0.09 : 0.11,
-        label: 'Çarşı & Pazar',
-        actionLabel: '🪙 Pazar & Silah',
+        x: hasComp ? 0.11 : 0.13,
+        label: 'Pazar & Çarşı',
+        actionLabel: '🪙 Pazar & Ekipman',
         action: 'open_market',
         npc: { robeColor: '#9a3412', trimColor: '#fbbf24', hasTurban: true },
       },
@@ -349,7 +358,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       }
     );
     return citySpots;
-  }, [node, state.tribes, state.buildings.otag, state.buildings.kisla, state.activeConstructions, state.pendingDivan, lordQuestIcon, bilgeQuestIcon, unrecruitedCompanion]);
+  }, [node, state.tribes, state.buildings.otag, state.buildings.kisla, state.buildings.demirci, state.activeConstructions, state.pendingDivan, lordQuestIcon, bilgeQuestIcon, unrecruitedCompanion]);
 
   const hotspotsRef = useRef(hotspots);
   hotspotsRef.current = hotspots;
@@ -424,13 +433,13 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       ];
       bgCiviliansRef.current = [
         // Quiet elder waiting peacefully on the far left
-        { x: 0.065, yOffset: -22, scale: 0.92, facing: 1, robe: '#68584a', trim: '#e6dbc7', hasBeard: true, hasTurban: true, prop: 'staff' },
-        // Pair 1: Two oba villagers talking gently in the wide open gap (between Oba Mimarı 0.50 and Kışla 0.70)
-        { x: 0.578, yOffset: -22, scale: 0.95, facing: 1, robe: '#556940', trim: '#ece0cb', pairId: 1, pairSlot: 0 },
-        { x: 0.608, yOffset: -21, scale: 0.95, facing: -1, robe: '#8c5238', trim: '#f0dec0', isFemale: true, prop: 'basket', pairId: 1, pairSlot: 1 },
+        { x: 0.045, yOffset: -22, scale: 0.92, facing: 1, robe: '#68584a', trim: '#e6dbc7', hasBeard: true, hasTurban: true, prop: 'staff' },
+        // Pair 1: Two oba villagers talking gently in open gap (between Demirci 0.57 and Kışla 0.74)
+        { x: 0.642, yOffset: -22, scale: 0.95, facing: 1, robe: '#556940', trim: '#ece0cb', pairId: 1, pairSlot: 0 },
+        { x: 0.672, yOffset: -21, scale: 0.95, facing: -1, robe: '#8c5238', trim: '#f0dec0', isFemale: true, prop: 'basket', pairId: 1, pairSlot: 1 },
         // Pair 2: Two Turkmen women chatting near the right yurts
-        { x: 0.932, yOffset: -22, scale: 0.93, facing: 1, robe: '#7a4451', trim: '#ece0cb', isFemale: true, prop: 'jug', pairId: 2, pairSlot: 0 },
-        { x: 0.958, yOffset: -21, scale: 0.92, facing: -1, robe: '#94693d', trim: '#f0dec0', isFemale: true, pairId: 2, pairSlot: 1 },
+        { x: 0.94, yOffset: -22, scale: 0.93, facing: 1, robe: '#7a4451', trim: '#ece0cb', isFemale: true, prop: 'jug', pairId: 2, pairSlot: 0 },
+        { x: 0.966, yOffset: -21, scale: 0.92, facing: -1, robe: '#94693d', trim: '#f0dec0', isFemale: true, pairId: 2, pairSlot: 1 },
       ];
     }
   }, [node.type, node.id, state.rank, state.activeConstructions, unrecruitedCompanion]);
@@ -735,11 +744,11 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         drawSparringVignette(ctx, worldW * (hasCompCity ? 0.29 : 0.355), groundY - 22, t, 1.04, '#1e3a8a');
         drawCookingVignette(ctx, worldW * (hasCompCity ? 0.57 : 0.68), groundY - 22, t, 1.02);
       } else if (node.type === 'oba') {
-        // Oba hotspots are at 0.11, 0.30, 0.50, 0.70, 0.89 -> open gaps at 0.205, 0.402, 0.796!
+        // Oba hotspots are at 0.09, 0.25, 0.41, 0.57, 0.74, 0.90 -> open gaps at 0.17, 0.33, 0.49, 0.82!
         const hasActiveBuild = (state.activeConstructions?.length || 0) > 0;
-        drawCookingVignette(ctx, worldW * 0.205, groundY - 22, t, 1.04);
-        drawConstructionVignette(ctx, worldW * 0.402, groundY - 22, t, 1.04, hasActiveBuild);
-        drawSparringVignette(ctx, worldW * 0.796, groundY - 22, t, 1.04, '#991b1b');
+        drawCookingVignette(ctx, worldW * 0.17, groundY - 22, t, 1.04);
+        drawConstructionVignette(ctx, worldW * 0.33, groundY - 22, t, 1.04, hasActiveBuild);
+        drawSparringVignette(ctx, worldW * 0.82, groundY - 22, t, 1.04, '#991b1b');
       } else {
         // Tribe hotspots: without comp (0.14, 0.34, 0.58, 0.85), with comp (0.12, 0.28, 0.45, 0.64, 0.85)
         const hasCompTribe = hotspotsRef.current.length >= 5;

@@ -115,6 +115,7 @@ import {
   QuestSheet,
   RankUpModal,
   RecruitSheet,
+  SmithySheet,
   SquadSheet,
   StatInfoModal,
   StrongholdManageSheet,
@@ -141,7 +142,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 
-type ActiveSheet = null | 'oba' | 'divan_hall' | 'squad' | 'character' | 'inventory' | 'market' | 'recruit' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu' | 'arena' | 'stronghold';
+type ActiveSheet = null | 'oba' | 'divan_hall' | 'smithy' | 'squad' | 'character' | 'inventory' | 'market' | 'recruit' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu' | 'arena' | 'stronghold';
 
 const TIME_LABELS: Record<GameState['timeOfDay'], string> = {
   sabah: 'Sabah',
@@ -171,7 +172,7 @@ export function App() {
   const [characterInitialTab, setCharacterInitialTab] = useState<'overview' | 'relations' | 'lands' | 'glossary'>('overview');
   const [questInitialTab, setQuestInitialTab] = useState<'main' | 'npc' | 'done' | 'log'>('main');
   const [squadInitialTab, setSquadInitialTab] = useState<'troops' | 'companions' | 'ascension'>('troops');
-  const [marketInitialTab, setMarketInitialTab] = useState<'trade' | 'gear'>('trade');
+  const [marketInitialTab, setMarketInitialTab] = useState<'trade' | 'gear' | 'sell'>('trade');
   const [activeMarch, setActiveMarch] = useState<ActiveMarch | null>(null);
   const marchTimerRef = React.useRef<number | null>(null);
   const clearMarchTimer = () => {
@@ -602,6 +603,7 @@ export function App() {
     if (!insideNode) return;
     if (action === 'open_oba') setSheet('oba');
     else if (action === 'open_divan_hall') setSheet('divan_hall');
+    else if (action === 'open_smithy') setSheet('smithy');
     else if (action === 'open_market') {
       setMarketInitialTab('trade');
       setSheet('market');
@@ -1697,12 +1699,39 @@ export function App() {
                     {selectedNode.id === currentNode.id && !inOpenField ? (
                       <>
                         {selectedNode.walkable && (
-                          <button
-                            className="btn-primary full"
-                            onClick={() => handleEnterNode(selectedNode.id)}
-                          >
-                            <DoorOpen size={15} /> {selectedNode.name} İçine Gir & Gez
-                          </button>
+                          <>
+                            <button
+                              className="btn-primary full"
+                              onClick={() => handleEnterNode(selectedNode.id)}
+                            >
+                              <DoorOpen size={15} /> {selectedNode.name} İçine Gir & Gez
+                            </button>
+                            {(selectedNode.type === 'city' || selectedNode.type === 'tribe') && (
+                              <button
+                                className="btn-secondary"
+                                onClick={() => {
+                                  sound.playTabSwitch();
+                                  setSelectedNodeId(null);
+                                  setMarketInitialTab('trade');
+                                  setSheet('market');
+                                }}
+                              >
+                                🪙 Pazar
+                              </button>
+                            )}
+                            {selectedNode.type === 'oba' && (
+                              <button
+                                className="btn-secondary"
+                                onClick={() => {
+                                  sound.playTabSwitch();
+                                  setSelectedNodeId(null);
+                                  setSheet('smithy');
+                                }}
+                              >
+                                ⚒️ Demirci
+                              </button>
+                            )}
+                          </>
                         )}
                         {!selectedNode.walkable && selectedNode.controlledBy === 'player' && selectedNode.id !== 'player_oba' && (
                           <>
@@ -1938,13 +1967,38 @@ export function App() {
                   <span>⛺ Açık Arazi — Kamp Kur & Avlan</span>
                 </button>
               ) : currentNode.walkable ? (
-                <button
-                  className="btn-enter-place"
-                  onClick={() => handleEnterNode(currentNode.id)}
-                >
-                  <DoorOpen size={16} />
-                  <span>{currentNode.name} İçine Gir & Gez</span>
-                </button>
+                <>
+                  <button
+                    className="btn-enter-place"
+                    onClick={() => handleEnterNode(currentNode.id)}
+                  >
+                    <DoorOpen size={16} />
+                    <span>{currentNode.name} İçine Gir & Gez</span>
+                  </button>
+                  {(currentNode.type === 'city' || currentNode.type === 'tribe') && (
+                    <button
+                      className="btn-quick-market"
+                      onClick={() => {
+                        sound.playTabSwitch();
+                        setMarketInitialTab('trade');
+                        setSheet('market');
+                      }}
+                    >
+                      🪙 Pazar
+                    </button>
+                  )}
+                  {currentNode.type === 'oba' && (
+                    <button
+                      className="btn-quick-market"
+                      onClick={() => {
+                        sound.playTabSwitch();
+                        setSheet('smithy');
+                      }}
+                    >
+                      ⚒️ Demirci
+                    </button>
+                  )}
+                </>
               ) : currentNode.controlledBy === 'player' && currentNode.id !== 'player_oba' ? (
                 <button
                   className="btn-enter-place conquered-btn"
@@ -2260,11 +2314,27 @@ export function App() {
                 kind: 'caravan',
                 title: 'Ticaret Kervanı Yola Çıkıyor',
                 subtitle: 'ANADOLU KERVAN HATTI',
-                resultHint: '🐪 Kervan hazırlandı (+18 Akçe/gün pasif gelir!)',
+                resultHint: '🐪 Kervan hazırlandı (+13 Akçe/gün pasif gelir!)',
                 durationMs: 2400,
                 onComplete: () => setState((s) => launchPlayerCaravan(s)),
               });
             }}
+            onOpenSmithy={() => {
+              sound.playTabSwitch();
+              setSheet('smithy');
+            }}
+            onClose={() => setSheet(null)}
+          />
+        )}
+
+        {sheet === 'smithy' && (
+          <SmithySheet
+            state={state}
+            onForgeUpgrade={(slot) => {
+              sound.playBuild();
+              setState((s) => forgeUpgradeEquipped(s, slot));
+            }}
+            onOpenOba={() => setSheet('oba')}
             onClose={() => setSheet(null)}
           />
         )}
@@ -2342,12 +2412,6 @@ export function App() {
         {sheet === 'inventory' && (
           <InventorySheet
             state={state}
-            canSellHere={
-              currentNode.type === 'city' ||
-              currentNode.type === 'caravanserai' ||
-              currentNode.type === 'tribe' ||
-              currentNode.type === 'oba'
-            }
             onEquip={(itemId) => {
               sound.playEquip();
               setState((s) => equipItem(s, itemId));
@@ -2355,10 +2419,6 @@ export function App() {
             onUnequip={(slot) => {
               sound.playClick();
               setState((s) => unequipSlot(s, slot));
-            }}
-            onForgeUpgrade={(slot) => {
-              sound.playBuild();
-              setState((s) => forgeUpgradeEquipped(s, slot));
             }}
             onUseConsumable={(cid) => {
               if (cid === 'sandik') sound.playVictory();
@@ -2371,10 +2431,6 @@ export function App() {
                 return res.state;
               });
               return feedbackMsg || 'Kullanıldı!';
-            }}
-            onSellItem={(idx) => {
-              sound.playCoin();
-              setState((s) => sellInventoryItem(s, idx));
             }}
             onClose={() => setSheet(null)}
           />
@@ -2425,6 +2481,10 @@ export function App() {
               const price = Math.round(item.value * discount);
               setState((s) => buyEquipment(s, item, discount));
               flashSaveToast(`🪙 ⚔️ ${item.name} satın alındı (-${price} Akçe)`, 2600);
+            }}
+            onSellItem={(idx) => {
+              sound.playCoin();
+              setState((s) => sellInventoryItem(s, idx));
             }}
             onClose={() => setSheet(null)}
           />

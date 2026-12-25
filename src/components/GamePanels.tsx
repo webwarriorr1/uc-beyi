@@ -10,6 +10,7 @@ import {
   DIFFICULTY_DEFS,
   EMPTY_CONSUMABLES,
   EQUIPMENT_CATALOG,
+  EQUIPMENT_QUALITY_META,
   GARRISON_SPECS,
   getRankDef,
   getRankIndex,
@@ -33,6 +34,7 @@ import {
   getDirlikEffects,
   getEffectiveRecruitCost,
   getForgeCost,
+  getMaxForgeLevel,
   getObaStageName,
   getPromotableSoldiersCount,
   getRankedRecruitChance,
@@ -596,7 +598,7 @@ export const UcBeyiFinaleModal: React.FC<{
                 <li>🪙 <strong>+400 Akçe</strong> Uç Beyliği Cülus Hazinesi & <strong>Dirlik 100</strong></li>
                 <li>🤝 Tüm Türkmen obaları önünde diz çöktü (<strong>+20 İlişki</strong> tüm obalarla)</li>
                 <li>👑 <strong>Saltanat Hilali</strong> büyük savaş taktiği & <strong>Bey Kuğu Zırhı</strong> (Efsanevi)</li>
-                <li>🚩 Artık şehirlerde ve obalarda <strong>«Ulu Uç Beyim»</strong> olarak anılacak, günlük <strong>+60 Akçe</strong> vergi alacaksın</li>
+                <li>🚩 Artık şehirlerde ve obalarda <strong>«Ulu Uç Beyim»</strong> olarak anılacak, günlük <strong>+35 Akçe</strong> vergi alacaksın</li>
               </ul>
             </div>
 
@@ -1418,8 +1420,9 @@ export const ObaSheet: React.FC<{
   state: GameState;
   onUpgrade: (id: BuildingId) => void;
   onLaunchCaravan: () => void;
+  onOpenSmithy?: () => void;
   onClose: () => void;
-}> = ({ state, onUpgrade, onLaunchCaravan, onClose }) => {
+}> = ({ state, onUpgrade, onLaunchCaravan, onOpenSmithy, onClose }) => {
   const income = getDailyPassiveIncome(state);
   const upkeep = getDailyUpkeep(state);
   const caravans = state.caravans || [];
@@ -1487,7 +1490,7 @@ export const ObaSheet: React.FC<{
                   <strong>Kendi Ticaret Kervanların ({caravans.length}/{MAX_CARAVANS})</strong>
                   <small>
                     {canLaunchCaravan
-                      ? `Her kervan günlük +${yunusActive ? 23 : 18} Akçe & +1 Azık getirir${yunusActive ? ' (Yunus +%25!)' : ''}`
+                      ? `Her kervan günlük +${yunusActive ? 16 : 13} Akçe & +1 Azık getirir${yunusActive ? ' (Yunus +%25!)' : ''}`
                       : '🔒 Oba Beyi (360 Nam, 350 Akçe, 3 Oba Yapı) rütbesine yükselince kervan kurabilirsin!'}
                   </small>
                 </div>
@@ -1606,9 +1609,189 @@ export const ObaSheet: React.FC<{
                 ) : (
                   <p className="item-desc done-text"><Check size={14} /> Azami seviyede!</p>
                 )}
+                {bid === 'demirci' && lv > 0 && onOpenSmithy && (
+                  <div className="item-foot" style={{ marginTop: 4 }}>
+                    <small className="pos">⚒️ Artı Basma Sınırı: Azami +{getMaxForgeLevel(lv)}</small>
+                    <button className="btn-sm secondary" onClick={onOpenSmithy}>
+                      ⚒️ Demircide Artı (+) Bas
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 3C. DEDICATED SMITHY SHEET (DEMİRCİ OCAĞI — YALNIZCA BURADA ARTI (+) BASILIR!) ---------- */
+export const SmithySheet: React.FC<{
+  state: GameState;
+  onForgeUpgrade: (slot: 'weapon' | 'armor' | 'helmet') => void;
+  onOpenOba?: () => void;
+  onClose: () => void;
+}> = ({ state, onForgeUpgrade, onOpenOba, onClose }) => {
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const demirciLv = state.buildings.demirci || 0;
+  const maxForgeLv = getMaxForgeLevel(demirciLv);
+
+  const forgeSlots: { key: 'armor' | 'helmet' | 'weapon'; label: string; icon: string; gainText: string }[] = [
+    { key: 'armor', label: 'Gövde Zırhı', icon: '🛡️', gainText: '+3🛡 +1⚔' },
+    { key: 'helmet', label: 'Miğfer / Tolga', icon: '🪖', gainText: '+3🛡 +1⚔' },
+    { key: 'weapon', label: 'Silah', icon: '⚔️', gainText: '+3⚔ +1🛡' },
+  ];
+
+  const nextCapNeededBuildingLv = (curPlus: number): number | null => {
+    if (curPlus >= 6) return null;
+    if (curPlus < 2) return 1;
+    if (curPlus < 4) return 2;
+    return 3;
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-header">
+          <div>
+            <div className="eyebrow">OBA DEMİRCİ OCAĞI • ZIRH & SİLAH GELİŞTİRME</div>
+            <h2>⚒️ Demirci & Artı (+) Basma</h2>
+          </div>
+          <div className="sheet-header-right">
+            <span className="sheet-akce-pill">🪙 {state.akce}</span>
+            <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+          </div>
+        </div>
+
+        <div className="sheet-treasury-strip">
+          <span>🪙 Akçe: <strong>{state.akce}</strong></span>
+          <span>⛓️ Demir: <strong>{state.demir}</strong></span>
+          <span>🪵 Kereste: <strong>{state.kereste}</strong></span>
+        </div>
+
+        <div className="smithy-cap-bar">
+          <div>
+            <span>Demirci Ocağı Seviyesi</span>
+            <strong>⚒️ Sv. {demirciLv}/3 {demirciLv > 0 ? `— ${BUILDINGS.demirci.levels[demirciLv - 1].title}` : '— Kurulmadı'}</strong>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <span>Azami Artı Sınırı</span>
+            <strong className={maxForgeLv > 0 ? 'pos' : 'neg'}>
+              {maxForgeLv > 0 ? `Azami +${maxForgeLv}` : 'Kilitli (+0)'}
+            </strong>
+          </div>
+        </div>
+
+        <div className="info-note" style={{ fontSize: 11 }}>
+          ⚒️ Artı (+) basma yalnızca <strong>Demirci Ocağı</strong>’nda yapılır. Demirci binasını yükselttikçe ulaşabileceğin azami seviye artar: <strong>Sv.1 → +2</strong> • <strong>Sv.2 → +4</strong> • <strong>Sv.3 → +6</strong>.
+        </div>
+
+        {feedback && <div className="res-highlight good feedback-pop">{feedback}</div>}
+
+        <div className="scroll-list">
+          {demirciLv === 0 ? (
+            <div className="item-card ready-card">
+              <div className="item-head">
+                <div className="item-title">
+                  <BuildingArtwork id="demirci" level={0} />
+                  <div>
+                    <strong>Demirci Ocağı Henüz Kurulmadı</strong>
+                    <small>Zırhlarına ve silahlarına artı (+) basmak için önce Oba Mimarı’ndan Demirci Ocağı (Sv.1) inşa etmelisin.</small>
+                  </div>
+                </div>
+              </div>
+              {onOpenOba && (
+                <button
+                  className="btn-primary full"
+                  onClick={() => {
+                    sound.playClick();
+                    onOpenOba();
+                  }}
+                >
+                  🔨 Oba Mimarı’na Git & Demirci Kur
+                </button>
+              )}
+            </div>
+          ) : (
+            forgeSlots.map(({ key, label, icon, gainText }) => {
+              const it = state.equipped[key];
+              if (!it) {
+                return (
+                  <div key={key} className="item-card compact" style={{ opacity: 0.72 }}>
+                    <div className="item-head">
+                      <div>
+                        <strong>{icon} {label} — Kuşanılmamış</strong>
+                        <small>Geliştirmek için önce Envanter’den bir {label.toLocaleLowerCase('tr-TR')} kuşan.</small>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+
+              const curPlus = it.upgradeLevel || 0;
+              const qMeta = EQUIPMENT_QUALITY_META[it.rarity] || EQUIPMENT_QUALITY_META.siradan;
+              const cost = getForgeCost(curPlus, demirciLv);
+              const neededDemirci = nextCapNeededBuildingLv(curPlus);
+              const cappedByBuilding = !cost && curPlus < 6 && neededDemirci !== null;
+              const canAfford =
+                !!cost &&
+                state.akce >= cost.akce &&
+                state.demir >= cost.demir &&
+                state.kereste >= cost.kereste;
+
+              return (
+                <div key={key} className={`item-card rarity-${it.rarity}`}>
+                  <div className="item-head">
+                    <div>
+                      <div className="eq-title-row">
+                        <strong>{icon} {it.name}</strong>
+                        <span
+                          className="eq-quality-badge"
+                          style={{ color: qMeta.color, background: qMeta.bg, borderColor: qMeta.color }}
+                        >
+                          {qMeta.stars} {qMeta.label}
+                        </span>
+                      </div>
+                      <small>
+                        {label} • Mevcut: <strong>+{it.atkBonus}⚔ +{it.defBonus}🛡</strong> • Geliştirme: <strong>+{curPlus} / +{maxForgeLv}</strong>
+                      </small>
+                    </div>
+                    <span className="lv-pill">+{curPlus}</span>
+                  </div>
+
+                  {cost ? (
+                    <div className="item-foot" style={{ marginTop: 6 }}>
+                      <div className="cost-row">
+                        <span className={state.akce < cost.akce ? 'lack' : ''}>🪙 {cost.akce}</span>
+                        <span className={state.demir < cost.demir ? 'lack' : ''}>⛓️ {cost.demir}</span>
+                        <span className={state.kereste < cost.kereste ? 'lack' : ''}>🪵 {cost.kereste}</span>
+                        <span className="pos">({gainText})</span>
+                      </div>
+                      <button
+                        className="btn-sm primary"
+                        disabled={!canAfford}
+                        onClick={() => {
+                          onForgeUpgrade(key);
+                          setFeedback(`⚒️ ${it.name.replace(/\s+\+\d+$/, '')} +${curPlus + 1} seviyesine dövüldü (${gainText})!`);
+                        }}
+                      >
+                        ⚒️ +{curPlus + 1} Bas
+                      </button>
+                    </div>
+                  ) : cappedByBuilding ? (
+                    <div className="res-highlight warn" style={{ fontSize: 11, marginTop: 6 }}>
+                      🔒 <strong>+{curPlus + 1}</strong> için Oba Mimarı’ndan <strong>Demirci Ocağı Sv.{neededDemirci}</strong> inşa etmelisin!
+                    </div>
+                  ) : (
+                    <p className="item-desc done-text" style={{ marginTop: 4 }}>
+                      ★ Azami +6 ustalığa ulaştı!
+                    </p>
+                  )}
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
     </div>
@@ -2232,16 +2415,17 @@ export const SquadSheet: React.FC<{
 };
 
 /* ---------- 5. MARKET, TRADE & RECRUIT SHEET ---------- */
-/* ---------- 5A. MARKET SHEET (PAZAR & SİLAH/ZIRH — ASKER ALMADAN AYRI!) ---------- */
+/* ---------- 5A. MARKET SHEET (PAZAR, EKİPMAN & SAT — ASKER ALMADAN AYRI!) ---------- */
 export const MarketSheet: React.FC<{
   state: GameState;
   node: MapNode;
-  initialTab?: 'trade' | 'gear';
+  initialTab?: 'trade' | 'gear' | 'sell';
   onBuySupply: (kind: 'azik' | 'demir' | 'kereste', amount: number, cost: number) => void;
   onBuyGood: (id: TradeGoodId, price: number) => void;
   onSellGood: (id: TradeGoodId, price: number) => void;
   onBuyConsumable: (id: ConsumableId, discount: number) => void;
   onBuyEquip: (item: EquipmentItem, discount: number) => void;
+  onSellItem: (index: number) => void;
   onClose: () => void;
 }> = ({
   state,
@@ -2252,22 +2436,26 @@ export const MarketSheet: React.FC<{
   onSellGood,
   onBuyConsumable,
   onBuyEquip,
+  onSellItem,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'trade' | 'gear'>(initialTab);
+  const [tab, setTab] = useState<'trade' | 'gear' | 'sell'>(initialTab);
+  const [equipCat, setEquipCat] = useState<'weapon' | 'armor' | 'mount'>('weapon');
   const [marketFeedback, setMarketFeedback] = useState<{ msg: string; kind: 'buy' | 'sell'; key: number } | null>(null);
   const tribe = node.tribeId ? state.tribes[node.tribeId] : null;
   const yunusActive = state.companions?.includes('yunus');
   const rankDef = getRankDef(state.rank);
   const ahilerCityMult =
     node.type === 'city' ? getWorldFactionEffects(state).ahilerCityDiscountMult : 1.0;
-  const discount =
-    (tribe?.tradePact ? 0.82 : 1.0) *
-    (yunusActive ? 0.88 : 1.0) *
+  const rawDiscount =
+    (tribe?.tradePact ? 0.86 : 1.0) *
+    (yunusActive ? 0.9 : 1.0) *
     (1 - rankDef.marketDiscount) *
-    (state.activeDecree?.id === 'kervan_koruma' ? 0.85 : 1.0) *
-    (state.beylikTraits?.includes('kervan_ittifaki') ? 0.9 : 1.0) *
+    (state.activeDecree?.id === 'kervan_koruma' ? 0.88 : 1.0) *
+    (state.beylikTraits?.includes('kervan_ittifaki') ? 0.92 : 1.0) *
     ahilerCityMult;
+  // Cap stacked discounts so high-tier equipment & supplies never become trivially cheap
+  const discount = Math.max(0.68, rawDiscount);
   const sellBonus = yunusActive ? 1.15 : 1.0;
   const { used: cargoUsed, cap: cargoCap } = getCargoWeightAndCap(state);
   const cargoFull = cargoUsed + 2 > cargoCap;
@@ -2279,6 +2467,17 @@ export const MarketSheet: React.FC<{
       setMarketFeedback((cur) => (cur?.key === key ? null : cur));
     }, 2600);
   };
+
+  const filteredGear = EQUIPMENT_CATALOG.filter((item) => {
+    if (equipCat === 'weapon') return item.slot === 'weapon';
+    if (equipCat === 'armor') return item.slot === 'armor' || item.slot === 'helmet';
+    return item.slot === 'mount';
+  }).sort((a, b) => a.value - b.value);
+
+  const ownedCargoEntries = (Object.keys(TRADE_GOODS) as TradeGoodId[])
+    .map((gid) => ({ gid, qty: state.cargo[gid], def: TRADE_GOODS[gid] }))
+    .filter((x) => x.qty > 0);
+  const sellableCount = state.inventory.length + ownedCargoEntries.length;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -2294,10 +2493,12 @@ export const MarketSheet: React.FC<{
           </div>
         </div>
 
-        <div className="sheet-treasury-strip">
-          <span>🪙 Hazinen: <strong>{state.akce} Akçe</strong></span>
-          <span>🎒 Yük: <strong>{cargoUsed}/{cargoCap}</strong></span>
-          <span>🍞 Azık: <strong>{state.azik}</strong></span>
+        <div className="sheet-treasury-strip market-res-strip">
+          <span>🪙 <strong>{state.akce}</strong></span>
+          <span>🪵 <strong>{state.kereste}</strong></span>
+          <span>⛓️ <strong>{state.demir}</strong></span>
+          <span>🍞 <strong>{state.azik}</strong></span>
+          <span>🎒 <strong>{cargoUsed}/{cargoCap}</strong></span>
         </div>
 
         {marketFeedback && (
@@ -2311,13 +2512,19 @@ export const MarketSheet: React.FC<{
             className={tab === 'trade' ? 'active' : ''}
             onClick={() => { if (tab !== 'trade') { sound.playTabSwitch(); setTab('trade'); } }}
           >
-            <Coins size={14} /> Pazar & Kitaplar
+            <Coins size={13} /> Pazar & Kitap
           </button>
           <button
             className={tab === 'gear' ? 'active' : ''}
             onClick={() => { if (tab !== 'gear') { sound.playTabSwitch(); setTab('gear'); } }}
           >
-            <Sparkles size={14} /> Silah & Zırh
+            <Sparkles size={13} /> Ekipman
+          </button>
+          <button
+            className={tab === 'sell' ? 'active' : ''}
+            onClick={() => { if (tab !== 'sell') { sound.playTabSwitch(); setTab('sell'); } }}
+          >
+            💰 Sat ({sellableCount})
           </button>
         </div>
 
@@ -2326,9 +2533,9 @@ export const MarketSheet: React.FC<{
             <div className="section-label">Temel İhtiyaçlar</div>
             <div className="supply-row">
               {(() => {
-                const pAzik = Math.round(20 * discount);
-                const pKer = Math.round(26 * discount);
-                const pDem = Math.round(32 * discount);
+                const pAzik = Math.round(26 * discount);
+                const pKer = Math.round(34 * discount);
+                const pDem = Math.round(42 * discount);
                 return (
                   <>
                     <button
@@ -2534,30 +2741,160 @@ export const MarketSheet: React.FC<{
 
         {tab === 'gear' && (
           <div key="gear" className="scroll-list tab-pane-anim">
-            {EQUIPMENT_CATALOG.filter((e) => e.rarity !== 'efsanevi').map((item) => {
-              const price = Math.round(item.value * discount);
-              return (
-                <div key={item.id} className="item-card">
-                  <div className="item-head">
-                    <div>
-                      <strong>{item.name}</strong>
-                      <small>+{item.atkBonus} Saldırı • +{item.defBonus} Zırh</small>
+            <div className="equip-subtabs">
+              <button
+                className={equipCat === 'weapon' ? 'active' : ''}
+                onClick={() => { if (equipCat !== 'weapon') { sound.playTabSwitch(); setEquipCat('weapon'); } }}
+              >
+                ⚔️ Silah
+              </button>
+              <button
+                className={equipCat === 'armor' ? 'active' : ''}
+                onClick={() => { if (equipCat !== 'armor') { sound.playTabSwitch(); setEquipCat('armor'); } }}
+              >
+                🛡️ Zırh
+              </button>
+              <button
+                className={equipCat === 'mount' ? 'active' : ''}
+                onClick={() => { if (equipCat !== 'mount') { sound.playTabSwitch(); setEquipCat('mount'); } }}
+              >
+                🐎 At
+              </button>
+            </div>
+
+            <div key={equipCat} className="tab-pane-anim" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {filteredGear.map((item) => {
+                const price = Math.round(item.value * discount);
+                const qMeta = EQUIPMENT_QUALITY_META[item.rarity] || EQUIPMENT_QUALITY_META.siradan;
+                const slotTag =
+                  item.slot === 'helmet'
+                    ? 'Miğfer'
+                    : item.slot === 'armor'
+                      ? 'Gövde Zırhı'
+                      : item.slot === 'weapon'
+                        ? 'Silah'
+                        : 'Savaş Atı';
+                return (
+                  <div key={item.id} className={`item-card rarity-${item.rarity}`}>
+                    <div className="item-head">
+                      <div>
+                        <div className="eq-title-row">
+                          <strong>{item.name}</strong>
+                          <span
+                            className="eq-quality-badge"
+                            style={{ color: qMeta.color, background: qMeta.bg, borderColor: qMeta.color }}
+                          >
+                            {qMeta.stars} {qMeta.label}
+                          </span>
+                        </div>
+                        <small>
+                          {slotTag} •{' '}
+                          {item.atkBonus > 0 ? `+${item.atkBonus}⚔ ` : ''}
+                          {item.defBonus > 0 ? `+${item.defBonus}🛡 ` : ''}
+                          {item.moraleBonus > 0 ? `+${item.moraleBonus}🔥` : ''}
+                        </small>
+                      </div>
+                      <button
+                        className="btn-sm primary"
+                        disabled={state.akce < price}
+                        onClick={() => {
+                          onBuyEquip(item, discount);
+                          pushFeedback(`✓ ${item.name} (${qMeta.label}) satın alındı (-${price}🪙)`);
+                        }}
+                      >
+                        Al {price}🪙
+                      </button>
                     </div>
-                    <button
-                      className="btn-sm primary"
-                      disabled={state.akce < price}
-                      onClick={() => {
-                        onBuyEquip(item, discount);
-                        pushFeedback(`✓ ⚔️ ${item.name} satın alındı (-${price}🪙) • Envantere eklendi!`);
-                      }}
-                    >
-                      Al {price}🪙
-                    </button>
+                    <p className="item-desc">{item.description}</p>
                   </div>
-                  <p className="item-desc">{item.description}</p>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {tab === 'sell' && (
+          <div key="sell" className="scroll-list tab-pane-anim">
+            <div className="info-note" style={{ fontSize: 11 }}>
+              💰 Ekipman ve ticaret malları yalnızca pazarlardaki bu <strong>Sat</strong> sekmesinden satılabilir.
+              {yunusActive ? ' (Tüccar Yunus +%15 satış kârı aktif!)' : ''}
+            </div>
+
+            <div className="section-label">Heybedeki Ekipmanlar ({state.inventory.length})</div>
+            {state.inventory.length === 0 ? (
+              <p className="empty-msg">Heybende satılacak yedek silah, zırh veya at yok. Kuşandığın eşyayı satmak için önce Envanter’den çıkar.</p>
+            ) : (
+              state.inventory.map((item, idx) => {
+                const sellVal = Math.round(item.value * 0.48 * sellBonus);
+                const qMeta = EQUIPMENT_QUALITY_META[item.rarity] || EQUIPMENT_QUALITY_META.siradan;
+                return (
+                  <div key={`${item.id}_${idx}`} className={`item-card compact rarity-${item.rarity}`}>
+                    <div className="item-head">
+                      <div>
+                        <div className="eq-title-row">
+                          <strong>{item.name}</strong>
+                          <span
+                            className="eq-quality-badge"
+                            style={{ color: qMeta.color, background: qMeta.bg, borderColor: qMeta.color }}
+                          >
+                            {qMeta.stars} {qMeta.label}
+                          </span>
+                        </div>
+                        <small>
+                          +{item.atkBonus}⚔ +{item.defBonus}🛡
+                          {item.moraleBonus > 0 ? ` +${item.moraleBonus}🔥` : ''} • Ağırlık: {item.weight}
+                        </small>
+                      </div>
+                      <button
+                        className="btn-sm primary"
+                        onClick={() => {
+                          onSellItem(idx);
+                          pushFeedback(`💰 ${item.name} satıldı (+${sellVal}🪙)`, 'sell');
+                        }}
+                      >
+                        Sat +{sellVal}🪙
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+
+            {node.marketPrices && (
+              <>
+                <div className="section-label">Heybedeki Ticaret Malları ({ownedCargoEntries.length})</div>
+                {ownedCargoEntries.length === 0 ? (
+                  <p className="empty-msg">Heybende satılacak ticaret yükü yok.</p>
+                ) : (
+                  ownedCargoEntries.map(({ gid, qty, def }) => {
+                    const rawPrice = node.marketPrices?.[gid] || def.basePrice;
+                    const sellPrice = Math.round(rawPrice * 0.94 * sellBonus);
+                    return (
+                      <div key={gid} className="item-card compact">
+                        <div className="item-head">
+                          <div className="item-title">
+                            <span className="emoji">{def.icon}</span>
+                            <div>
+                              <strong>{def.name} ×{qty}</strong>
+                              <small>Bu pazardaki alış fiyatı: {sellPrice}🪙</small>
+                            </div>
+                          </div>
+                          <button
+                            className="btn-sm primary"
+                            onClick={() => {
+                              onSellGood(gid, sellPrice);
+                              pushFeedback(`💰 1x ${def.name} satıldı (+${sellPrice}🪙)`, 'sell');
+                            }}
+                          >
+                            1 Sat +{sellPrice}🪙
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </>
+            )}
           </div>
         )}
       </div>
@@ -2868,10 +3205,10 @@ export const DiplomacySheet: React.FC<{
               const tNode = state.nodes.find((n) => n.id === t.nodeId);
               const pactShort =
                 tid === 'bozok'
-                  ? '+14🪙/gün'
+                  ? '+10🪙/gün'
                   : tid === 'kizilkaya'
-                    ? '+8🪙 +1⛓️/gün'
-                    : '+8🪙 +4🍞/gün';
+                    ? '+6🪙 +1⛓️/gün'
+                    : '+6🪙 +4🍞/gün';
 
               return (
                 <div
@@ -2972,24 +3309,18 @@ export const DiplomacySheet: React.FC<{
   );
 };
 
-/* ---------- 8. MEANINGFUL INVENTORY: USABLE ITEMS, LOOT CHESTS & +1/+2/+3 FORGING ---------- */
+/* ---------- 8. MEANINGFUL INVENTORY: USABLE ITEMS, LOOT CHESTS & EQUIPMENT LOADOUT ---------- */
 export const InventorySheet: React.FC<{
   state: GameState;
-  canSellHere: boolean;
   onEquip: (itemId: string) => void;
   onUnequip: (slot: 'weapon' | 'armor' | 'helmet' | 'mount') => void;
-  onForgeUpgrade: (slot: 'weapon' | 'armor' | 'helmet' | 'mount') => void;
   onUseConsumable: (id: ConsumableId) => string;
-  onSellItem: (index: number) => void;
   onClose: () => void;
 }> = ({
   state,
-  canSellHere,
   onEquip,
   onUnequip,
-  onForgeUpgrade,
   onUseConsumable,
-  onSellItem,
   onClose,
 }) => {
   const [filter, setFilter] = useState<'all' | 'usable' | 'gear' | 'cargo'>('all');
@@ -3064,12 +3395,7 @@ export const InventorySheet: React.FC<{
           <div className="mb-slots-grid">
             {slotMeta.map(({ key, label, icon }) => {
               const it = state.equipped[key];
-              const fCost = it ? getForgeCost(it.upgradeLevel || 0) : null;
-              const canForge =
-                !!fCost &&
-                state.akce >= fCost.akce &&
-                state.demir >= fCost.demir &&
-                state.kereste >= fCost.kereste;
+              const qMeta = it ? (EQUIPMENT_QUALITY_META[it.rarity] || EQUIPMENT_QUALITY_META.siradan) : null;
               return (
                 <div key={key} className={`mb-slot ${it ? `rarity-${it.rarity}` : 'empty'}`}>
                   <div className="mb-slot-top">
@@ -3085,6 +3411,14 @@ export const InventorySheet: React.FC<{
                     )}
                   </div>
                   <strong>{it ? it.name : 'Boş Yuva'}</strong>
+                  {it && qMeta && (
+                    <span
+                      className="eq-quality-badge compact"
+                      style={{ color: qMeta.color, background: qMeta.bg, borderColor: qMeta.color }}
+                    >
+                      {qMeta.stars} {qMeta.label}
+                    </span>
+                  )}
                   {it && (
                     <small className="pos">
                       {it.atkBonus > 0 ? `+${it.atkBonus}⚔ ` : ''}
@@ -3092,23 +3426,14 @@ export const InventorySheet: React.FC<{
                       {it.moraleBonus > 0 ? `+${it.moraleBonus}🔥` : ''}
                     </small>
                   )}
-                  {it && fCost && (
-                    <button
-                      className="mb-forge-btn"
-                      disabled={!canForge}
-                      onClick={() => {
-                        onForgeUpgrade(key);
-                        setFeedback(`🔨 ${it.name} dövülerek güçlendirildi!`);
-                      }}
-                    >
-                      🔨 +{(it.upgradeLevel || 0) + 1} ({fCost.akce}🪙 {fCost.demir}⛓️ {fCost.kereste}🪵)
-                    </button>
-                  )}
-                  {it && !fCost && <small className="done-text">★ Azami +3</small>}
                 </div>
               );
             })}
           </div>
+        </div>
+
+        <div className="info-note" style={{ fontSize: 10.8 }}>
+          ⚒️ Zırh ve silahlara <strong>artı (+) basma</strong> yalnızca obandaki <strong>Demirci Ocağı</strong>’nda yapılır (Demirci Sv.{state.buildings.demirci || 0}/3 → Azami +{getMaxForgeLevel(state.buildings.demirci || 0)}).
         </div>
 
         {feedback && <div className="res-highlight good" style={{ textAlign: 'center' }}>{feedback}</div>}
@@ -3279,19 +3604,30 @@ export const InventorySheet: React.FC<{
           {(filter === 'all' || filter === 'gear') && (
             <>
               <div className="section-label">Heybedeki Silah, Zırh, Miğfer & Atlar</div>
+              <div className="info-note" style={{ fontSize: 10.8 }}>
+                💰 Ekipman satmak için bir şehir, boy veya kervansaray pazarındaki <strong>«Sat»</strong> sekmesini kullan.
+              </div>
               {state.inventory.length === 0 ? (
-                <p className="empty-msg">Heybende yedek ekipman yok. Şehir demircilerinden alabilir veya savaş ganimetinden bulabilirsin.</p>
+                <p className="empty-msg">Heybende yedek ekipman yok. Şehir ve oba pazarlarındaki «Ekipman» sekmesinden satın alabilirsin.</p>
               ) : (
                 state.inventory.map((item, idx) => {
                   const curInSlot = state.equipped[item.slot];
                   const atkDiff = item.atkBonus - (curInSlot?.atkBonus || 0);
                   const defDiff = item.defBonus - (curInSlot?.defBonus || 0);
-                  const sellVal = Math.round(item.value * 0.6 * (state.companions?.includes('yunus') ? 1.15 : 1));
+                  const qMeta = EQUIPMENT_QUALITY_META[item.rarity] || EQUIPMENT_QUALITY_META.siradan;
                   return (
                     <div key={`${item.id}_${idx}`} className={`item-card rarity-${item.rarity}`}>
                       <div className="item-head">
                         <div>
-                          <strong>{item.name}</strong>
+                          <div className="eq-title-row">
+                            <strong>{item.name}</strong>
+                            <span
+                              className="eq-quality-badge"
+                              style={{ color: qMeta.color, background: qMeta.bg, borderColor: qMeta.color }}
+                            >
+                              {qMeta.stars} {qMeta.label}
+                            </span>
+                          </div>
                           <small>
                             +{item.atkBonus}⚔ +{item.defBonus}🛡 • Ağırlık: {item.weight}
                             {atkDiff !== 0 && (
@@ -3310,11 +3646,6 @@ export const InventorySheet: React.FC<{
                           <button className="btn-sm primary" onClick={() => onEquip(item.id)}>
                             Kuşan
                           </button>
-                          {canSellHere && (
-                            <button className="btn-sm secondary" onClick={() => onSellItem(idx)}>
-                              Sat {sellVal}🪙
-                            </button>
-                          )}
                         </div>
                       </div>
                       <p className="item-desc">{item.description}</p>

@@ -1,4 +1,4 @@
-export const APP_VERSION = '4.2.1';
+export const APP_VERSION = '4.3.0';
 
 export async function checkForFreshBuild(): Promise<string | null> {
   try {

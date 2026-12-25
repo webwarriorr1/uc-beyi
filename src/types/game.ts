@@ -86,9 +86,10 @@ export interface EquipmentItem {
   moraleBonus: number;
   weight: number;
   value: number;
-  rarity: 'siradan' | 'usta' | 'efsanevi';
+  rarity: 'siradan' | 'seckin' | 'usta' | 'efsanevi';
+  tier?: 1 | 2 | 3 | 4;
   description: string;
-  upgradeLevel?: number; // 0..3 forged at Smithy / Inventory using Demir & Kereste!
+  upgradeLevel?: number; // 0..6 forged at Oba Demirci Ocağı (cap scales with Demirci level!)
 }
 
 export interface SkirmishTarget {
