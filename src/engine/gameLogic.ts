@@ -3177,6 +3177,180 @@ function applyHeavyDefeatPenalties(
 }
 
 /**
+ * Battlefield-Synced Casualty, Mortality & Post-Battle HP Resolution
+ * Connects actual battlefield deaths (`fallenSoldierIds`) and exact remaining HP (`soldierHpRatios`)
+ * directly to the roster so hard battles carry real stakes, making Şifahane, Hekim Lokman,
+ * troop armor upgrades, Oba Kışlası, and Akçe economy truly meaningful.
+ */
+function applyBattlefieldCasualties(params: {
+  state: GameState;
+  soldiers: Soldier[];
+  playerHpRemainingRatio: number;
+  stats?: BattleCombatStats;
+  isSiege: boolean;
+  isRetreat: boolean;
+  deathReduction: number;
+  gainedXp: number;
+  killCreditChance: number;
+}): {
+  survivors: Soldier[];
+  killedNames: string[];
+  woundedNames: string[];
+  fallenCount: number;
+} {
+  const {
+    state,
+    soldiers,
+    playerHpRemainingRatio,
+    stats,
+    isSiege,
+    isRetreat,
+    deathReduction,
+    gainedXp,
+    killCreditChance,
+  } = params;
+
+  const hasExactFieldData =
+    !!stats?.soldierHpRatios && Object.keys(stats.soldierHpRatios).length > 0;
+  const fallenSet = new Set(stats?.fallenSoldierIds || []);
+  const hpRatios = stats?.soldierHpRatios || {};
+  const intensity = Math.max(0.08, 1 - playerHpRemainingRatio);
+  const diffMod =
+    state.difficulty === 'hard' ? 0.08 : state.difficulty === 'easy' ? -0.08 : 0;
+
+  const killedNames: string[] = [];
+  const woundedNames: string[] = [];
+  const survivors: Soldier[] = [];
+  let fallenCount = 0;
+
+  for (const s of soldiers) {
+    // Non-combatants & already-wounded soldiers did not take the field
+    if ((s.woundedDays > 0 && !s.isHero) || s.isNonCombatant) {
+      survivors.push(s);
+      continue;
+    }
+
+    const displayName = s.isHero || s.isCompanion ? s.name : SOLDIER_ROLES[s.role].name;
+    const roleTier =
+      s.role === 'acemi'
+        ? 1
+        : s.role === 'bolukbasi' || s.role === 'sipahi' || s.role === 'usta_kemankes' || s.role === 'bey'
+          ? 3
+          : 2;
+    // Unarmored raw recruits face higher lethality; heavily armored Tier 3 veterans survive better
+    const tierMortalityMod = roleTier <= 1 ? 0.1 : roleTier >= 3 ? -0.09 : 0;
+
+    // Determine exact battlefield fate (fallen to 0 HP or exact remaining HP ratio)
+    let fellOnField = false;
+    let remainingRatio = s.hp / Math.max(1, s.maxHp);
+
+    if (hasExactFieldData && hpRatios[s.id] !== undefined) {
+      fellOnField = fallenSet.has(s.id) || hpRatios[s.id] <= 0.001;
+      remainingRatio = hpRatios[s.id];
+    } else {
+      // Realistic fallback if no per-soldier telemetry was supplied
+      const mult = isSiege ? 0.85 + Math.random() * 0.75 : 0.72 + Math.random() * 0.7;
+      const dmg = Math.round(s.maxHp * intensity * mult);
+      const nextHp = Math.max(0, s.hp - dmg);
+      fellOnField = nextHp <= 0;
+      remainingRatio = nextHp / Math.max(1, s.maxHp);
+    }
+
+    // 1. Hero never permadies, but keeps authentic post-battle wounds/HP
+    if (s.isHero) {
+      const heroHp = fellOnField
+        ? Math.max(12, Math.round(s.maxHp * 0.22))
+        : Math.max(14, Math.round(s.maxHp * remainingRatio));
+      survivors.push({
+        ...s,
+        hp: heroHp,
+        xp: s.xp + gainedXp,
+        kills: s.kills + (!isRetreat && Math.random() < killCreditChance ? 1 : 0),
+      });
+      continue;
+    }
+
+    // 2. Fallen to 0 HP on the battlefield!
+    if (fellOnField) {
+      if (s.isCompanion) {
+        // Story companions are grievously wounded rather than permanently deleted
+        woundedNames.push(displayName);
+        survivors.push({
+          ...s,
+          hp: 14,
+          woundedDays: isSiege ? 4 : 3,
+          xp: s.xp + Math.round(gainedXp * 0.65),
+        });
+        continue;
+      }
+
+      const baseMortality = (isSiege ? 0.56 : 0.44) + (isRetreat ? 0.12 : 0);
+      const deathChance = Math.max(
+        0.18,
+        Math.min(0.82, baseMortality + tierMortalityMod + diffMod - deathReduction)
+      );
+      if (Math.random() < deathChance) {
+        killedNames.push(displayName);
+        fallenCount += 1;
+        continue;
+      } else {
+        woundedNames.push(displayName);
+        survivors.push({
+          ...s,
+          hp: 12,
+          woundedDays: isSiege ? 4 : 3,
+          xp: s.xp + Math.round(gainedXp * 0.6),
+        });
+        continue;
+      }
+    }
+
+    // 3. Survived on the battlefield — apply real HP carryover & critical wound checks
+    const carriedHp = Math.max(12, Math.round(s.maxHp * remainingRatio));
+
+    // Barely clinging to life (<= 24% HP): real risk of heavy injury or succumbing in brutal sieges
+    if (remainingRatio <= 0.24) {
+      if (!s.isCompanion && (isSiege || remainingRatio <= 0.14)) {
+        const bleedOutChance = Math.max(
+          0.05,
+          Math.min(0.32, (isSiege ? 0.22 : 0.15) + tierMortalityMod * 0.6 + diffMod - deathReduction * 0.7)
+        );
+        if (Math.random() < bleedOutChance) {
+          killedNames.push(displayName);
+          fallenCount += 1;
+          continue;
+        }
+      }
+      woundedNames.push(displayName);
+      survivors.push({
+        ...s,
+        hp: carriedHp,
+        woundedDays: isSiege ? 3 : 2,
+        xp: s.xp + gainedXp,
+        kills: s.kills + (!isRetreat && Math.random() < killCreditChance ? 1 : 0),
+      });
+      continue;
+    }
+
+    // Moderate battlefield wounds (25%..42% HP): keep low HP & occasional 1-day recovery
+    const lightWoundDays = remainingRatio <= 0.42 && Math.random() < 0.3 ? 1 : 0;
+    if (lightWoundDays > 0) {
+      woundedNames.push(displayName);
+    }
+
+    survivors.push({
+      ...s,
+      hp: carriedHp,
+      woundedDays: lightWoundDays,
+      xp: s.xp + gainedXp,
+      kills: s.kills + (!isRetreat && Math.random() < killCreditChance ? 1 : 0),
+    });
+  }
+
+  return { survivors, killedNames, woundedNames, fallenCount };
+}
+
+/**
  * Dynamic Battle Reward Formula — Scales Akçe & Nam honestly by defeated enemy's
  * power, rank/tier, enemy type, and relative challenge vs the player's own army!
  * (Weak enemies yield modest spoils; elite/fortress/overwhelming foes yield rich glory!)
@@ -3282,8 +3456,8 @@ export function resolveBattleOutcome(
   let capturedNode = false;
 
   const deathReduction =
-    (next.buildings.sifahane === 1 ? 0.08 : next.buildings.sifahane === 2 ? 0.15 : next.buildings.sifahane >= 3 ? 0.22 : 0) +
-    (next.companions?.includes('lokman') ? 0.15 : 0);
+    (next.buildings.sifahane === 1 ? 0.06 : next.buildings.sifahane === 2 ? 0.12 : next.buildings.sifahane >= 3 ? 0.18 : 0) +
+    (next.companions?.includes('lokman') ? 0.1 : 0);
 
   if (outcome === 'victory') {
     next.battlesWon += 1;
@@ -3299,45 +3473,26 @@ export function resolveBattleOutcome(
       computeQuickSquadPower(next)
     );
 
-    const intensity = Math.max(0.08, 1 - playerHpRemainingRatio);
-    const survivors: Soldier[] = [];
-    for (const s of next.soldiers) {
-      if ((s.woundedDays > 0 && !s.isHero) || s.isNonCombatant) {
-        survivors.push(s);
-        continue;
-      }
-      const dmg = Math.round(s.maxHp * intensity * (0.55 + Math.random() * 0.55));
-      const newHp = Math.max(0, s.hp - dmg);
-      if (newHp <= 0 && !s.isHero) {
-        if (s.isCompanion) {
-          woundedNames.push(s.name);
-          survivors.push({ ...s, hp: 14, woundedDays: 3, xp: s.xp + 24 });
-          continue;
-        }
-        const deathChance = Math.max(0.12, 0.34 - deathReduction);
-        if (Math.random() < deathChance) {
-          killedNames.push(s.name);
-          next.totalFallen += 1;
-          continue;
-        } else {
-          woundedNames.push(s.name);
-          survivors.push({ ...s, hp: 12, woundedDays: 3, xp: s.xp + 24 });
-          continue;
-        }
-      }
-      const dirlikXpMult = getDirlikEffects(next.moral).xpMult;
-      const effNodeStrForXp = getEffectiveNodeStrength(state, node);
-      const gainedXp = Math.round(
-        (24 + Math.round(Math.pow(Math.max(15, effNodeStrForXp.power), 0.58) * 1.45)) * dirlikXpMult
-      );
-      survivors.push({
-        ...s,
-        hp: Math.max(14, newHp),
-        xp: s.xp + gainedXp,
-        kills: s.kills + (Math.random() < 0.6 ? 1 : 0),
-      });
-    }
-    next.soldiers = survivors;
+    const dirlikXpMult = getDirlikEffects(next.moral).xpMult;
+    const effNodeStrForXp = getEffectiveNodeStrength(state, node);
+    const gainedXp = Math.round(
+      (24 + Math.round(Math.pow(Math.max(15, effNodeStrForXp.power), 0.58) * 1.45)) * dirlikXpMult
+    );
+    const cas = applyBattlefieldCasualties({
+      state: next,
+      soldiers: next.soldiers,
+      playerHpRemainingRatio,
+      stats,
+      isSiege: true,
+      isRetreat: false,
+      deathReduction,
+      gainedXp,
+      killCreditChance: 0.6,
+    });
+    next.soldiers = cas.survivors;
+    killedNames.push(...cas.killedNames);
+    woundedNames.push(...cas.woundedNames);
+    next.totalFallen += cas.fallenCount;
 
     const resultTier = computeBattleResultTier('victory', playerHpRemainingRatio, killedNames.length, stats);
     const rew = node.captureReward || { akce: 80, azik: 10, demir: 3, kereste: 4, nam: 28 };
@@ -3438,8 +3593,26 @@ export function resolveBattleOutcome(
     next.azik += azikDelta;
     next.moral = Math.max(10, next.moral - 10);
     next.currentNodeId = next.previousNodeId;
-    next.soldiers = next.soldiers.map((s) => ({ ...s, hp: Math.max(15, Math.round(s.hp * 0.8)) }));
-    next.logs = addLog(next, `Taktik Ricat! ${node.name} önünden düzenli çekildin.`, 'warn');
+    const retreatCas = applyBattlefieldCasualties({
+      state: next,
+      soldiers: next.soldiers,
+      playerHpRemainingRatio,
+      stats,
+      isSiege: true,
+      isRetreat: true,
+      deathReduction,
+      gainedXp: 6,
+      killCreditChance: 0,
+    });
+    next.soldiers = retreatCas.survivors;
+    killedNames.push(...retreatCas.killedNames);
+    woundedNames.push(...retreatCas.woundedNames);
+    next.totalFallen += retreatCas.fallenCount;
+    const casNote =
+      killedNames.length > 0 || woundedNames.length > 0
+        ? ` (${killedNames.length} şehit, ${woundedNames.length} yaralı)`
+        : '';
+    next.logs = addLog(next, `Taktik Ricat! ${node.name} önünden çekildin${casNote}.`, 'warn');
   } else {
     next.battlesLost += 1;
     const preTier = computeBattleResultTier('defeat', playerHpRemainingRatio, 0, stats);
@@ -4217,8 +4390,8 @@ export function resolveSkirmishOutcome(
   let disruptedStrongholdName: string | undefined;
 
   const deathReduction =
-    (next.buildings.sifahane === 1 ? 0.08 : next.buildings.sifahane === 2 ? 0.15 : next.buildings.sifahane >= 3 ? 0.22 : 0) +
-    (next.companions?.includes('lokman') ? 0.15 : 0);
+    (next.buildings.sifahane === 1 ? 0.06 : next.buildings.sifahane === 2 ? 0.12 : next.buildings.sifahane >= 3 ? 0.18 : 0) +
+    (next.companions?.includes('lokman') ? 0.1 : 0);
 
   let resultTier: BattleResultTier = outcome === 'retreat' ? 'taktik_ricat' : outcome === 'victory' ? 'zafer' : 'maglubiyet';
 
@@ -4231,42 +4404,25 @@ export function resolveSkirmishOutcome(
       next.roamingBattlesWon = (next.roamingBattlesWon || 0) + 1;
     }
 
-    const intensity = Math.max(0.08, 1 - playerHpRemainingRatio);
-    const survivors: Soldier[] = [];
-    for (const s of next.soldiers) {
-      if ((s.woundedDays > 0 && !s.isHero) || s.isNonCombatant) {
-        survivors.push(s);
-        continue;
-      }
-      const dmg = Math.round(s.maxHp * intensity * (0.45 + Math.random() * 0.45));
-      const newHp = Math.max(0, s.hp - dmg);
-      if (newHp <= 0 && !s.isHero) {
-        if (s.isCompanion) {
-          woundedNames.push(s.name);
-          survivors.push({ ...s, hp: 14, woundedDays: 2, xp: s.xp + 22 });
-          continue;
-        }
-        const deathChance = Math.max(0.08, 0.25 - deathReduction);
-        if (Math.random() < deathChance) {
-          killedNames.push(s.name);
-          next.totalFallen += 1;
-          continue;
-        }
-        woundedNames.push(s.name);
-        survivors.push({ ...s, hp: 14, woundedDays: 2, xp: s.xp + 22 });
-        continue;
-      }
-      const skDirlikXp = getDirlikEffects(next.moral).xpMult;
-      survivors.push({
-        ...s,
-        hp: Math.max(16, newHp),
-        xp:
-          s.xp +
-          Math.round((22 + Math.round(Math.pow(Math.max(15, sk.enemyPower), 0.56) * 1.35)) * skDirlikXp),
-        kills: s.kills + (Math.random() < 0.55 ? 1 : 0),
-      });
-    }
-    next.soldiers = survivors;
+    const skDirlikXp = getDirlikEffects(next.moral).xpMult;
+    const skGainedXp = Math.round(
+      (22 + Math.round(Math.pow(Math.max(15, sk.enemyPower), 0.56) * 1.35)) * skDirlikXp
+    );
+    const cas = applyBattlefieldCasualties({
+      state: next,
+      soldiers: next.soldiers,
+      playerHpRemainingRatio,
+      stats,
+      isSiege: false,
+      isRetreat: false,
+      deathReduction,
+      gainedXp: skGainedXp,
+      killCreditChance: 0.55,
+    });
+    next.soldiers = cas.survivors;
+    killedNames.push(...cas.killedNames);
+    woundedNames.push(...cas.woundedNames);
+    next.totalFallen += cas.fallenCount;
 
     resultTier = computeBattleResultTier('victory', playerHpRemainingRatio, killedNames.length, stats);
     const skEnemyType: 'bandit' | 'patrol' | 'caravan' | 'elite' | 'raid' | 'mongol' = sk.isEnemyCaravan
@@ -4392,17 +4548,35 @@ export function resolveSkirmishOutcome(
     azikDelta = -Math.min(next.azik, 3);
     next.azik += azikDelta;
     next.moral = Math.max(10, next.moral - 7);
-    next.soldiers = next.soldiers.map((s) => ({ ...s, hp: Math.max(16, Math.round(s.hp * 0.85)) }));
+    const retreatCas = applyBattlefieldCasualties({
+      state: next,
+      soldiers: next.soldiers,
+      playerHpRemainingRatio,
+      stats,
+      isSiege: false,
+      isRetreat: true,
+      deathReduction,
+      gainedXp: 5,
+      killCreditChance: 0,
+    });
+    next.soldiers = retreatCas.survivors;
+    killedNames.push(...retreatCas.killedNames);
+    woundedNames.push(...retreatCas.woundedNames);
+    next.totalFallen += retreatCas.fallenCount;
+    const casNote =
+      killedNames.length > 0 || woundedNames.length > 0
+        ? ` (${killedNames.length} şehit, ${woundedNames.length} yaralı)`
+        : '';
     if (sk.raidNodeId && sk.raidNodeId !== 'player_oba') {
       const raidNode = next.nodes.find((n) => n.id === sk.raidNodeId);
       lostSettlementName = raidNode?.name || next.activeRaid?.nodeName || sk.name;
       next = applySettlementLossToEnemy(
         next,
         sk.raidNodeId,
-        `⚠️ SAVUNMADAN ÇEKİLDİN! ${lostSettlementName} düşman eline geçti! (-12 Dirlik, -15 Nam)`
+        `⚠️ SAVUNMADAN ÇEKİLDİN! ${lostSettlementName} düşman eline geçti${casNote}! (-12 Dirlik, -15 Nam)`
       );
     } else {
-      next.logs = addLog(next, `${sk.name} karşısından düzenli çekildin.`, 'warn');
+      next.logs = addLog(next, `${sk.name} karşısından çekildin${casNote}.`, 'warn');
     }
   } else {
     next.battlesLost += 1;

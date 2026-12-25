@@ -57,6 +57,7 @@ interface AssaultStage {
 
 interface Fighter {
   id: number;
+  soldierId?: string;
   side: 'player' | 'ally' | 'enemy';
   unitClass: UnitClass;
   tier: 1 | 2 | 3; // 1: Acemi/recruit, 2: Seasoned Alp/Kemankeş, 3: Elite Sipahi/Akıncı/Bölükbaşı/Hero
@@ -423,6 +424,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           ? `${dur} saniye direndikten sonra ${pAlive} yiğit düzenli biçimde çekildi; ${enemiesDefeated} düşman etkisiz bırakıldı.`
           : `${dur} saniye süren zorlu muharebede düşman baskısı ağır bastı; ${enemiesDefeated} düşman devrildi ancak hat kırıldı.`;
 
+    const fallenSoldierIds: string[] = [];
+    const soldierHpRatios: Record<string, number> = {};
+    for (const f of fighters) {
+      if (f.side === 'player' && f.soldierId) {
+        const ratio = Math.max(0, Math.min(1, f.hp / Math.max(1, f.maxHp)));
+        soldierHpRatios[f.soldierId] = ratio;
+        if (f.hp <= 0) {
+          fallenSoldierIds.push(f.soldierId);
+        }
+      }
+    }
+
     return {
       durationSec: dur,
       enemiesDefeated,
@@ -441,6 +454,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       damageMitigated: Math.round(damageMitigatedRef.current),
       stageReached: stageIdxRef.current + 1,
       totalStages: totalStagesRef.current,
+      fallenSoldierIds,
+      soldierHpRatios,
     };
   };
 
@@ -730,6 +745,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       const startHp = Math.max(Math.round(maxHp * 0.35), Math.round(maxHp * (soldier.hp / Math.max(1, soldier.maxHp))));
       list.push({
         id: nextId++,
+        soldierId: soldier.id,
         side: 'player',
         unitClass: 'infantry',
         tier,
@@ -760,6 +776,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       const startHp = Math.max(Math.round(maxHp * 0.35), Math.round(maxHp * (soldier.hp / Math.max(1, soldier.maxHp))));
       list.push({
         id: nextId++,
+        soldierId: soldier.id,
         side: 'player',
         unitClass: 'archer',
         tier,
@@ -798,6 +815,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       const startHp = Math.max(Math.round(maxHp * 0.35), Math.round(maxHp * (soldier.hp / Math.max(1, soldier.maxHp))));
       list.push({
         id: nextId++,
+        soldierId: soldier.id,
         side: 'player',
         unitClass: 'cavalry',
         tier,
@@ -1609,6 +1627,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             }
             if (f.side === 'enemy' && f.unitClass === 'cavalry' && ePhase === 'kanat' && foe.unitClass === 'archer') {
               d *= 0.5;
+            }
+            // Enemies press their advantage against visibly wounded frontliners
+            if (f.side === 'enemy' && foe.hp / Math.max(1, foe.maxHp) < 0.45) {
+              d *= 0.84;
             }
             if (d < bestScore) {
               bestScore = d;

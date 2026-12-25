@@ -527,6 +527,8 @@ export interface BattleCombatStats {
   damageMitigated?: number;
   stageReached?: number;
   totalStages?: number;
+  fallenSoldierIds?: string[];
+  soldierHpRatios?: Record<string, number>;
 }
 
 export interface BattleResultSummary {
