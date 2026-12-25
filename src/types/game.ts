@@ -664,6 +664,8 @@ export interface GameState {
     string,
     { nodeName: string; day: number; prices: Partial<Record<TradeGoodId, number>> }
   >;
+  tutorialDismissed?: boolean;
+  tutorialStep?: number;
   muted: boolean;
   pipMode: boolean;
 }

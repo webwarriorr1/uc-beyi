@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { DIFFICULTY_DEFS, SCENE_ASSETS } from '../data/worldData';
-import { DifficultyId } from '../types/game';
+import { DifficultyId, GameState } from '../types/game';
 import {
+  exportSlotBackupCode,
+  exportStateBackupCode,
   formatSavedTime,
+  importBackupCodeToSlot,
   SaveSlotId,
   SaveSlotSummary,
 } from '../engine/saveManager';
@@ -20,6 +23,10 @@ import {
   VolumeX,
   Check,
   RefreshCw,
+  BookOpen,
+  Copy,
+  Download,
+  Upload,
 } from 'lucide-react';
 
 interface MainMenuScreenProps {
@@ -28,8 +35,14 @@ interface MainMenuScreenProps {
   muted: boolean;
   onToggleMute: () => void;
   onContinue: (slotId: SaveSlotId) => void;
-  onStartNew: (slotId: SaveSlotId, playerName: string, difficulty: DifficultyId) => void;
+  onStartNew: (
+    slotId: SaveSlotId,
+    playerName: string,
+    difficulty: DifficultyId,
+    withTutorial: boolean
+  ) => void;
   onDeleteSlot: (slotId: SaveSlotId) => void;
+  onImportComplete: (slotId: SaveSlotId, summary: SaveSlotSummary) => void;
 }
 
 export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
@@ -40,11 +53,17 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
   onContinue,
   onStartNew,
   onDeleteSlot,
+  onImportComplete,
 }) => {
   const [creatingSlot, setCreatingSlot] = useState<SaveSlotId | null>(null);
   const [nameInput, setNameInput] = useState('Alptekin');
   const [difficultyInput, setDifficultyInput] = useState<DifficultyId>('normal');
+  const [withTutorialInput, setWithTutorialInput] = useState<boolean>(true);
   const [confirmDelete, setConfirmDelete] = useState<SaveSlotId | null>(null);
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [importSlot, setImportSlot] = useState<SaveSlotId>(1);
+  const [importText, setImportText] = useState('');
+  const [backupMsg, setBackupMsg] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
 
   const lastSlot = lastSlotId ? slots[lastSlotId] : null;
 
@@ -53,8 +72,46 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
     if (!creatingSlot) return;
     const cleanName = nameInput.trim() || 'Alptekin';
     sound.playSave();
-    onStartNew(creatingSlot, cleanName, difficultyInput);
+    onStartNew(creatingSlot, cleanName, difficultyInput, withTutorialInput);
     setCreatingSlot(null);
+  };
+
+  const handleImportCode = () => {
+    const res = importBackupCodeToSlot(importSlot, importText);
+    if (!res.ok) {
+      sound.playClick();
+      setBackupMsg({ text: res.error, tone: 'err' });
+      return;
+    }
+    sound.playSave();
+    setImportText('');
+    setBackupMsg({
+      text: `✓ ${res.summary.playerName} (Gün ${res.summary.day}) Yuva ${importSlot}’e aktarıldı!`,
+      tone: 'ok',
+    });
+    onImportComplete(importSlot, res.summary);
+  };
+
+  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = String(reader.result || '');
+      const res = importBackupCodeToSlot(importSlot, content);
+      if (!res.ok) {
+        setBackupMsg({ text: res.error, tone: 'err' });
+      } else {
+        sound.playSave();
+        setBackupMsg({
+          text: `✓ Dosyadan ${res.summary.playerName} (Gün ${res.summary.day}) Yuva ${importSlot}’e yüklendi!`,
+          tone: 'ok',
+        });
+        onImportComplete(importSlot, res.summary);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
   };
 
   return (
@@ -157,6 +214,36 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                       </div>
                       <small className="diff-hint">{DIFFICULTY_DEFS[difficultyInput].summary}</small>
                     </div>
+                    <div className="diff-picker">
+                      <span className="diff-label">Başlangıç Rehberi (Opsiyonel):</span>
+                      <div className="diff-chips">
+                        <button
+                          type="button"
+                          className={`wager-chip ${withTutorialInput ? 'active' : ''}`}
+                          onClick={() => {
+                            sound.playClick();
+                            setWithTutorialInput(true);
+                          }}
+                        >
+                          📖 Rehber Açık
+                        </button>
+                        <button
+                          type="button"
+                          className={`wager-chip ${!withTutorialInput ? 'active' : ''}`}
+                          onClick={() => {
+                            sound.playClick();
+                            setWithTutorialInput(false);
+                          }}
+                        >
+                          ⚡ Direkt Başla
+                        </button>
+                      </div>
+                      <small className="diff-hint">
+                        {withTutorialInput
+                          ? '5 adımlı kısa ipucu kartı çıkar; istediğin an kapatabilirsin.'
+                          : 'Rehber olmadan direkt oyuna girersin (Menü’den istediğin zaman açılabilir).'}
+                      </small>
+                    </div>
                     <button type="submit" className="btn-primary full">
                       Sefere Başla
                     </button>
@@ -257,6 +344,63 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                 </div>
               );
             })}
+
+            {/* Portable Backup Restore Panel */}
+            <div className="backup-panel">
+              <button
+                type="button"
+                className="backup-toggle-btn"
+                onClick={() => {
+                  sound.playClick();
+                  setBackupOpen((v) => !v);
+                  setBackupMsg(null);
+                }}
+              >
+                <Upload size={14} />
+                <span>Yedek Kodu / Dosya ile Kayıt Aktar</span>
+                <small>{backupOpen ? '▲' : '▼'}</small>
+              </button>
+
+              {backupOpen && (
+                <div className="backup-body">
+                  <div className="backup-slot-row">
+                    <span>Hedef Yuva:</span>
+                    {([1, 2, 3] as SaveSlotId[]).map((sid) => (
+                      <button
+                        key={sid}
+                        type="button"
+                        className={`wager-chip ${importSlot === sid ? 'active' : ''}`}
+                        onClick={() => {
+                          sound.playClick();
+                          setImportSlot(sid);
+                        }}
+                      >
+                        Yuva {sid}
+                      </button>
+                    ))}
+                  </div>
+                  <textarea
+                    className="backup-textarea"
+                    rows={2}
+                    placeholder="UCBEYI1:... yedek kodunu buraya yapıştır"
+                    value={importText}
+                    onChange={(e) => setImportText(e.target.value)}
+                  />
+                  <div className="promo-row">
+                    <button type="button" className="btn-sm primary" onClick={handleImportCode}>
+                      <Upload size={12} /> Kodu Yükle
+                    </button>
+                    <label className="btn-sm secondary file-upload-label">
+                      <Download size={12} /> Dosyadan Seç
+                      <input type="file" accept=".json,.txt" onChange={handleImportFile} hidden />
+                    </label>
+                  </div>
+                  {backupMsg && (
+                    <small className={`backup-msg ${backupMsg.tone}`}>{backupMsg.text}</small>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -267,11 +411,15 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
 interface InGameMenuModalProps {
   activeSlot: SaveSlotId;
   slots: Record<SaveSlotId, SaveSlotSummary | null>;
+  currentState: GameState;
   muted: boolean;
   pipMode: boolean;
+  tutorialActive: boolean;
   onManualSave: (slotId: SaveSlotId) => void;
   onLoadSlot: (slotId: SaveSlotId) => void;
   onDeleteSlot: (slotId: SaveSlotId) => void;
+  onImportComplete: (slotId: SaveSlotId, summary: SaveSlotSummary) => void;
+  onToggleTutorial: () => void;
   onToggleMute: () => void;
   onTogglePip: () => void;
   onSaveAndExit: () => void;
@@ -281,11 +429,15 @@ interface InGameMenuModalProps {
 export const InGameMenuModal: React.FC<InGameMenuModalProps> = ({
   activeSlot,
   slots,
+  currentState,
   muted,
   pipMode,
+  tutorialActive,
   onManualSave,
   onLoadSlot,
   onDeleteSlot,
+  onImportComplete,
+  onToggleTutorial,
   onToggleMute,
   onTogglePip,
   onSaveAndExit,
@@ -293,12 +445,101 @@ export const InGameMenuModal: React.FC<InGameMenuModalProps> = ({
 }) => {
   const [justSavedSlot, setJustSavedSlot] = useState<SaveSlotId | null>(null);
   const [confirmDel, setConfirmDel] = useState<SaveSlotId | null>(null);
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [importSlot, setImportSlot] = useState<SaveSlotId>(activeSlot);
+  const [importText, setImportText] = useState('');
+  const [backupMsg, setBackupMsg] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
 
   const triggerSave = (slotId: SaveSlotId) => {
     sound.playSave();
     onManualSave(slotId);
     setJustSavedSlot(slotId);
     setTimeout(() => setJustSavedSlot(null), 1600);
+  };
+
+  const handleCopyBackup = async () => {
+    try {
+      const code = exportStateBackupCode(currentState);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = code;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      sound.playSave();
+      setBackupMsg({
+        text: `✓ Yuva ${activeSlot} yedek kodu kopyalandı! Notlarına veya başka cihaza yapıştırıp saklayabilirsin.`,
+        tone: 'ok',
+      });
+    } catch {
+      setBackupMsg({
+        text: 'Panoya kopyalanamadı — «Dosya İndir» seçeneğini kullanabilirsin.',
+        tone: 'err',
+      });
+    }
+  };
+
+  const handleDownloadBackup = () => {
+    try {
+      const code = exportSlotBackupCode(activeSlot) || exportStateBackupCode(currentState);
+      const blob = new Blob([code], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `uc-beyi-yuva${activeSlot}-gun${currentState.day}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      sound.playSave();
+      setBackupMsg({
+        text: `✓ Yedek dosyası indirildi (uc-beyi-yuva${activeSlot}-gun${currentState.day}.txt).`,
+        tone: 'ok',
+      });
+    } catch {
+      setBackupMsg({ text: 'Dosya indirilemedi.', tone: 'err' });
+    }
+  };
+
+  const handleRestoreCode = () => {
+    const res = importBackupCodeToSlot(importSlot, importText);
+    if (!res.ok) {
+      sound.playClick();
+      setBackupMsg({ text: res.error, tone: 'err' });
+      return;
+    }
+    sound.playSave();
+    setImportText('');
+    setBackupMsg({
+      text: `✓ ${res.summary.playerName} (Gün ${res.summary.day}) Yuva ${importSlot}’e yüklendi!`,
+      tone: 'ok',
+    });
+    onImportComplete(importSlot, res.summary);
+  };
+
+  const handleRestoreFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = importBackupCodeToSlot(importSlot, String(reader.result || ''));
+      if (!res.ok) {
+        setBackupMsg({ text: res.error, tone: 'err' });
+      } else {
+        sound.playSave();
+        setBackupMsg({
+          text: `✓ Dosyadan ${res.summary.playerName} Yuva ${importSlot}’e aktarıldı!`,
+          tone: 'ok',
+        });
+        onImportComplete(importSlot, res.summary);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
   };
 
   return (
@@ -330,12 +571,85 @@ export const InGameMenuModal: React.FC<InGameMenuModalProps> = ({
         <div className="menu-toggles-row">
           <button className={`toggle-tile ${pipMode ? 'active' : ''}`} onClick={onTogglePip}>
             <PictureInPicture2 size={15} />
-            <span>PiP Modu: {pipMode ? 'Açık' : 'Kapalı'}</span>
+            <span>PiP: {pipMode ? 'Açık' : 'Kapalı'}</span>
           </button>
           <button className={`toggle-tile ${!muted ? 'active' : ''}`} onClick={onToggleMute}>
             {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
             <span>Ses: {muted ? 'Kapalı' : 'Açık'}</span>
           </button>
+          <button
+            className={`toggle-tile ${tutorialActive ? 'active' : ''}`}
+            onClick={() => {
+              sound.playClick();
+              onToggleTutorial();
+            }}
+          >
+            <BookOpen size={15} />
+            <span>Rehber: {tutorialActive ? 'Açık' : 'Kapalı'}</span>
+          </button>
+        </div>
+
+        {/* Portable Save Backup & Restore */}
+        <div className="backup-panel in-game">
+          <button
+            type="button"
+            className="backup-toggle-btn"
+            onClick={() => {
+              sound.playClick();
+              setBackupOpen((v) => !v);
+              setBackupMsg(null);
+            }}
+          >
+            <Copy size={14} />
+            <span>Kayıt Yedekle / Başka Cihaza Aktar</span>
+            <small>{backupOpen ? '▲' : '▼'}</small>
+          </button>
+          {backupOpen && (
+            <div className="backup-body">
+              <div className="promo-row">
+                <button type="button" className="btn-sm primary" onClick={handleCopyBackup}>
+                  <Copy size={12} /> Kodu Kopyala
+                </button>
+                <button type="button" className="btn-sm secondary" onClick={handleDownloadBackup}>
+                  <Download size={12} /> Dosya İndir
+                </button>
+              </div>
+              <div className="backup-divider" />
+              <div className="backup-slot-row">
+                <span>Yedekten Yükle →</span>
+                {([1, 2, 3] as SaveSlotId[]).map((sid) => (
+                  <button
+                    key={sid}
+                    type="button"
+                    className={`wager-chip ${importSlot === sid ? 'active' : ''}`}
+                    onClick={() => {
+                      sound.playClick();
+                      setImportSlot(sid);
+                    }}
+                  >
+                    Yuva {sid}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                className="backup-textarea"
+                rows={2}
+                placeholder="UCBEYI1:... yedek kodunu yapıştır"
+                value={importText}
+                onChange={(e) => setImportText(e.target.value)}
+              />
+              <div className="promo-row">
+                <button type="button" className="btn-sm primary" onClick={handleRestoreCode}>
+                  <Upload size={12} /> Kodu Yükle
+                </button>
+                <label className="btn-sm secondary file-upload-label">
+                  <Upload size={12} /> Dosyadan Yükle
+                  <input type="file" accept=".json,.txt" onChange={handleRestoreFile} hidden />
+                </label>
+              </div>
+              {backupMsg && <small className={`backup-msg ${backupMsg.tone}`}>{backupMsg.text}</small>}
+            </div>
+          )}
         </div>
 
         <div className="section-label">Tüm Kayıt Yuvaları (Farklı Yuvaya Kaydet / Yükle / Sil)</div>

@@ -107,6 +107,7 @@ import { BattleArena } from './components/BattleArena';
 import { ArenaDuelModal } from './components/ArenaDuelModal';
 import { InteriorAction, WalkableScene } from './components/WalkableScene';
 import { InGameMenuModal, MainMenuScreen } from './components/SaveMenuScreens';
+import { OnboardingGuide } from './components/OnboardingGuide';
 import {
   BattleResultModal,
   CharacterSheet,
@@ -1273,13 +1274,16 @@ export function App() {
   const handleStartNewInSlot = (
     slotId: SaveSlotId,
     playerName: string,
-    difficulty: DifficultyId = 'normal'
+    difficulty: DifficultyId = 'normal',
+    withTutorial = true
   ) => {
     const baseInit = createInitialState(difficulty);
     const fresh: GameState = {
       ...baseInit,
       started: true,
       playerName,
+      tutorialDismissed: !withTutorial,
+      tutorialStep: 0,
       soldiers: baseInit.soldiers.map((s) =>
         s.isHero ? { ...s, name: `${playerName} (Sen)` } : s
       ),
@@ -1305,6 +1309,11 @@ export function App() {
   const handleDeleteSlot = (slotId: SaveSlotId) => {
     deleteSlot(slotId);
     setSlots(listSaveSlots());
+  };
+
+  const handleImportComplete = (slotId: SaveSlotId, summary: SaveSlotSummary) => {
+    setSlots(listSaveSlots());
+    flashSaveToast(`📦 ${summary.playerName} (Yuva ${slotId}) yedekten yüklendi!`, 2800);
   };
 
   const handleSaveAndExit = () => {
@@ -1355,6 +1364,7 @@ export function App() {
           onContinue={handleContinueSlot}
           onStartNew={handleStartNewInSlot}
           onDeleteSlot={handleDeleteSlot}
+          onImportComplete={handleImportComplete}
         />
         {transitionBanner && (
           <div className="scene-curtain">
@@ -2295,14 +2305,33 @@ export function App() {
           <InGameMenuModal
             activeSlot={activeSlot}
             slots={slots}
+            currentState={state}
             muted={state.muted}
             pipMode={state.pipMode}
+            tutorialActive={!state.tutorialDismissed}
             onManualSave={(sid) => {
               setActiveSlot(sid);
               persistSlot(sid, state, false, true);
             }}
             onLoadSlot={(sid) => handleContinueSlot(sid)}
             onDeleteSlot={handleDeleteSlot}
+            onImportComplete={(sid, summary) => {
+              handleImportComplete(sid, summary);
+              if (sid === activeSlot) {
+                handleContinueSlot(sid);
+              }
+            }}
+            onToggleTutorial={() => {
+              const turningOn = !!state.tutorialDismissed;
+              setState((s) => ({
+                ...s,
+                tutorialDismissed: !turningOn,
+                tutorialStep: turningOn ? 0 : s.tutorialStep || 0,
+              }));
+              if (turningOn) {
+                setSheet(null);
+              }
+            }}
             onToggleMute={() => setState((s) => ({ ...s, muted: !s.muted }))}
             onTogglePip={() => setState((s) => ({ ...s, pipMode: !s.pipMode }))}
             onSaveAndExit={handleSaveAndExit}
@@ -2789,6 +2818,27 @@ export function App() {
             onDone={() => setActiveVignette(null)}
           />
         )}
+
+        {/* OPTIONAL NON-BLOCKING ONBOARDING GUIDE (Dismissible anytime, re-openable from Menu) */}
+        {!state.tutorialDismissed &&
+          !state.activeDialogue &&
+          !activeBattleNode &&
+          !state.activeSkirmish &&
+          !sheet &&
+          !activeVignette &&
+          !state.lastBattleResult &&
+          !state.pendingRankUp &&
+          !state.pendingUcBeyiFinale &&
+          !state.pendingTacticUnlock &&
+          !state.lastDivanDecision &&
+          !selectedNode &&
+          !selectedRoaming && (
+            <OnboardingGuide
+              step={state.tutorialStep || 0}
+              onChangeStep={(nextStep) => setState((s) => ({ ...s, tutorialStep: nextStep }))}
+              onDismiss={() => setState((s) => ({ ...s, tutorialDismissed: true }))}
+            />
+          )}
 
         {/* GLOBAL SHORT NOTIFICATION TOAST (visible on map & inside settlements!) */}
         {saveToast && <div className="save-toast feedback-pop">{saveToast}</div>}
