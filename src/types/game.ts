@@ -102,6 +102,7 @@ export interface SkirmishTarget {
   rewardAkce: number;
   rewardNam: number;
   roamingId?: string;
+  isElite?: boolean;
   isEnemyCaravan?: boolean;
   supplyDisruptNodeId?: string;
   cargoGoodId?: TradeGoodId;
@@ -479,6 +480,13 @@ export interface DialogueEvent {
   sceneKind?: 'dialogue' | 'divan' | 'turning_point';
   eventVisual?: EventVisualKind;
   divanGuestTag?: string;
+  parleyComparison?: {
+    playerCount: number;
+    playerPower: number;
+    enemyCount: number;
+    enemyPower: number;
+    enemyLabel: string;
+  };
   eventTemplateId?: string;
   isUniqueEvent?: boolean;
 }
@@ -611,6 +619,7 @@ export interface GameState {
   activeRaid: ActiveRaid | null;
   tournamentsWon: number;
   lastTournamentDay: number;
+  tournamentCooldowns?: Record<string, number>;
   dailyActionCounts?: {
     day: number;
     hunt: number;

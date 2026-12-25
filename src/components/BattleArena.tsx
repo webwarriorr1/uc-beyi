@@ -1097,7 +1097,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         towerChargeRef.current = null;
         setBossWarning(null);
         setTowerWarning(null);
-        kpRef.current = Math.min(10, kpRef.current + 1.2);
+        kpRef.current = Math.min(10, kpRef.current + 0.65);
         setKp(Math.floor(kpRef.current));
         blockedHitsRef.current += 4;
         enemies.slice(0, 5).forEach((e) => {
@@ -1110,7 +1110,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         });
         setBannerMsg(
           wasBoss
-            ? '🛡️ KALKAN KENETİ KOMUTAN HAMLESİNİ KIRDI! (+1.2 KP & Karşı Şok!)'
+            ? '🛡️ KALKAN KENETİ KOMUTAN HAMLESİNİ KIRDI! (+0.65 KP & Karşı Şok!)'
             : '🛡️ KALKAN KENETİ BURÇ OK YAĞMURUNU SİPER ETTİ!'
         );
       } else {
@@ -1247,7 +1247,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
 
       if (!pausedRef.current && !finishedRef.current) {
         elapsedRef.current += dt;
-        kpRef.current = Math.min(10, kpRef.current + dt * 0.38);
+        // Slower, tactical passive KP trickle scaled gently by player's command rank (primary KP comes from felling foes!)
+        const rankIdxForKp = Math.max(0, heroRankDef.tier - 1);
+        const passiveKpPerSec = 0.1 + rankIdxForKp * 0.028;
+        kpRef.current = Math.min(10, kpRef.current + dt * passiveKpPerSec);
 
         // Shield durability slow recovery ONLY when infantry are NOT holding Kalkan Duvarı (faster in Geri Koruma!)
         if (infOrderRef.current !== 'duvar' && shieldDurRef.current < shieldMaxRef.current) {
@@ -1397,16 +1400,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
 
               if (countered) {
                 sound.playShieldWall();
-                kpRef.current = Math.min(10, kpRef.current + 2);
+                kpRef.current = Math.min(10, kpRef.current + 1.1);
                 setKp(Math.floor(kpRef.current));
                 blockedHitsRef.current += 3;
                 setBannerTone('defense');
                 setBannerMsg(
                   kind === 'ok_tufani'
-                    ? '✓ KALKAN DUVARI OK TUFANINI KIRDI! (+2 KP)'
+                    ? '✓ KALKAN DUVARI OK TUFANINI KIRDI! (+1 KP)'
                     : kind === 'demir_yarma'
-                      ? '✓ YARMA PÜSKÜRTÜLDÜ! Düşman ağır sarsıldı (+2 KP)!'
-                      : '✓ KANAT KUŞATMASI DÜŞMAN KALKANINI DAĞITTI! (+2 KP)'
+                      ? '✓ YARMA PÜSKÜRTÜLDÜ! Düşman ağır sarsıldı (+1 KP)!'
+                      : '✓ KANAT KUŞATMASI DÜŞMAN KALKANINI DAĞITTI! (+1 KP)'
                 );
                 liveE.slice(0, 6).forEach((e) => {
                   const backDmg = Math.round(24 + enemyPower * 0.07);
@@ -1839,9 +1842,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
               f.hitFlash = 0.4;
               f.x = Math.min(0.95, f.x + (f.mounted ? 0.02 : 0.012));
               f.cooldown += f.mounted ? 0.45 : 0.28;
-              if (now - lastBlockKpRef.current > 1500) {
+              if (now - lastBlockKpRef.current > 2400) {
                 lastBlockKpRef.current = now;
-                kpRef.current = Math.min(10, kpRef.current + 0.16);
+                kpRef.current = Math.min(10, kpRef.current + 0.08);
               }
               if (Math.random() < 0.36) {
                 floatsRef.current.push({
@@ -1854,8 +1857,27 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
               }
             }
 
+            const wasTargetAlive = target.hp > 0;
             target.hp = Math.max(0, target.hp - dmg);
             target.hitFlash = wasBlocked ? 0.28 : 0.55;
+            // Award Commander Points (KP) when felling an enemy — scaled by enemy tier/leader AND player's command rank!
+            if (wasTargetAlive && target.hp <= 0 && target.side === 'enemy' && f.side !== 'enemy') {
+              const rankIdxForKp = Math.max(0, heroRankDef.tier - 1);
+              const tierBaseKp = target.tier === 3 ? 0.72 : target.tier === 2 ? 0.48 : 0.28;
+              const leaderBonusKp = target.isHero ? 0.45 : 0;
+              const rankKpMult = 1 + rankIdxForKp * 0.12;
+              const earnedKp = (tierBaseKp + leaderBonusKp) * rankKpMult;
+              kpRef.current = Math.min(10, kpRef.current + earnedKp);
+              if (earnedKp >= 0.65) {
+                floatsRef.current.push({
+                  x: target.x,
+                  y: target.y - 0.09,
+                  text: `+${earnedKp.toFixed(1)} KP`,
+                  color: '#2dd4bf',
+                  life: 0.95,
+                });
+              }
+            }
             if (archerCrit || dmg >= 12 || Math.random() < 0.3) {
               floatsRef.current.push({
                 x: target.x,

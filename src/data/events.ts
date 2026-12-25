@@ -368,12 +368,24 @@ export function buildPreBattleParley(state: GameState, node: MapNode): DialogueE
     action: 'close',
   });
 
+  const activePlayerCount = state.soldiers.filter(
+    (s) => !s.isNonCombatant && (s.isHero || s.woundedDays === 0)
+  ).length;
+  const estEnemyCount = node.enemyCount || Math.max(4, Math.min(26, Math.round(enemyPow / 12.5)));
+
   return {
     id: `parley_${node.id}_${state.day}`,
     title: `${node.name} — Karşılaşma`,
     speakerName: leader,
     speakerRole: node.enemyTitle || 'Düşman Komutanı',
     portrait: 'komutan',
+    parleyComparison: {
+      playerCount: activePlayerCount,
+      playerPower,
+      enemyCount: estEnemyCount,
+      enemyPower: enemyPow,
+      enemyLabel: node.type === 'fortress' ? 'KALE GARNİZONU' : 'DÜŞMAN BİRLİĞİ',
+    },
     text: intro,
     choices,
     battleNodeId: node.id,
@@ -1114,6 +1126,7 @@ export function buildRoamingWarbandParley(
     rewardAkce: Math.round((entity.isElite ? 75 : 45) + warbandPower * 0.78),
     rewardNam: Math.round((entity.isElite ? 22 : 14) + warbandPower * 0.22),
     roamingId: entity.id,
+    isElite: !!entity.isElite,
   };
 
   const roamText = intercepted
@@ -1251,6 +1264,10 @@ export function buildRoamingWarbandParley(
     );
   }
 
+  const activePlayerCount = state.soldiers.filter(
+    (s) => !s.isNonCombatant && (s.isHero || s.woundedDays === 0)
+  ).length;
+
   return {
     id: `roam_war_${entity.id}`,
     title: intercepted
@@ -1266,6 +1283,13 @@ export function buildRoamingWarbandParley(
         : 'Gezen Düşman Birliği',
     portrait: 'komutan',
     eventVisual: entity.isElite ? 'envoy' : 'ambush',
+    parleyComparison: {
+      playerCount: activePlayerCount,
+      playerPower,
+      enemyCount: skirmishObj.enemyCount,
+      enemyPower: warbandPower,
+      enemyLabel: entity.isElite ? 'SEÇKİN DÜŞMAN' : 'DÜŞMAN BİRLİĞİ',
+    },
     text: roamText,
     choices,
   };

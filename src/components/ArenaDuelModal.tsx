@@ -37,27 +37,39 @@ const MOVE_META: Record<Move, { label: string; beats: [Move, Move]; dmgMult: num
 
 const ALL_MOVES: Move[] = ['hizli', 'kalkan', 'agir', 'aldatma', 'hamle'];
 
-// Immersive body-language reads (without spelling out the winning button!)
-const TELEGRAPHS: Record<Move, string> = {
-  hizli: 'Rakip bileğini gevşetti, gözleri açık arıyor — seri bir kesik hazırlığında!',
-  kalkan: 'Rakip omuzunu öne çevirip kalkanını göğsüne kenetledi!',
-  agir: 'Rakip ayaklarını toprağa bastı, yatağanını iki eliyle kaldırdı!',
-  aldatma: 'Rakip yan adımla ağırlığını kaydırıyor, sahte bir hareket peşinde!',
-  hamle: 'Rakip kılıç ucunu doğrudan göğsüne doğrulttu, ileri atılmaya hazırlanıyor!',
-};
+// Realistic dual-intent body-language reads (each stance can lead into 2 moves — never a 1-button giveaway!)
+function buildDualIntentTelegraph(moveA: Move, moveB: Move): string {
+  const pairKey = [moveA, moveB].sort().join('+');
+  const pairTexts: Record<string, string> = {
+    'agir+aldatma': 'Rakip omuzunu geriye aldı ama ayakları kayıyor — ağır yatağan mı indirecek, aldatmaya mı dönecek belli değil!',
+    'agir+hizli': 'Rakip kılıcını yukarı kaldırdı — tek ağır darbe de indirebilir, seri bir kesik de savurabilir!',
+    'agir+kalkan': 'Rakip toprağa sıkı bastı — ağır bir vuruş hazırlıyor ya da kalkanın ardında siper kuruyor!',
+    'agir+hamle': 'Rakip tüm ağırlığını öne verdi — ya kılıcını tepeden indirecek ya da doğrudan göğsüne atılacak!',
+    'aldatma+hizli': 'Rakip bileğini hızla çevirip yan adım attı — seri kesik ya da sahte hamle peşinde!',
+    'aldatma+kalkan': 'Rakip kalkanını eğip omuz açısını değiştirdi — ya siper alacak ya da aldatmayla boşluk arayacak!',
+    'aldatma+hamle': 'Rakip gözlerini kırpmadan yana kayıyor — aldatma kuruyor ya da ani bir karşı hamleye hazırlanıyor!',
+    'hamle+hizli': 'Rakip öne eğilip kılıcını hizaladı — hızlı kesikle mi girecek yoksa ileri atılıp hamle mi yapacak?',
+    'hamle+kalkan': 'Rakip kalkanını öne uzatıp kılıcını geride sakladı — siperde bekleyebilir ya da karşı hamleye çıkabilir!',
+    'hizli+kalkan': 'Rakip dengeli duruşa geçti — aniden kalkan kaldırabilir ya da boşluk bulursa seri kesik atabilir!',
+  };
+  return (
+    pairTexts[pairKey] ||
+    'Rakip duruşunu değiştirdi — her an farklı bir hamleye dönebilir, dikkatli oku!'
+  );
+}
 
 function buildTournamentLadder(rankTierIdx: number): TournamentOpponent[] {
-  const baseHp = 84 + rankTierIdx * 12;
-  const baseDmg = 1 + rankTierIdx * 2;
+  const baseHp = 86 + rankTierIdx * 12;
+  const baseDmg = 2 + rankTierIdx * 2;
   return [
     {
       stageLabel: '1. TUR • ELEME',
       name: rankTierIdx >= 3 ? 'Subaşı Talim Çavuşu' : 'Söğütlü Demirci Kalfa',
       styleTag: '🛡️ Savunma & Ağır Vuruş',
-      preferredMoves: ['kalkan', 'agir', 'hizli'],
+      preferredMoves: ['kalkan', 'agir', 'hizli', 'hamle'],
       hp: baseHp,
       dmgBonus: baseDmg,
-      feintChance: 0.1,
+      feintChance: 0.18,
       armorColor: '#1e3a8a',
       trimColor: '#cbd5e1',
     },
@@ -65,10 +77,10 @@ function buildTournamentLadder(rankTierIdx: number): TournamentOpponent[] {
       stageLabel: '2. TUR • YARI FİNAL',
       name: rankTierIdx >= 3 ? 'Tekfur Kılıç Ustası' : 'Karahisar Kılıç Çavuşu',
       styleTag: '⚡ Çevik Kesik & Karşı Hamle',
-      preferredMoves: ['hizli', 'hamle', 'aldatma'],
+      preferredMoves: ['hizli', 'hamle', 'aldatma', 'kalkan'],
       hp: Math.round(baseHp * 1.2),
       dmgBonus: baseDmg + 4,
-      feintChance: 0.16,
+      feintChance: 0.28,
       armorColor: '#581c87',
       trimColor: '#e9d5ff',
     },
@@ -76,10 +88,10 @@ function buildTournamentLadder(rankTierIdx: number): TournamentOpponent[] {
       stageLabel: '3. TUR • BÜYÜK FİNAL',
       name: rankTierIdx >= 4 ? 'İmparatorluk Hassa Şampiyonu' : 'Bozkır Başpehlivanı Sungur',
       styleTag: '🔥 Usta Yatağan & Aldatma',
-      preferredMoves: ['agir', 'aldatma', 'hamle', 'hizli'],
+      preferredMoves: ['agir', 'aldatma', 'hamle', 'hizli', 'kalkan'],
       hp: Math.round(baseHp * 1.42),
       dmgBonus: baseDmg + 7,
-      feintChance: 0.22,
+      feintChance: 0.38,
       armorColor: '#7f1d1d',
       trimColor: '#fde047',
     },
@@ -114,8 +126,9 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
   const [enemyHp, setEnemyHp] = useState(currentOpp.hp);
   const [momentum, setMomentum] = useState(0); // 0..3 tactical advantage earned by good reads!
   const [nextEnemyMove, setNextEnemyMove] = useState<Move>(() => pickMove());
-  const [telegraphText, setTelegraphText] = useState<string>(() => TELEGRAPHS[pickMove()]);
-  const [isFeintWarning, setIsFeintWarning] = useState(false);
+  const [telegraphText, setTelegraphText] = useState<string>(() =>
+    buildDualIntentTelegraph('hizli', 'kalkan')
+  );
   const [roundLog, setRoundLog] = useState<string>('Meydan suskun... Rakibin duruşunu okuyup hamleni seç!');
   const [locked, setLocked] = useState(false);
   const [roundsCleared, setRoundsCleared] = useState(0);
@@ -123,6 +136,11 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastEnemyMoveRef = useRef<Move | null>(null);
+  const playerHistoryRef = useRef<Move[]>([]);
+  const victoryConfettiRef = useRef<
+    { x: number; y: number; vx: number; vy: number; size: number; color: string; rot: number; vr: number }[]
+  >([]);
+  const isChampCelebrationRef = useRef(false);
   const pSwingRef = useRef(0);
   const eSwingRef = useRef(0);
   const pHitRef = useRef(0);
@@ -141,30 +159,59 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
   const heroAtkBonus =
     (state.equipped.weapon?.atkBonus || 0) + (state.companions?.includes('turgut') ? 3 : 0);
 
-  const rollNextRound = (opp: TournamentOpponent) => {
-    // Style-consistent move selection: 68% from opponent's signature style so learning the opponent pays off!
+  const rollNextRound = (opp: TournamentOpponent, stageIndex = roundIdx) => {
+    const history = playerHistoryRef.current;
+    const adaptRate = stageIndex === 0 ? 0.36 : stageIndex === 1 ? 0.5 : 0.64;
+
     let actual: Move;
-    if (Math.random() < 0.68 && opp.preferredMoves.length > 0) {
+    // 1. Adaptive counter-play: read player's repeated or favorite recent move and punish predictability!
+    if (history.length >= 2 && Math.random() < adaptRate) {
+      const last = history[history.length - 1];
+      const prev = history[history.length - 2];
+      // Find the player's most likely next habit (especially if they repeated or spammed a move!)
+      let predictedPlayerMove: Move = last;
+      if (last !== prev && history.length >= 3) {
+        const counts = new Map<Move, number>();
+        for (const m of history.slice(-5)) counts.set(m, (counts.get(m) || 0) + 1);
+        let best = last;
+        let bestCnt = 0;
+        counts.forEach((cnt, mv) => {
+          if (cnt > bestCnt) {
+            bestCnt = cnt;
+            best = mv;
+          }
+        });
+        predictedPlayerMove = best;
+      }
+      const counters = ALL_MOVES.filter((m) => MOVE_META[m].beats.includes(predictedPlayerMove));
+      actual = counters[Math.floor(Math.random() * counters.length)] || pickMove();
+    } else if (Math.random() < 0.52 && opp.preferredMoves.length > 0) {
       actual = opp.preferredMoves[Math.floor(Math.random() * opp.preferredMoves.length)];
     } else {
       actual = pickMove();
     }
-    if (actual === lastEnemyMoveRef.current && Math.random() < 0.55) {
-      const altPool = opp.preferredMoves.filter((m) => m !== lastEnemyMoveRef.current);
-      actual = altPool.length > 0 ? altPool[Math.floor(Math.random() * altPool.length)] : pickMove();
+
+    // Avoid overly repetitive enemy patterns
+    if (actual === lastEnemyMoveRef.current && Math.random() < 0.68) {
+      const alt = ALL_MOVES.filter((m) => m !== lastEnemyMoveRef.current);
+      actual = alt[Math.floor(Math.random() * alt.length)];
     }
     lastEnemyMoveRef.current = actual;
     setNextEnemyMove(actual);
 
-    // Readable intent (~80-90% honest!). When the opponent feints, show a subtle hesitation cue so skill beats luck!
+    // 2. Dual-intent ambiguous stance read OR silent stance-switch feint (never prints a giveaway warning!)
     if (Math.random() < opp.feintChance) {
-      const fakeChoices = ALL_MOVES.filter((m) => m !== actual);
-      const fake = fakeChoices[Math.floor(Math.random() * fakeChoices.length)];
-      setTelegraphText(`${TELEGRAPHS[fake]} (Ancak gözleri oynuyor — aldatma olabilir!)`);
-      setIsFeintWarning(true);
+      // Silent feint: body language implies two OTHER plausible moves while the opponent shifts at the last instant!
+      const fakes = ALL_MOVES.filter((m) => m !== actual);
+      const f1 = fakes[Math.floor(Math.random() * fakes.length)];
+      const f2Pool = fakes.filter((m) => m !== f1);
+      const f2 = f2Pool[Math.floor(Math.random() * f2Pool.length)] || f1;
+      setTelegraphText(buildDualIntentTelegraph(f1, f2));
     } else {
-      setTelegraphText(TELEGRAPHS[actual]);
-      setIsFeintWarning(false);
+      // Honest dual-intent stance: actual move paired with 1 plausible decoy move!
+      const decoyPool = ALL_MOVES.filter((m) => m !== actual);
+      const decoy = decoyPool[Math.floor(Math.random() * decoyPool.length)];
+      setTelegraphText(buildDualIntentTelegraph(actual, decoy));
     }
   };
 
@@ -172,13 +219,16 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
     const safeWager = Math.max(0, Math.min(maxWager, Math.round(chosenWager)));
     sound.playHorn();
     lastEnemyMoveRef.current = null;
+    playerHistoryRef.current = [];
+    isChampCelebrationRef.current = false;
+    victoryConfettiRef.current = [];
     setWager(safeWager);
     setRoundIdx(0);
     setRoundsCleared(0);
     setMomentum(0);
     setPlayerHp(heroMaxHp);
     setEnemyHp(ladder[0].hp);
-    rollNextRound(ladder[0]);
+    rollNextRound(ladder[0], 0);
     setRoundLog(`1. Tur başladı! ${ladder[0].name} (${ladder[0].styleTag}) — duruşunu okuyup üstünlük kur!`);
     setPhase('duel');
   };
@@ -201,7 +251,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
     setEnemyHp(nextOpp.hp);
     // Carry ONLY +1 Momentum into next round if player finished at MAX momentum (3); otherwise reset to 0!
     setMomentum((m) => (m >= 3 ? 1 : 0));
-    rollNextRound(nextOpp);
+    rollNextRound(nextOpp, nextIdx);
     setRoundLog(`${nextOpp.stageLabel}: ${nextOpp.name} (${nextOpp.styleTag}) meydana çıktı!`);
     setPhase('duel');
   };
@@ -222,6 +272,19 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
           if (nextCleared < ladder.length) {
             setPhase('round_win');
           } else {
+            // Grand Tournament Champion celebration: fanfare SFX + golden confetti burst!
+            isChampCelebrationRef.current = true;
+            victoryConfettiRef.current = Array.from({ length: 42 }, (_, i) => ({
+              x: Math.random(),
+              y: -0.15 - Math.random() * 0.6,
+              vx: (Math.random() - 0.5) * 0.16,
+              vy: 0.24 + Math.random() * 0.28,
+              size: 3.5 + Math.random() * 4.5,
+              color: i % 4 === 0 ? '#fde047' : i % 4 === 1 ? '#f59e0b' : i % 4 === 2 ? '#ef4444' : '#4ade80',
+              rot: Math.random() * Math.PI * 2,
+              vr: (Math.random() - 0.5) * 7,
+            }));
+            window.setTimeout(() => sound.playVictory(), 180);
             setPhase('done');
           }
         } else {
@@ -230,7 +293,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
         }
         setLocked(false);
       } else {
-        rollNextRound(currentOpp);
+        rollNextRound(currentOpp, roundIdx);
         setLocked(false);
       }
     }, delayMs);
@@ -275,6 +338,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
   const playMove = (playerMove: Move) => {
     if (locked || phase !== 'duel') return;
     setLocked(true);
+    playerHistoryRef.current = [...playerHistoryRef.current.slice(-6), playerMove];
 
     const enemyMove = nextEnemyMove;
     pSwingRef.current = 1;
@@ -529,6 +593,32 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
         ctx.restore();
       }
 
+      // Celebratory golden laurel spotlight & confetti shower when crowned Tournament Champion!
+      if (isChampCelebrationRef.current) {
+        const aura = ctx.createRadialGradient(w * 0.36, h * 0.6, 10, w * 0.36, h * 0.6, w * 0.45);
+        aura.addColorStop(0, `rgba(253, 224, 71, ${0.28 + Math.sin(t * 4) * 0.08})`);
+        aura.addColorStop(0.6, 'rgba(245, 158, 11, 0.1)');
+        aura.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        ctx.fillStyle = aura;
+        ctx.fillRect(0, 0, w, h);
+
+        for (const cf of victoryConfettiRef.current) {
+          cf.x += cf.vx * dt;
+          cf.y += cf.vy * dt;
+          cf.rot += cf.vr * dt;
+          if (cf.y > 1.08) {
+            cf.y = -0.06;
+            cf.x = Math.random();
+          }
+          ctx.save();
+          ctx.translate(cf.x * w, cf.y * h);
+          ctx.rotate(cf.rot);
+          ctx.fillStyle = cf.color;
+          ctx.fillRect(-cf.size * 0.5, -cf.size * 0.3, cf.size, cf.size * 0.6);
+          ctx.restore();
+        }
+      }
+
       ctx.restore();
 
       raf = requestAnimationFrame(render);
@@ -731,7 +821,7 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
                     ))}
                   </span>
                 </div>
-                <div className={`arena-telegraph ${isFeintWarning ? 'feint-cue' : ''}`}>
+                <div className="arena-telegraph">
                   👁️ {telegraphText}
                 </div>
                 {momentum >= 3 && (
@@ -767,15 +857,55 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
                   </button>
                 </div>
               </>
-            ) : (
+            ) : tournamentChampion ? (() => {
+              const netGain = wager <= 0 ? 40 : Math.round(40 + wager * 1.85);
+              const namGain = wager <= 0 ? 6 : Math.min(22, 8 + Math.round(wager / 30));
+              const hasActiveTourneyQuest = state.quests.some(
+                (q) => q.kind === 'win_tournament' && q.accepted && !q.claimed
+              );
+              return (
+                <div className="tourney-victory-card">
+                  <div className="tourney-trophy-badge">🏆</div>
+                  <div className="eyebrow" style={{ color: '#fde047' }}>
+                    {cityName.toLocaleUpperCase('tr-TR')} TURNUVA ŞAMPİYONU!
+                  </div>
+                  <h3>MEYDANIN GALİBİ SENSİN!</h3>
+                  <div className="tourney-rewards-grid">
+                    <span className="decision-fx-pill tone-good" style={{ animationDelay: '100ms' }}>
+                      🪙 +{netGain} Net Akçe
+                    </span>
+                    <span className="decision-fx-pill tone-info" style={{ animationDelay: '180ms' }}>
+                      👑 +{namGain} Nam
+                    </span>
+                    <span className="decision-fx-pill tone-good" style={{ animationDelay: '260ms' }}>
+                      🔥 +8 Dirlik
+                    </span>
+                    <span className="decision-fx-pill tone-info" style={{ animationDelay: '340ms' }}>
+                      ⚔️ 3/3 Tur Zaferi
+                    </span>
+                  </div>
+                  {hasActiveTourneyQuest && (
+                    <small style={{ color: '#86efac', fontSize: 11 }}>
+                      🗣️ Turnuva görevin tamamlandı — ödülünü görev veren beyden teslim alabilirsin!
+                    </small>
+                  )}
+                  <small style={{ color: '#c4b59d', fontSize: 10.5 }}>
+                    ⏳ {cityName} meydanında yeni turnuva 4 oyun günü sonra düzenlenecek.
+                  </small>
+                  <button
+                    className="btn-primary full"
+                    onClick={() => onFinish(true, wager, roundsCleared)}
+                  >
+                    <Trophy size={16} /> 🏆 Şampiyonluk Ödülünü Al!
+                  </button>
+                </div>
+              );
+            })() : (
               <button
                 className="btn-primary full"
-                onClick={() => onFinish(tournamentChampion, wager, roundsCleared)}
+                onClick={() => onFinish(false, wager, roundsCleared)}
               >
-                <Trophy size={16} />{' '}
-                {tournamentChampion
-                  ? '🏆 Büyük Turnuva Ödülünü Al!'
-                  : `${roundIdx + 1}. Turda Elendin — Meydandan Ayrıl`}
+                <Trophy size={16} /> {roundIdx + 1}. Turda Elendin — Meydandan Ayrıl
               </button>
             )}
           </>

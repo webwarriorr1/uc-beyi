@@ -614,9 +614,14 @@ export function App() {
       setSheet('recruit');
     } else if (action === 'open_camp') setSheet('camp');
     else if (action === 'open_arena') {
-      if (state.lastTournamentDay === state.day) {
+      const readyDay = state.tournamentCooldowns?.[insideNode.id] || 0;
+      if (readyDay > state.day) {
+        const waitDays = readyDay - state.day;
         sound.playClick();
-        flashSaveToast('⚔️ Bugünkü turnuva tamamlandı — yarın tekrar düzenlenecek!', 2800);
+        flashSaveToast(
+          `⏳ ${insideNode.name} meydanında yeni turnuva için ${waitDays} oyun günü bekle!`,
+          2800
+        );
       } else {
         sound.playHorn();
         setSheet('arena');
@@ -707,6 +712,10 @@ export function App() {
           action: 'close',
         });
 
+        const activePlayerCount = s.soldiers.filter(
+          (sol) => !sol.isNonCombatant && (sol.isHero || sol.woundedDays === 0)
+        ).length;
+
         return {
           ...s,
           activeDialogue: {
@@ -716,6 +725,13 @@ export function App() {
             speakerRole: supplyNode ? `${supplyNode.name} İkmal Kolu` : 'Düşman İkmal Kervanı',
             portrait: 'komutan',
             eventVisual: 'caravan',
+            parleyComparison: {
+              playerCount: activePlayerCount,
+              playerPower: myPow,
+              enemyCount,
+              enemyPower: entity.power,
+              enemyLabel: 'KERVAN MUHAFIZLARI',
+            },
             text: `"Yoldan çekilin Türkmenler! ${entity.name}${supplyNode ? ` ${supplyNode.name} garnizonuna` : ' sınır kalelerine'} cephane, erzak ve ${goodDef.name} taşıyor. Bu konvoya yaklaşanın başı gider!"\n\n💡 Düşman kervanını vurmak Nam kaybettirmez; ganimet kazandırır${supplyNode ? ` ve ${supplyNode.name} savunmasını -%12 zayıflatır` : ''}!`,
             choices,
           },
@@ -2499,7 +2515,10 @@ export function App() {
             state={state}
             cityName={(insideNode || currentNode).name}
             onFinish={(won, wager, roundsCleared) => {
-              setState((s) => resolveTournamentResult(s, won, wager, (insideNode || currentNode).name, roundsCleared));
+              const arenaNode = insideNode || currentNode;
+              setState((s) =>
+                resolveTournamentResult(s, won, wager, arenaNode.name, roundsCleared, arenaNode.id)
+              );
               setSheet(null);
             }}
             onClose={() => setSheet(null)}

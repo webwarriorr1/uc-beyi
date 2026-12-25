@@ -133,6 +133,23 @@ export const DialogueModal: React.FC<{
           </div>
           <span className="sheet-akce-pill" title="Güncel Akçe">🪙 {state.akce}</span>
         </div>
+
+        {dlg.parleyComparison && (
+          <div className="parley-vs-bar">
+            <div className="parley-vs-side player">
+              <span>SENİN BİRLİĞİN</span>
+              <strong>🛡️ {dlg.parleyComparison.playerCount} Asker</strong>
+              <small>⚔ Güç {dlg.parleyComparison.playerPower}</small>
+            </div>
+            <div className="parley-vs-mid">VS</div>
+            <div className="parley-vs-side enemy">
+              <span>{dlg.parleyComparison.enemyLabel}</span>
+              <strong>☠️ {dlg.parleyComparison.enemyCount} Asker</strong>
+              <small>⚔ Güç {dlg.parleyComparison.enemyPower}</small>
+            </div>
+          </div>
+        )}
+
         <p className="dlg-text">{dlg.text}</p>
         <div className="dlg-choices">
           {dlg.choices.map((c) => (

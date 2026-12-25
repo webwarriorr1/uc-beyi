@@ -2831,6 +2831,70 @@ function applyHeavyDefeatPenalties(
   };
 }
 
+/**
+ * Dynamic Battle Reward Formula — Scales Akçe & Nam honestly by defeated enemy's
+ * power, rank/tier, enemy type, and relative challenge vs the player's own army!
+ * (Weak enemies yield modest spoils; elite/fortress/overwhelming foes yield rich glory!)
+ */
+function computeDynamicBattleRewards(params: {
+  playerPower: number;
+  enemyPower: number;
+  enemyCount: number;
+  enemyType: 'bandit' | 'patrol' | 'caravan' | 'elite' | 'raid' | 'fortress' | 'mongol' | 'boss';
+  resultTier: BattleResultTier;
+  baseAkceHint?: number;
+  baseNamHint?: number;
+}): { akce: number; nam: number } {
+  const { playerPower, enemyPower, enemyCount, enemyType, resultTier, baseAkceHint, baseNamHint } = params;
+
+  // 1. Challenge ratio: defeating a much weaker foe pays noticeably less; beating equal/stronger foes pays much more!
+  const ratio = enemyPower / Math.max(35, playerPower);
+  const challengeAkceMult =
+    ratio < 0.5
+      ? 0.42 + ratio * 0.4
+      : ratio < 0.85
+        ? 0.62 + (ratio - 0.5) * 0.95
+        : ratio <= 1.2
+          ? 0.96 + (ratio - 0.85) * 0.65
+          : Math.min(1.85, 1.19 + (ratio - 1.2) * 0.72);
+  const challengeNamMult =
+    ratio < 0.5
+      ? 0.32 + ratio * 0.36
+      : ratio < 0.85
+        ? 0.5 + (ratio - 0.5) * 1.1
+        : ratio <= 1.2
+          ? 0.9 + (ratio - 0.85) * 0.85
+          : Math.min(2.0, 1.2 + (ratio - 1.2) * 0.85);
+
+  // 2. Enemy class / rank type multipliers
+  const typeWeights: Record<typeof enemyType, { akce: number; nam: number }> = {
+    bandit: { akce: 0.76, nam: 0.72 },
+    patrol: { akce: 0.92, nam: 0.92 },
+    caravan: { akce: 1.48, nam: 0.7 },
+    raid: { akce: 1.05, nam: 1.18 },
+    elite: { akce: 1.32, nam: 1.42 },
+    fortress: { akce: 1.38, nam: 1.5 },
+    mongol: { akce: 1.52, nam: 1.62 },
+    boss: { akce: 1.68, nam: 1.8 },
+  };
+  const tw = typeWeights[enemyType];
+
+  // 3. Base value driven by actual enemy power & headcount (not flat constants!)
+  const powerBaseAkce = 16 + enemyPower * 0.62 + enemyCount * 2.4;
+  const powerBaseNam = 4 + Math.pow(Math.max(15, enemyPower), 0.78) * 0.48 + enemyCount * 0.45;
+  const blendedAkce = baseAkceHint ? powerBaseAkce * 0.68 + baseAkceHint * 0.32 : powerBaseAkce;
+  const blendedNam = baseNamHint ? powerBaseNam * 0.72 + baseNamHint * 0.28 : powerBaseNam;
+
+  // 4. Victory tier quality & subtle organic variance (±7%)
+  const tierAkce = resultTier === 'mutlak_zafer' ? 1.16 : resultTier === 'pirus_zaferi' ? 0.82 : 1.0;
+  const tierNam = resultTier === 'mutlak_zafer' ? 1.22 : resultTier === 'pirus_zaferi' ? 0.78 : 1.0;
+  const variance = 0.93 + Math.random() * 0.14;
+
+  const akce = Math.max(12, Math.round(blendedAkce * tw.akce * challengeAkceMult * tierAkce * variance));
+  const nam = Math.max(3, Math.round(blendedNam * tw.nam * challengeNamMult * tierNam * variance));
+  return { akce, nam };
+}
+
 export function resolveBattleOutcome(
   state: GameState,
   outcome: 'victory' | 'defeat' | 'retreat',
@@ -2929,10 +2993,25 @@ export function resolveBattleOutcome(
 
     const resultTier = computeBattleResultTier('victory', playerHpRemainingRatio, killedNames.length, stats);
     const rew = node.captureReward || { akce: 80, azik: 10, demir: 3, kereste: 4, nam: 28 };
-    const akceMult = resultTier === 'mutlak_zafer' ? 1.15 : 1.0;
-    const namMult =
-      (resultTier === 'mutlak_zafer' ? 1.2 : resultTier === 'pirus_zaferi' ? 0.8 : 1.0) *
-      0.78 *
+    const enemyPow = node.enemyPower || 55;
+    const enemyCnt = node.enemyCount || Math.max(5, Math.round(enemyPow / 12.5));
+    const enemyType: 'bandit' | 'fortress' | 'mongol' | 'boss' = node.isBoss
+      ? 'boss'
+      : node.type === 'mongol'
+        ? 'mongol'
+        : node.type === 'fortress'
+          ? 'fortress'
+          : 'bandit';
+    const dynRew = computeDynamicBattleRewards({
+      playerPower: computeQuickSquadPower(state),
+      enemyPower: enemyPow,
+      enemyCount: enemyCnt,
+      enemyType,
+      resultTier,
+      baseAkceHint: rew.akce,
+      baseNamHint: rew.nam,
+    });
+    const namBonusMult =
       (next.beylikTraits?.includes('demir_intikam') ? 1.15 : 1.0) *
       (DIFFICULTY_DEFS[next.difficulty || 'normal']?.namMult || 1.0) *
       getWorldFactionEffects(next).selcukluNamMult;
@@ -2940,11 +3019,11 @@ export function resolveBattleOutcome(
       (resultTier === 'mutlak_zafer' ? 16 : resultTier === 'pirus_zaferi' ? 3 : 12) +
       (next.beylikTraits?.includes('bagimsiz_sancak') ? 5 : 0);
 
-    akceDelta = Math.round(rew.akce * akceMult);
+    akceDelta = dynRew.akce;
     azikDelta = rew.azik;
     demirDelta = rew.demir;
     keresteDelta = rew.kereste;
-    namDelta = Math.round(rew.nam * namMult);
+    namDelta = Math.max(4, Math.round(dynRew.nam * namBonusMult));
 
     next.akce += akceDelta;
     next.azik += azikDelta;
@@ -3627,8 +3706,13 @@ export function resolveTournamentResult(
   won: boolean,
   wager: number,
   cityName: string,
-  roundsCleared = 0
+  roundsCleared = 0,
+  cityNodeId?: string
 ): GameState {
+  const nextTourneyCooldowns = cityNodeId
+    ? { ...(state.tournamentCooldowns || {}), [cityNodeId]: state.day + 4 }
+    : state.tournamentCooldowns;
+
   if (won) {
     const netGain = wager <= 0 ? 40 : Math.round(40 + wager * 1.85);
     const namGain = wager <= 0 ? 6 : Math.min(22, 8 + Math.round(wager / 30));
@@ -3642,6 +3726,7 @@ export function resolveTournamentResult(
       moral: Math.min(100, state.moral + 8),
       tournamentsWon: (state.tournamentsWon || 0) + 1,
       lastTournamentDay: state.day,
+      tournamentCooldowns: nextTourneyCooldowns,
       logs: addLog(
         state,
         `🏆 ${cityName} 3 Aşamalı Turnuva Şampiyonu! (+${netGain} net Akçe, +${namGain} Nam)`,
@@ -3676,6 +3761,7 @@ export function resolveTournamentResult(
     nam: state.nam + consolationNam,
     moral: Math.max(10, nextMoralOnLoss(state.moral, roundsCleared)),
     lastTournamentDay: state.day,
+    tournamentCooldowns: nextTourneyCooldowns,
     logs: addLog(
       state,
       `${cityName} turnuvasında ${roundsCleared + 1}. turda elendin (${wager > 0 ? `-${wager} Akçe` : 'tecrübe kazandın'}${consolationNam > 0 ? `, +${consolationNam} Nam` : ''}).`,
@@ -3832,10 +3918,27 @@ export function resolveSkirmishOutcome(
     next.soldiers = survivors;
 
     resultTier = computeBattleResultTier('victory', playerHpRemainingRatio, killedNames.length, stats);
-    const akceMult = resultTier === 'mutlak_zafer' ? 1.15 : 1.0;
-    const namMult =
-      (resultTier === 'mutlak_zafer' ? 1.2 : resultTier === 'pirus_zaferi' ? 0.8 : 1.0) *
-      0.72 *
+    const skEnemyType: 'bandit' | 'patrol' | 'caravan' | 'elite' | 'raid' | 'mongol' = sk.isEnemyCaravan
+      ? 'caravan'
+      : sk.raidNodeId
+        ? 'raid'
+        : sk.isElite || sk.enemyPower >= 145
+          ? 'elite'
+          : sk.name.toLocaleLowerCase('tr-TR').includes('moğol') || sk.name.toLocaleLowerCase('tr-TR').includes('noyan')
+            ? 'mongol'
+            : sk.enemyPower <= 55
+              ? 'bandit'
+              : 'patrol';
+    const dynSk = computeDynamicBattleRewards({
+      playerPower: computeQuickSquadPower(state),
+      enemyPower: sk.enemyPower,
+      enemyCount: sk.enemyCount,
+      enemyType: skEnemyType,
+      resultTier,
+      baseAkceHint: sk.rewardAkce,
+      baseNamHint: sk.rewardNam,
+    });
+    const namBonusMult =
       (next.beylikTraits?.includes('demir_intikam') ? 1.15 : 1.0) *
       (DIFFICULTY_DEFS[next.difficulty || 'normal']?.namMult || 1.0) *
       getWorldFactionEffects(next).selcukluNamMult;
@@ -3843,11 +3946,11 @@ export function resolveSkirmishOutcome(
       (resultTier === 'mutlak_zafer' ? 12 : resultTier === 'pirus_zaferi' ? 2 : 8) +
       (next.beylikTraits?.includes('bagimsiz_sancak') ? 5 : 0);
 
-    akceDelta = Math.round(sk.rewardAkce * akceMult);
+    akceDelta = dynSk.akce;
     azikDelta = (sk.isEnemyCaravan ? 8 : 4) + Math.floor(Math.random() * 4);
     demirDelta = (sk.isEnemyCaravan ? 3 : 1) + Math.floor(Math.random() * 2);
     keresteDelta = sk.isEnemyCaravan ? 3 : 0;
-    namDelta = Math.round(sk.rewardNam * namMult);
+    namDelta = Math.max(3, Math.round(dynSk.nam * namBonusMult));
 
     next.akce += akceDelta;
     next.azik += azikDelta;
