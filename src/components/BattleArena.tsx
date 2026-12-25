@@ -1871,7 +1871,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
                 progress: 0,
                 side: f.side === 'enemy' ? 'enemy' : 'player',
               });
-              const bowGap = 310 - clashIntensity * 85;
+              const bowGap = 240 - clashIntensity * 75;
               if (now - lastBowSfxRef.current > bowGap) {
                 lastBowSfxRef.current = now;
                 sound.playBow(xToPan(f.x));
@@ -1886,11 +1886,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
               const isShielded =
                 wasBlocked ||
                 (target.side === 'enemy' && target.unitClass === 'infantry' && ePhase === 'kalkan');
-              // Scale melee audio cadence naturally with battle intensity (never muddy or fatiguing!)
-              const meleeGap = Math.round(370 - clashIntensity * 165);
+              // Rich, active steel-on-steel & heavy shield clash cadence across the front line!
+              const meleeGap = Math.round(170 - clashIntensity * 85);
               if (now - lastMeleeSfxRef.current > meleeGap) {
                 lastMeleeSfxRef.current = now;
-                if (isShielded && Math.random() < 0.7) {
+                if (isShielded && Math.random() < 0.68) {
                   sound.playShieldBlock(combatPan, false);
                 } else {
                   sound.playSword(combatPan);

@@ -747,7 +747,7 @@ class SoundEngine {
   private sfxBusInput: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private activeSfxVoices = 0;
-  private readonly maxConcurrentSfx = 8;
+  private readonly maxConcurrentSfx = 10;
   private lastCategoryTime = new Map<string, number>();
   private activeResultSrc: AudioBufferSourceNode | null = null;
   private activeResultGain: GainNode | null = null;
@@ -1067,6 +1067,40 @@ class SoundEngine {
         }
       };
     }
+    return true;
+  }
+
+  /** Plays a looping full Victory or Defeat theme until BattleResultModal closes (stopResultFanfare) */
+  private tryPlayLoopingResultTheme(
+    category: 'victory' | 'defeat',
+    volume: number,
+    rate = 1.0
+  ): boolean {
+    if (this.isSfxSilent) return false;
+    const list = this.sampleBank.get(category);
+    if (!list || list.length === 0) return false;
+    const ctx = this.ensureContext();
+    if (!ctx) return false;
+
+    this.stopResultFanfare(0.12);
+
+    const buf = list[0];
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.playbackRate.value = rate;
+
+    const env = ctx.createGain();
+    const now = ctx.currentTime;
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(volume, now + 0.12);
+
+    src.connect(env);
+    env.connect(this.getSfxBus(ctx));
+    src.start(now);
+
+    this.activeResultSrc = src;
+    this.activeResultGain = env;
     return true;
   }
 
@@ -1774,16 +1808,16 @@ class SoundEngine {
     setTimeout(() => this.stopMarchLoop(), 650);
   }
 
-  /** Realistic forged-steel sword clashes (blends Still North Media real blade-on-blade reel + StarNinjas steel clangs!) */
+  /** Realistic forged-steel sword clashes (prominent Still North Media real blade-on-blade + StarNinjas steel clangs!) */
   playSword(pan = 0) {
-    if (!this.claimSfxVoice('sword', 105, 200)) return;
-    // 52% real studio blade-on-blade forged steel clashes from Still North Media CC0 reel!
-    if (Math.random() < 0.52) {
+    if (!this.claimSfxVoice('sword', 68, 180)) return;
+    // 55% real studio blade-on-blade forged steel clashes from Still North Media CC0 reel!
+    if (Math.random() < 0.55) {
       const clashOffsets = [0.12, 0.82, 1.52, 2.32, 3.02, 3.82, 4.42, 5.12];
       const off = clashOffsets[Math.floor(Math.random() * clashOffsets.length)];
-      if (this.tryPlaySampleSlice('steelReel', off, 0.56, 0.44, pan, 0.92, 1.1, 0.012)) return;
+      if (this.tryPlaySampleSlice('steelReel', off, 0.56, 0.62, pan, 0.92, 1.1, 0.01)) return;
     }
-    if (this.tryPlaySample('sword', 0.38, pan, 0.9, 1.12)) return;
+    if (this.tryPlaySample('sword', 0.56, pan, 0.9, 1.12)) return;
 
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -1870,10 +1904,10 @@ class SoundEngine {
     }
   }
 
-  /** Realistic wooden/rawhide shield impact + iron boss/rim clank (distinct for melee vs arrow) */
+  /** Realistic wooden/rawhide shield impact + iron boss/rim clank (distinct & punchy for melee vs arrow) */
   playShieldBlock(pan = 0, fromArrow = false) {
-    if (!this.claimSfxVoice('shield', 115, 190)) return;
-    if (this.tryPlaySample('shield', fromArrow ? 0.34 : 0.44, pan, fromArrow ? 1.05 : 0.9, fromArrow ? 1.2 : 1.08)) {
+    if (!this.claimSfxVoice('shield', 75, 175)) return;
+    if (this.tryPlaySample('shield', fromArrow ? 0.48 : 0.62, pan, fromArrow ? 1.04 : 0.9, fromArrow ? 1.18 : 1.08)) {
       return;
     }
 
@@ -1937,7 +1971,7 @@ class SoundEngine {
       slams.forEach(([delayMs, p]) => {
         window.setTimeout(() => {
           if (!this.isSfxSilent) {
-            this.tryPlaySample('shield', 0.44, p, 0.84, 1.0);
+            this.tryPlaySample('shield', 0.58, p, 0.85, 1.02);
           }
         }, delayMs);
       });
@@ -1957,87 +1991,44 @@ class SoundEngine {
     this.playSnippet(pcm, 0.42);
   }
 
-  /** Crisp composite bowstring snap + real aerodynamic CC0 arrow flight whoosh */
+  /** Authentic studio-recorded CC0 bowstring release + whistling feathered arrow flight (zero synth buzz!) */
   playBow(pan = 0) {
-    if (!this.claimSfxVoice('bow', 120, 185)) return;
+    if (!this.claimSfxVoice('bow', 110, 175)) return;
+    if (this.tryPlaySample('bow', 0.54, pan, 0.94, 1.1)) return;
+
     const ctx = this.ensureContext();
     if (!ctx) return;
-
-    // 1. Dry taut wooden composite bowstring twang
-    const out = this.createPannedOutput(ctx, pan, 0.78);
-    const now = ctx.currentTime;
+    const out = this.createPannedOutput(ctx, pan, 0.72);
     const j = 0.92 + Math.random() * 0.16;
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(192 * j, now);
-    osc.frequency.exponentialRampToValueAtTime(92 * j, now + 0.052);
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(720, now);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(0.28, now + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.058);
-    osc.connect(lp);
-    lp.connect(g);
-    g.connect(out);
-    osc.start(now);
-    osc.stop(now + 0.07);
-
-    // 2. Auditioned crisp aerodynamic arrow flight whoosh
-    if (this.tryPlaySample('bow', 0.42, pan, 1.06, 1.24)) return;
-
-    this.battleNoiseBurst(ctx, out, 0.008, 0.09, 'bandpass', 2400 * j, 2.0, 0.18, 920 * j, 0.012);
+    this.battleNoiseBurst(ctx, out, 0.004, 0.09, 'bandpass', 2300 * j, 1.9, 0.18, 880 * j, 0.012);
   }
 
-  /** Realistic multi-arrow volley: staggered taut bowstring releases + sweeping stereo arrow-flight chorus */
+  /** Realistic multi-arrow volley: sweeping stereo chorus of real CC0 bow releases & whistling arrows */
   playArrowVolley(pan = -0.15) {
-    if (!this.claimSfxVoice('arrowVolley', 300, 560, true)) return;
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-
-    const hasRealSwish = (this.sampleBank.get('bow')?.length || 0) > 0;
+    if (!this.claimSfxVoice('arrowVolley', 260, 560, true)) return;
+    const hasRealBow = (this.sampleBank.get('bow')?.length || 0) > 0;
     const volleyCount = 6;
     for (let i = 0; i < volleyCount; i++) {
-      const delayMs = Math.round(i * 62 + Math.random() * 20);
-      const p = Math.max(-0.68, Math.min(0.68, pan + (i / (volleyCount - 1) - 0.5) * 1.05));
+      const delayMs = Math.round(i * 58 + Math.random() * 20);
+      const p = Math.max(-0.68, Math.min(0.68, pan + (i / (volleyCount - 1) - 0.5) * 1.1));
       window.setTimeout(() => {
         if (this.isSfxSilent) return;
-        const c = this.ensureContext();
-        if (!c) return;
-        const out = this.createPannedOutput(c, p, 0.72);
-        const now = c.currentTime;
-        const j = 0.9 + Math.random() * 0.2;
-        const osc = c.createOscillator();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(188 * j, now);
-        osc.frequency.exponentialRampToValueAtTime(90 * j, now + 0.048);
-        const lp = c.createBiquadFilter();
-        lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(680, now);
-        const g = c.createGain();
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.24, now + 0.003);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.054);
-        osc.connect(lp);
-        lp.connect(g);
-        g.connect(out);
-        osc.start(now);
-        osc.stop(now + 0.065);
-
-        if (hasRealSwish) {
-          this.tryPlaySample('bow', 0.4, p, 1.04, 1.26);
+        if (hasRealBow) {
+          this.tryPlaySample('bow', 0.52, p, 0.9, 1.12);
         } else {
-          this.battleNoiseBurst(c, out, 0.01, 0.11, 'bandpass', 2400 * j, 2.0, 0.16, 920 * j, 0.015);
+          const c = this.ensureContext();
+          if (!c) return;
+          const out = this.createPannedOutput(c, p, 0.65);
+          this.battleNoiseBurst(c, out, 0.008, 0.11, 'bandpass', 2200, 1.9, 0.16, 860, 0.014);
         }
       }, delayMs);
     }
   }
 
-  /** Material-aware arrow impact (crisp thwack into wood/shield/leather, NOT vocal grunts!) */
+  /** Authentic studio-recorded CC0 arrow impact thwacking into wood/shield/target */
   playArrowHit(pan = 0, material: 'wood' | 'armor' | 'flesh' = 'flesh') {
-    if (!this.claimSfxVoice('arrowHit', 130, 160)) return;
-    if (this.tryPlaySample('arrowHit', material === 'armor' ? 0.34 : 0.3, pan, 1.08, 1.24)) return;
+    if (!this.claimSfxVoice('arrowHit', 105, 150)) return;
+    if (this.tryPlaySample('arrowHit', material === 'armor' ? 0.46 : 0.44, pan, 0.94, 1.14)) return;
 
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -2398,18 +2389,18 @@ class SoundEngine {
     }
   }
 
-  /** 3 KP — Ok Yağmuru: crisp cascading bowstring chorus + sweeping stereo arrow rain + landing thuds */
+  /** 3 KP — Ok Yağmuru: dual sweeping waves of real CC0 whistling arrows + staggered target impact rain! */
   playSkillArrowRain() {
     if (this.isSfxSilent) return;
-    this.playArrowVolley(-0.26);
+    this.playArrowVolley(-0.28);
     window.setTimeout(() => {
-      if (!this.isSfxSilent) this.playArrowVolley(0.26);
-    }, 260);
-    // Crisp staggered arrow-impact thuds as volley strikes enemy ranks
-    [480, 560, 640, 725, 810].forEach((delayMs, idx) => {
+      if (!this.isSfxSilent) this.playArrowVolley(0.28);
+    }, 240);
+    // Crisp staggered arrow-impact rain landing solidly on enemy ranks
+    [420, 495, 570, 650, 730, 815].forEach((delayMs, idx) => {
       window.setTimeout(() => {
         if (!this.isSfxSilent) {
-          this.tryPlaySample('arrowHit', 0.3, -0.35 + idx * 0.18, 1.05, 1.24);
+          this.tryPlaySample('arrowHit', 0.46, -0.4 + idx * 0.16, 0.94, 1.14);
         }
       }, delayMs);
     });
@@ -2508,14 +2499,13 @@ class SoundEngine {
     this.playVictory();
   }
 
-  /** Prominent, authentic medieval brass/orchestral Victory & choir/bell Defeat cues (ZERO 8-bit!) */
+  /** Prominent, authentic medieval brass/orchestral Victory & choir/bell Defeat themes (loop smoothly until player continues!) */
   playBattleResult(tier: BattleResultTier) {
     if (this.isSfxSilent) return;
 
     if (tier === 'mutlak_zafer') {
-      // Grand Medieval Brass Fanfare + War Drums + Lute + Army Victory Roar!
-      this.duckMusic(7.5, 0.12);
-      if (this.tryPlaySampleSlice('victory', 0.0, 10.5, 0.58, 0, 1.0, 1.0, 0.08, true)) {
+      // Full looping Medieval Brass Fanfare + War Drums + Lute + Army Victory Roar!
+      if (this.tryPlayLoopingResultTheme('victory', 0.56, 1.0)) {
         window.setTimeout(() => {
           if (!this.isSfxSilent) {
             this.tryPlaySampleSlice('crowdRoar', 0.8, 2.2, 0.28, 0, 0.96, 1.02, 0.25);
@@ -2534,9 +2524,7 @@ class SoundEngine {
     }
 
     if (tier === 'zafer') {
-      // Authentic Medieval Brass & Drum Victory Fanfare!
-      this.duckMusic(7.0, 0.14);
-      if (this.tryPlaySampleSlice('victory', 0.0, 9.5, 0.52, 0, 1.0, 1.0, 0.08, true)) {
+      if (this.tryPlayLoopingResultTheme('victory', 0.52, 1.0)) {
         return;
       }
       const pcm = new Float32Array(Math.floor(2.05 * SR));
@@ -2549,9 +2537,7 @@ class SoundEngine {
     }
 
     if (tier === 'pirus_zaferi') {
-      // Pyrrhic Victory: solemn brass opening of medieval victory theme (stops before festive lute!)
-      this.duckMusic(5.8, 0.16);
-      if (this.tryPlaySampleSlice('victory', 0.0, 6.2, 0.44, 0, 0.94, 0.95, 0.12, true)) {
+      if (this.tryPlayLoopingResultTheme('victory', 0.44, 0.94)) {
         return;
       }
       const pcm = new Float32Array(Math.floor(2.15 * SR));
@@ -2586,8 +2572,7 @@ class SoundEngine {
     }
 
     if (tier === 'kilpayi_maglubiyet') {
-      this.duckMusic(6.0, 0.15);
-      if (this.tryPlaySampleSlice('defeat', 0.0, 7.2, 0.48, 0, 1.0, 1.0, 0.15, true)) return;
+      if (this.tryPlayLoopingResultTheme('defeat', 0.48, 1.0)) return;
       const pcm = new Float32Array(Math.floor(2.15 * SR));
       addFrameDrum(pcm, 0.0, 'kos', 0.52);
       addWarHorn(pcm, 0.04, 220.0, 0.54, 0.44);
@@ -2598,9 +2583,7 @@ class SoundEngine {
     }
 
     if (tier === 'agir_yenilgi') {
-      // Crushing Heavy Defeat: full haunting medieval choir + tolling bells!
-      this.duckMusic(7.5, 0.12);
-      if (this.tryPlaySampleSlice('defeat', 0.0, 9.5, 0.56, 0, 0.95, 0.96, 0.15, true)) return;
+      if (this.tryPlayLoopingResultTheme('defeat', 0.54, 0.95)) return;
       const pcm = new Float32Array(Math.floor(2.65 * SR));
       addFrameDrum(pcm, 0.0, 'kos', 0.66);
       addWarHorn(pcm, 0.04, 146.83, 0.68, 0.48);
@@ -2611,8 +2594,7 @@ class SoundEngine {
     }
 
     // Standard Defeat ('maglubiyet')
-    this.duckMusic(6.5, 0.15);
-    if (this.tryPlaySampleSlice('defeat', 0.0, 8.0, 0.52, 0, 1.0, 1.0, 0.15, true)) return;
+    if (this.tryPlayLoopingResultTheme('defeat', 0.5, 1.0)) return;
     const pcm = new Float32Array(Math.floor(2.25 * SR));
     addFrameDrum(pcm, 0.0, 'kos', 0.58);
     addWarHorn(pcm, 0.04, 174.61, 0.58, 0.46);

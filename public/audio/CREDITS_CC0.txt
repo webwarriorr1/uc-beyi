@@ -16,7 +16,6 @@ Sound Effects & Stingers (public/sfx/):
 - shield_hit_*.ogg     : "10 Impact/Shield Blocks" by StarNinjas (OpenGameArt.org, CC0 1.0)
 - crowd_shouting.ogg   : "Crowd Shouting/Speaking Ambience" (OpenGameArt.org, CC0 1.0)
 - war_cry_*.wav        : "Male Grunt/Yelling Sounds" (OpenGameArt.org, CC0 1.0)
-- arrow_whoosh_*.wav   : "Swishes Sound Pack" (OpenGameArt.org, CC0 1.0)
-- arrow_swish_*.wav    : "Battle Sound Effects" (OpenGameArt.org, CC0 1.0)
+- bow_release_real.mp3, arrow_fly_real.mp3, bow_shot_real.mp3, arrow_hit_real.mp3 : "Bow & Arrow Foley Pack" by Ali_6868 (Freesound.org, CC0 1.0)
 - hit_*.mp3, die_1.mp3 : "5 Hit Sounds + Dying" (OpenGameArt.org, CC0 1.0)
 - metal_ring, armor_hit, chainmail_*, coin_*, equip_*, gate_door.wav : "RPG Sound Pack" by artisticdude (OpenGameArt.org, CC0 1.0)

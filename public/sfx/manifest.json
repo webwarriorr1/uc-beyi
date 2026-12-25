@@ -26,16 +26,14 @@
       "./sfx/armor_hit.wav"
     ],
     "bow": [
-      "./sfx/arrow_whoosh_1.wav",
-      "./sfx/arrow_whoosh_2.wav",
-      "./sfx/arrow_whoosh_3.wav",
-      "./sfx/arrow_swish_1.wav",
-      "./sfx/arrow_swish_2.wav"
+      "./sfx/bow_release_real.mp3",
+      "./sfx/arrow_fly_real.mp3",
+      "./sfx/bow_shot_real.mp3"
     ],
     "arrowHit": [
+      "./sfx/arrow_hit_real.mp3",
       "./sfx/shield_hit_4.ogg",
-      "./sfx/shield_hit_5.ogg",
-      "./sfx/shield_hit_6.ogg"
+      "./sfx/shield_hit_5.ogg"
     ],
     "horseGallop": [],
     "horseWalk": [],
