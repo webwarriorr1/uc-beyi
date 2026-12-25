@@ -620,6 +620,7 @@ export interface GameState {
   caravans: PlayerCaravan[];
   roamingEntities: RoamingEntity[];
   activeRaid: ActiveRaid | null;
+  lastRaidDay?: number;
   tournamentsWon: number;
   lastTournamentDay: number;
   tournamentCooldowns?: Record<string, number>;

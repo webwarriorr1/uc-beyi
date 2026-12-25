@@ -38,6 +38,7 @@ import {
   getMaxForgeLevel,
   getNodeGarrisonCap,
   getNodeGarrisonDefensePower,
+  getNodeRaidRiskInfo,
   getObaStageName,
   getPromotableSoldiersCount,
   getRankedRecruitChance,
@@ -1924,6 +1925,7 @@ export const StrongholdManageSheet: React.FC<{
   const stationed = node.garrisonSoldiers || [];
   const garrisonCap = getNodeGarrisonCap(node);
   const defensePower = getNodeGarrisonDefensePower(node);
+  const raidRisk = getNodeRaidRiskInfo(state, node);
   const recruitQuota = getSettlementRecruitQuota(state, node.id);
 
   // Regular squad soldiers eligible to be stationed (grouped by role for quick 1-tap garrisoning)
@@ -1972,8 +1974,11 @@ export const StrongholdManageSheet: React.FC<{
             </strong>
           </div>
           <div>
-            <span>Savunma Gücü</span>
-            <strong>🛡️ {defensePower} (🏰Sv.{gLv} • {stationed.length}/{garrisonCap} er)</strong>
+            <span>Savunma & Baskın Riski</span>
+            <strong>
+              🛡️ {defensePower} (Sv.{gLv} • {stationed.length}/{garrisonCap}) •{' '}
+              <em style={{ color: raidRisk.color, fontStyle: 'normal' }}>Risk: {raidRisk.label}</em>
+            </strong>
           </div>
         </div>
 

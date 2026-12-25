@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { DIFFICULTY_DEFS, SCENE_ASSETS } from '../data/worldData';
 import { DifficultyId, GameState } from '../types/game';
 import {
@@ -67,6 +67,12 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
   const [importSlot, setImportSlot] = useState<SaveSlotId>(1);
   const [importText, setImportText] = useState('');
   const [backupMsg, setBackupMsg] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(sound.autoplayBlocked);
+
+  useEffect(() => {
+    setAutoplayBlocked(sound.autoplayBlocked);
+    return sound.onAutoplayChange(() => setAutoplayBlocked(sound.autoplayBlocked));
+  }, []);
 
   const lastSlot = lastSlotId ? slots[lastSlotId] : null;
 
@@ -124,6 +130,17 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
         <div className="title-gradient" />
 
         <div className="menu-shell">
+          {!muted && autoplayBlocked && (
+            <button
+              type="button"
+              className="menu-unlock-music-pill"
+              onClick={() => {
+                sound.unlockAndPlay();
+              }}
+            >
+              <Music size={13} /> Müziği Başlat
+            </button>
+          )}
           <button
             className={`icon-pill menu-sound-btn ${muted ? 'muted' : ''}`}
             title={muted ? 'Sesi Aç' : 'Sessiz'}
@@ -460,6 +477,12 @@ export const InGameMenuModal: React.FC<InGameMenuModalProps> = ({
   const [importSlot, setImportSlot] = useState<SaveSlotId>(activeSlot);
   const [importText, setImportText] = useState('');
   const [backupMsg, setBackupMsg] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(sound.autoplayBlocked);
+
+  useEffect(() => {
+    setAutoplayBlocked(sound.autoplayBlocked);
+    return sound.onAutoplayChange(() => setAutoplayBlocked(sound.autoplayBlocked));
+  }, []);
 
   const triggerSave = (slotId: SaveSlotId) => {
     sound.playSave();

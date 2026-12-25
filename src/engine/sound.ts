@@ -761,30 +761,49 @@ class SoundEngine {
   // Blended playlist per scene: 0 = Real CC0 MP3, 1..3 = Classic Anatolian Kopuz/Ney/Oud/Mehter tracks!
   // Menu alternates 0 (CC0 Epic) <-> 1 (Classic Anatolian Opening).
   private lastTrackSlotByScene: Record<AmbienceScene, number> = {
-    menu: 1, // first play picks 0 (CC0 MP3), next returns to 1 (Classic Anatolian)
+    menu: 0, // Always starts on 0 (Real CC0 MP3) on Main Menu so first tap unlocks instantly!
     map: 3,  // first play picks 0 (CC0 MP3), then rotates 1 -> 2 -> 3 -> 0
     oba: 3,
     city: 3,
     battle: 3,
   };
 
+  public autoplayBlocked = false;
+  private autoplayListeners = new Set<() => void>();
+
   private marchTimer: number | null = null;
   private marchStep = 0;
   private rotateTimer: number | null = null;
   private musicBus: BiquadFilterNode | null = null;
 
+  public onAutoplayChange(cb: () => void): () => void {
+    this.autoplayListeners.add(cb);
+    return () => {
+      this.autoplayListeners.delete(cb);
+    };
+  }
+
+  private setAutoplayBlocked(blocked: boolean) {
+    if (this.autoplayBlocked === blocked) return;
+    this.autoplayBlocked = blocked;
+    this.autoplayListeners.forEach((fn) => fn());
+  }
+
+  /** Explicitly unlocks & starts current scene music (called on any user gesture or menu audio button) */
+  public unlockAndPlay() {
+    if (this._muted) return;
+    this.ensureContext();
+    if (this.isMusicSilent) return;
+    const htmlPlaying = !!(this.activeHtmlAudio && !this.activeHtmlAudio.paused);
+    const procPlaying = !!this.activeSource;
+    if (!htmlPlaying && !procPlaying) {
+      this.startSceneTrack(this.scene, this.weather, false);
+    }
+  }
+
   constructor() {
     if (typeof window !== 'undefined') {
-      const unlock = () => {
-        if (this._muted) return;
-        this.ensureContext();
-        if (this.isMusicSilent) return;
-        const htmlPlaying = !!(this.activeHtmlAudio && !this.activeHtmlAudio.paused);
-        const procPlaying = !!this.activeSource;
-        if (!htmlPlaying && !procPlaying) {
-          this.startSceneTrack(this.scene, this.weather, false);
-        }
-      };
+      const unlock = () => this.unlockAndPlay();
       window.addEventListener('pointerdown', unlock, { passive: true });
       window.addEventListener('click', unlock, { passive: true });
       window.addEventListener('touchstart', unlock, { passive: true });
@@ -1239,30 +1258,51 @@ class SoundEngine {
     const buf = this.getLoopBuffer(ctx, scene, variant, weather);
     if (token !== this.musicToken || this.isMusicSilent) return;
 
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.loop = true;
+    const launchSource = () => {
+      if (token !== this.musicToken || this.isMusicSilent) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
 
-    const gain = ctx.createGain();
-    const targetVol = scene === 'battle' ? 0.32 : scene === 'city' ? 0.24 : 0.28;
-    const now = ctx.currentTime;
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(targetVol, now + 0.85);
+      const gain = ctx.createGain();
+      const targetVol = scene === 'battle' ? 0.32 : scene === 'city' ? 0.24 : 0.28;
+      const now = ctx.currentTime;
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(targetVol, now + 0.85);
 
-    src.connect(gain);
-    gain.connect(this.getMusicBus(ctx));
-    src.start(now);
+      src.connect(gain);
+      gain.connect(this.getMusicBus(ctx));
+      src.start(now);
 
-    this.activeSource = src;
-    this.activeGain = gain;
+      this.activeSource = src;
+      this.activeGain = gain;
+      this.setAutoplayBlocked(false);
 
-    // Smoothly rotate to the next blended track (CC0 MP3 + classic Anatolian) after ~36s
-    this.clearRotateTimer();
-    this.rotateTimer = window.setTimeout(() => {
-      if (token === this.musicToken && !this.isMusicSilent && this.scene === scene) {
-        this.startSceneTrack(scene, this.weather, true);
-      }
-    }, 36000);
+      // Smoothly rotate to the next blended track (CC0 MP3 + classic Anatolian) after ~36s
+      this.clearRotateTimer();
+      this.rotateTimer = window.setTimeout(() => {
+        if (token === this.musicToken && !this.isMusicSilent && this.scene === scene) {
+          this.startSceneTrack(scene, this.weather, true);
+        }
+      }, 36000);
+    };
+
+    if (ctx.state === 'suspended') {
+      ctx
+        .resume()
+        .then(() => {
+          if (ctx.state === 'running') {
+            launchSource();
+          } else {
+            this.setAutoplayBlocked(true);
+          }
+        })
+        .catch(() => {
+          this.setAutoplayBlocked(true);
+        });
+    } else {
+      launchSource();
+    }
   }
 
   private startSceneTrack(scene: AmbienceScene, weather: WeatherType, advanceTrack: boolean) {
@@ -1275,6 +1315,10 @@ class SoundEngine {
     const poolSize = scene === 'menu' ? 2 : 4;
     const prevSlot = this.lastTrackSlotByScene[scene] ?? 0;
     let nextSlot = advanceTrack ? (prevSlot + 1) % poolSize : prevSlot;
+    // First-ever menu play always picks Slot 0 (real CC0 MP3) for instant gesture playback!
+    if (scene === 'menu' && !advanceTrack && !this.failedMusicScenes.has('menu')) {
+      nextSlot = 0;
+    }
     if (nextSlot === 0 && this.failedMusicScenes.has(scene)) {
       nextSlot = 1;
     }
@@ -1327,18 +1371,20 @@ class SoundEngine {
               }
               return;
             }
+            this.setAutoplayBlocked(false);
             this.fadeHtmlAudio(el!, targetVol, 750, false);
           })
           .catch(() => {
-            // Browser blocked autoplay prior to first user interaction — clear active handle so first tap unlocks cleanly!
+            // Browser blocked autoplay prior to first user interaction — flag clearly so first tap unlocks Slot 0!
             if (token === this.musicToken && this.activeHtmlAudio === el) {
               this.activeHtmlAudio = null;
               this.activeHtmlScene = null;
-              // Restore prevSlot so first tap plays slot 0 (CC0 MP3) instead of skipping it!
-              this.lastTrackSlotByScene[scene] = prevSlot;
+              this.lastTrackSlotByScene[scene] = scene === 'menu' ? 0 : prevSlot;
+              this.setAutoplayBlocked(true);
             }
           });
       } else {
+        this.setAutoplayBlocked(false);
         this.fadeHtmlAudio(el, targetVol, 750, false);
       }
       return;

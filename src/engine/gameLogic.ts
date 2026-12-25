@@ -1781,13 +1781,15 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       );
     }
 
-    // Fortress Raid countdown or new Rank-Scaled Raid event on captured player strongholds!
-    // Going solo without allies in late game (2+ strongholds) attracts stronger, more frequent enemy coalition raids!
-    // Main Oba ('player_oba') is NEVER lost, while conquered strongholds carry real risk of falling back to enemies!
+    // Fortress Raid countdown or new Garrison-Deterred Raid event on captured player strongholds!
+    // Cooldown prevents raid spam (min 9 days, or 7 days if solo late-game without allies).
+    // Strong garrison level, stationed soldiers, and defense power dramatically reduce raid likelihood!
     const activeAlliesForRaid = Object.values(next.tribes).filter((t) => t.relation >= 60).length;
     const playerHoldingsCount = next.nodes.filter((n) => n.controlledBy === 'player' && n.id !== 'player_oba').length;
     const soloCoalitionRaid = activeAlliesForRaid === 0 && playerHoldingsCount >= 2;
-    const raidRollChance = (soloCoalitionRaid ? 0.24 : 0.16) * getWorldFactionEffects(next).bizansRaidMult;
+    const minRaidCooldownDays = soloCoalitionRaid ? 7 : 9;
+    const daysSinceLastRaid = next.day - (next.lastRaidDay || 0);
+    const baseRaidChance = (soloCoalitionRaid ? 0.13 : 0.09) * getWorldFactionEffects(next).bizansRaidMult;
     if (next.activeRaid) {
       const left = next.activeRaid.daysLeft - 1;
       if (left <= 0) {
@@ -1820,9 +1822,11 @@ export function advanceDay(state: GameState, phases = 1): GameState {
               losses > 0 ? 'warn' : 'good'
             );
             next.activeRaid = null;
+            next.lastRaidDay = next.day;
           } else {
             const lostTroops = stationed.length;
             next.totalFallen += lostTroops;
+            next.lastRaidDay = next.day;
             next = applySettlementLossToEnemy(
               next,
               raidNode.id,
@@ -1831,63 +1835,83 @@ export function advanceDay(state: GameState, phases = 1): GameState {
           }
         } else {
           next.activeRaid = null;
+          next.lastRaidDay = next.day;
         }
       } else {
         next.activeRaid = { ...next.activeRaid, daysLeft: left };
       }
-    } else if (next.day > 5 && Math.random() < raidRollChance) {
+    } else if (next.day > 8 && daysSinceLastRaid >= minRaidCooldownDays) {
       const playerStrongholds = next.nodes.filter(
         (n) => n.controlledBy === 'player' && n.id !== 'player_oba'
       );
       if (playerStrongholds.length > 0) {
-        const target = playerStrongholds[Math.floor(Math.random() * playerStrongholds.length)];
-        const gLv = target.garrisonLevel || 0;
-        const gMult = gLv > 0 ? GARRISON_SPECS[gLv - 1].raidMult : 1.0;
-        const balabanGovMult = target.governorId === 'balaban' ? 0.72 : 1.0;
-        const soloMult = soloCoalitionRaid ? 1.18 : 1.0;
-        const effTargetPow = getEffectiveNodeStrength(next, target).power;
-        const rawRaidPower = Math.max(
-          42,
-          Math.round(effTargetPow * 0.64 * gMult * balabanGovMult * soloMult)
-        );
-        const garrisonDefPower = getNodeGarrisonDefensePower(target);
-        const stationedCount = (target.garrisonSoldiers || []).length;
+        // Weight raid target choice toward LESS defended strongholds; fortified strongholds deter raiders!
+        const scored = playerStrongholds.map((n) => ({
+          node: n,
+          risk: getNodeRaidRiskInfo(next, n),
+        }));
+        const totalWeight = scored.reduce((sum, x) => sum + x.risk.deterrenceMult, 0);
+        let pickRoll = Math.random() * Math.max(0.01, totalWeight);
+        let chosen = scored[0];
+        for (const item of scored) {
+          pickRoll -= item.risk.deterrenceMult;
+          if (pickRoll <= 0) {
+            chosen = item;
+            break;
+          }
+        }
+        const effectiveRaidRoll = baseRaidChance * chosen.risk.deterrenceMult;
+        if (Math.random() < effectiveRaidRoll) {
+          const target = chosen.node;
+          const gLv = target.garrisonLevel || 0;
+          const gMult = gLv > 0 ? GARRISON_SPECS[gLv - 1].raidMult : 1.0;
+          const balabanGovMult = target.governorId === 'balaban' ? 0.72 : 1.0;
+          const soloMult = soloCoalitionRaid ? 1.18 : 1.0;
+          const effTargetPow = getEffectiveNodeStrength(next, target).power;
+          const rawRaidPower = Math.max(
+            42,
+            Math.round(effTargetPow * 0.64 * gMult * balabanGovMult * soloMult)
+          );
+          const garrisonDefPower = getNodeGarrisonDefensePower(target);
+          const stationedCount = (target.garrisonSoldiers || []).length;
+          next.lastRaidDay = next.day;
 
-        // Strong stationed garrison + walls automatically repel weak raids!
-        if (
-          garrisonDefPower >= rawRaidPower * 1.15 ||
-          gLv >= 3 ||
-          (gLv >= 2 && target.governorId === 'balaban')
-        ) {
-          next.akce += 35;
-          next.nam += 8;
-          next.logs = addLog(
-            next,
-            `🏰 GARNİZON ZAFERİ! ${target.name} savunmacıların (${stationedCount} er • Güç ${garrisonDefPower}) düşman baskınını püskürttü (+35 Akçe, +8 Nam)!`,
-            'good'
-          );
-        } else {
-          // Stationed troops still weaken incoming raiders before the player arrives!
-          const effectiveRaidPower = Math.max(32, rawRaidPower - Math.round(garrisonDefPower * 0.35));
-          next.activeRaid = {
-            nodeId: target.id,
-            nodeName: target.name,
-            regionId: target.regionId,
-            enemyPower: effectiveRaidPower,
-            enemyName: soloCoalitionRaid
-              ? `${target.name} Düşman Koalisyon Baskını`
-              : getRankIndex(next.rank) >= 4
-                ? `${target.name} Tekfur Akıncıları`
-                : `${target.name} Baskıncıları`,
-            daysLeft: gLv >= 1 || stationedCount >= 2 ? 5 : 4,
-          };
-          next.logs = addLog(
-            next,
-            soloCoalitionRaid
-              ? `🚨 KOALİSYON SALDIRISI! Düşman ${target.name} üzerine yürüdü — ${next.activeRaid.daysLeft} gün içinde yerleşkeye gidip savunmalısın!`
-              : `🚨 YERLEŞKE SALDIRISI! Düşman ${target.name} üzerine yürüyor — ${next.activeRaid.daysLeft} gün içinde yerleşkeye gidip savunmazsan düşer!`,
-            'warn'
-          );
+          // Strong stationed garrison + walls automatically repel weak raids!
+          if (
+            garrisonDefPower >= rawRaidPower * 1.15 ||
+            gLv >= 3 ||
+            (gLv >= 2 && target.governorId === 'balaban')
+          ) {
+            next.akce += 35;
+            next.nam += 8;
+            next.logs = addLog(
+              next,
+              `🏰 GARNİZON ZAFERİ! ${target.name} savunmacıların (${stationedCount} er • Güç ${garrisonDefPower}) düşman baskınını püskürttü (+35 Akçe, +8 Nam)!`,
+              'good'
+            );
+          } else {
+            // Stationed troops still weaken incoming raiders before the player arrives!
+            const effectiveRaidPower = Math.max(32, rawRaidPower - Math.round(garrisonDefPower * 0.35));
+            next.activeRaid = {
+              nodeId: target.id,
+              nodeName: target.name,
+              regionId: target.regionId,
+              enemyPower: effectiveRaidPower,
+              enemyName: soloCoalitionRaid
+                ? `${target.name} Düşman Koalisyon Baskını`
+                : getRankIndex(next.rank) >= 4
+                  ? `${target.name} Tekfur Akıncıları`
+                  : `${target.name} Baskıncıları`,
+              daysLeft: gLv >= 1 || stationedCount >= 2 ? 5 : 4,
+            };
+            next.logs = addLog(
+              next,
+              soloCoalitionRaid
+                ? `🚨 KOALİSYON SALDIRISI! Düşman ${target.name} üzerine yürüdü — ${next.activeRaid.daysLeft} gün içinde yerleşkeye gidip savunmalısın!`
+                : `🚨 YERLEŞKE SALDIRISI! Düşman ${target.name} üzerine yürüyor — ${next.activeRaid.daysLeft} gün içinde yerleşkeye gidip savunmazsan düşer!`,
+              'warn'
+            );
+          }
         }
       }
     }
@@ -4311,6 +4335,7 @@ export function resolveSkirmishOutcome(
       const raidNode = next.nodes.find((n) => n.id === sk.raidNodeId);
       savedSettlementName = raidNode?.name || next.activeRaid?.nodeName || sk.name;
       next.activeRaid = null;
+      next.lastRaidDay = next.day;
       next.akce += 35;
       akceDelta += 35;
       next.nam += 12;
@@ -4723,6 +4748,38 @@ export function getNodeGarrisonDefensePower(node: MapNode): number {
   }, 0);
   const govBonus = node.governorId === 'balaban' ? 28 : node.governorId ? 12 : 0;
   return wallPow + troopsPow + govBonus;
+}
+
+/**
+ * Evaluates how strongly a captured stronghold's Garrison Level, Stationed Soldiers,
+ * Defense Power, and Governor deter enemy raids!
+ */
+export function getNodeRaidRiskInfo(
+  state: GameState,
+  node: MapNode
+): { deterrenceMult: number; label: string; color: string } {
+  const gLv = node.garrisonLevel || 0;
+  const stationedCount = (node.garrisonSoldiers || []).length;
+  const defPow = getNodeGarrisonDefensePower(node);
+  const localThreat = Math.max(80, getEffectiveNodeStrength(state, node).power * 0.6);
+
+  const lvMult = gLv === 0 ? 1.0 : gLv === 1 ? 0.72 : gLv === 2 ? 0.46 : 0.24;
+  const troopMult = Math.max(0.28, 1 - stationedCount * 0.09);
+  const powRatio = defPow / localThreat;
+  const powMult = powRatio >= 0.8 ? 0.28 : powRatio >= 0.5 ? 0.52 : powRatio >= 0.25 ? 0.76 : 1.0;
+  const govMult = node.governorId === 'balaban' ? 0.75 : node.governorId ? 0.9 : 1.0;
+
+  const deterrenceMult = Math.max(0.08, Math.min(1.0, lvMult * troopMult * powMult * govMult));
+  if (deterrenceMult <= 0.22) {
+    return { deterrenceMult, label: 'Çok Düşük', color: '#4ade80' };
+  }
+  if (deterrenceMult <= 0.45) {
+    return { deterrenceMult, label: 'Düşük', color: '#86efac' };
+  }
+  if (deterrenceMult <= 0.72) {
+    return { deterrenceMult, label: 'Orta', color: '#fbbf24' };
+  }
+  return { deterrenceMult, label: 'Yüksek', color: '#f87171' };
 }
 
 export function stationSoldierInNode(
