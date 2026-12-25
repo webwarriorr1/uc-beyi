@@ -4605,6 +4605,10 @@ function completeBookReading(state: GameState, bookId: ConsumableId): GameState 
     }
   }
 
+  next.campaignStats = {
+    ...(next.campaignStats || {}),
+    booksRead: (next.campaignStats?.booksRead || 0) + 1,
+  };
   next.lastCompletedBook = {
     title: def?.name || 'Cengname',
     statSummary,

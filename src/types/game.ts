@@ -647,6 +647,11 @@ export interface GameState {
   campaignWon: boolean;
   ucBeyiCeremonySeen?: boolean;
   beylikCharter?: 'adalet' | 'akin' | 'ticaret' | null;
+  unlockedAchievements?: Record<string, number>;
+  campaignStats?: {
+    peakPower?: number;
+    booksRead?: number;
+  };
 
   // Active overlays
   activeDialogue: DialogueEvent | null;

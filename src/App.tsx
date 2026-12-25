@@ -108,6 +108,7 @@ import { ArenaDuelModal } from './components/ArenaDuelModal';
 import { InteriorAction, WalkableScene } from './components/WalkableScene';
 import { InGameMenuModal, MainMenuScreen } from './components/SaveMenuScreens';
 import { OnboardingGuide } from './components/OnboardingGuide';
+import { AchievementDef, evaluateNewAchievements } from './data/achievements';
 import {
   AkceIcon,
   AnvilIcon,
@@ -187,7 +188,8 @@ export function App() {
   const [strongholdNodeId, setStrongholdNodeId] = useState<string | null>(null);
   const [buildBanner, setBuildBanner] = useState<{ id: number; name: string; title: string; level: number } | null>(null);
   const [statInfoKey, setStatInfoKey] = useState<'akce' | 'azik' | 'guc' | 'dirlik' | null>(null);
-  const [characterInitialTab, setCharacterInitialTab] = useState<'overview' | 'relations' | 'lands' | 'glossary'>('overview');
+  const [characterInitialTab, setCharacterInitialTab] = useState<'overview' | 'relations' | 'lands' | 'chronicle' | 'glossary'>('overview');
+  const [achievementBanner, setAchievementBanner] = useState<{ id: number; ach: AchievementDef; extraCount: number } | null>(null);
   const [questInitialTab, setQuestInitialTab] = useState<'main' | 'npc' | 'done' | 'log'>('main');
   const [squadInitialTab, setSquadInitialTab] = useState<'troops' | 'companions' | 'ascension'>('troops');
   const [marketInitialTab, setMarketInitialTab] = useState<'trade' | 'gear' | 'sell'>('trade');
@@ -1117,6 +1119,53 @@ export function App() {
       setState((s) => ({ ...s, lastCompletedBook: null }));
     }
   }, [state.lastCompletedBook, inMenu, state.started, activeBattleNode, state.activeSkirmish]);
+
+  // Evaluate Sefer Karnesi peak power & Beylik Nişanları (Achievements) without altering any gameplay systems!
+  useEffect(() => {
+    if (inMenu || !state.started) return;
+    const curPower = computeQuickSquadPower(state);
+    const prevPeak = state.campaignStats?.peakPower || 0;
+    const isInitialBackfill = state.unlockedAchievements === undefined;
+    const { newlyUnlocked, nextUnlockedMap } = evaluateNewAchievements(state);
+
+    if (newlyUnlocked.length > 0 || isInitialBackfill || curPower > prevPeak) {
+      setState((s) => ({
+        ...s,
+        unlockedAchievements: nextUnlockedMap,
+        campaignStats: {
+          ...(s.campaignStats || {}),
+          peakPower: Math.max(s.campaignStats?.peakPower || 0, curPower),
+        },
+      }));
+    }
+
+    // Only announce achievements unlocked live during active play (never spam popups when migrating an older save)
+    if (!isInitialBackfill && newlyUnlocked.length > 0) {
+      sound.playQuestComplete();
+      const first = newlyUnlocked[0];
+      const bannerId = Date.now() + Math.random();
+      setAchievementBanner({ id: bannerId, ach: first, extraCount: newlyUnlocked.length - 1 });
+      const timer = window.setTimeout(() => {
+        setAchievementBanner((cur) => (cur?.id === bannerId ? null : cur));
+      }, 4200);
+      return () => window.clearTimeout(timer);
+    }
+  }, [
+    inMenu,
+    state.started,
+    state.day,
+    state.battlesWon,
+    state.tournamentsWon,
+    state.akce,
+    state.rank,
+    state.campaignWon,
+    state.companions.length,
+    state.soldiers.length,
+    state.campaignStats?.booksRead,
+    state.nodes,
+    state.buildings,
+    state.tribes,
+  ]);
 
   // Play failure SFX & prominent "Görev Tamamlanamadı!" banner whenever a timed quest expires!
   useEffect(() => {
@@ -2962,6 +3011,32 @@ export function App() {
 
         {/* GLOBAL SHORT NOTIFICATION TOAST (visible on map & inside settlements!) */}
         {saveToast && <div className="save-toast feedback-pop">{saveToast}</div>}
+
+        {/* BEYLİK NİŞANI / ACHIEVEMENT UNLOCKED BANNER */}
+        {achievementBanner && !questBanner && !activeBattleNode && !state.activeSkirmish && (
+          <button
+            key={achievementBanner.id}
+            className="quest-toast completed achievement-toast"
+            onClick={() => {
+              sound.playClick();
+              setAchievementBanner(null);
+              setCharacterInitialTab('chronicle');
+              setSheet('character');
+            }}
+          >
+            <div className="qt-shine" />
+            <div className="qt-seal">{achievementBanner.ach.icon}</div>
+            <div className="qt-body">
+              <span className="qt-eyebrow">🏅 YENİ BEYLİK NİŞANI KAZANILDI!</span>
+              <strong>
+                {achievementBanner.ach.title}
+                {achievementBanner.extraCount > 0 ? ` (+${achievementBanner.extraCount} nişan)` : ''}
+              </strong>
+              <small>{achievementBanner.ach.desc} • Sefer Karnesini açmak için dokun</small>
+            </div>
+            <div className="qt-progress" />
+          </button>
+        )}
 
         {/* CONSTRUCTION COMPLETED BANNER */}
         {buildBanner && !questBanner && !activeBattleNode && !state.activeSkirmish && (

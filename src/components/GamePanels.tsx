@@ -68,6 +68,12 @@ import {
 import { X, Check, Swords, Coins, Sparkles, Handshake, ArrowUpCircle } from 'lucide-react';
 import { DivanSceneCanvas } from './DivanSceneCanvas';
 import { EventSceneCanvas } from './EventSceneCanvas';
+import {
+  ACHIEVEMENTS,
+  ACHIEVEMENT_CATEGORY_LABELS,
+  AchievementCategory,
+  buildCampaignReportCard,
+} from '../data/achievements';
 
 /* ---------- 1. CHARACTER DIALOGUE, VISUAL DIVAN & ANIMATED EVENT MODAL ---------- */
 export const DialogueModal: React.FC<{
@@ -647,6 +653,10 @@ export const UcBeyiFinaleModal: React.FC<{
   const conqueredCount = getConqueredStrongholdsCount(state);
   const allyCount = Object.values(state.tribes).filter((t) => t.relation >= 60).length;
   const power = computeQuickSquadPower(state);
+  const reportCard = buildCampaignReportCard(state);
+  const earnedAchList = ACHIEVEMENTS.filter(
+    (a) => state.unlockedAchievements?.[a.id] !== undefined || a.getProgress(state).ratio >= 1
+  );
   const isCampaignReason = state.pendingUcBeyiFinale?.reason === 'campaign';
 
   return (
@@ -707,6 +717,34 @@ export const UcBeyiFinaleModal: React.FC<{
                 🤝 Müttefik Obalar: <strong>{allyCount}/3</strong> • 🛡️ Yoldaşlar:{' '}
                 <strong>{(state.companions || ['turgut']).length}</strong> • ⛺ Oba:{' '}
                 <strong>{getObaStageName(state)}</strong>
+              </div>
+              <div className="finale-report-strip">
+                <div className="finale-grade-row">
+                  <span
+                    className="grade-medallion mini"
+                    style={{ borderColor: reportCard.grade.color, color: reportCard.grade.color }}
+                  >
+                    {reportCard.grade.letter}
+                  </span>
+                  <div>
+                    <strong>Sefer Derecesi: {reportCard.grade.title}</strong>
+                    <small>
+                      🏅 {reportCard.unlockedCount}/{reportCard.totalAchievements} Beylik Nişanı • 🏆 {reportCard.tournamentsWon} Turnuva • Kazanma %{reportCard.winRate}
+                    </small>
+                  </div>
+                </div>
+                {earnedAchList.length > 0 && (
+                  <div className="finale-medal-pills">
+                    {earnedAchList.slice(0, 6).map((a) => (
+                      <span key={a.id} className="finale-medal-pill">
+                        {a.icon} {a.title}
+                      </span>
+                    ))}
+                    {earnedAchList.length > 6 && (
+                      <span className="finale-medal-pill more">+{earnedAchList.length - 6} nişan</span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -854,17 +892,19 @@ export const StatInfoModal: React.FC<{
 /* ---------- 2E. FULL CHARACTER OVERVIEW & GLOSSARY SHEET ---------- */
 export const CharacterSheet: React.FC<{
   state: GameState;
-  initialTab?: 'overview' | 'relations' | 'lands' | 'glossary';
+  initialTab?: 'overview' | 'relations' | 'lands' | 'chronicle' | 'glossary';
   onOpenOba: () => void;
   onOpenDiplomacy: () => void;
   onClose: () => void;
 }> = ({ state, initialTab = 'overview', onOpenOba, onOpenDiplomacy, onClose }) => {
-  const [tab, setTab] = useState<'overview' | 'relations' | 'lands' | 'glossary'>(initialTab);
+  const [tab, setTab] = useState<'overview' | 'relations' | 'lands' | 'chronicle' | 'glossary'>(initialTab);
+  const [achFilter, setAchFilter] = useState<'all' | AchievementCategory>('all');
   const rankIdx = getRankIndex(state.rank);
   const curRank = RANKS[rankIdx] || RANKS[0];
   const nextRank = RANKS[rankIdx + 1];
   const hero = state.soldiers.find((s) => s.isHero);
   const power = computeQuickSquadPower(state);
+  const reportCard = buildCampaignReportCard(state);
   const dirlikFx = getDirlikEffects(state.moral);
   const income = getDailyPassiveIncome(state);
   const upkeep = getDailyUpkeep(state);
@@ -904,30 +944,36 @@ export const CharacterSheet: React.FC<{
           <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
         </div>
 
-        <div className="tab-strip">
+        <div className="tab-strip character-tabs">
           <button
             className={tab === 'overview' ? 'active' : ''}
             onClick={() => { if (tab !== 'overview') { sound.playTabSwitch(); setTab('overview'); } }}
           >
-            <NamIcon size={13} /> Güç
+            <NamIcon size={12} /> Güç
           </button>
           <button
             className={tab === 'relations' ? 'active' : ''}
             onClick={() => { if (tab !== 'relations') { sound.playTabSwitch(); setTab('relations'); } }}
           >
-            <SwordIcon size={13} /> Dost/Düşman
+            <SwordIcon size={12} /> Taraflar
           </button>
           <button
             className={tab === 'lands' ? 'active' : ''}
             onClick={() => { if (tab !== 'lands') { sound.playTabSwitch(); setTab('lands'); } }}
           >
-            <FortressIcon size={13} /> Toprak
+            <FortressIcon size={12} /> Toprak
+          </button>
+          <button
+            className={tab === 'chronicle' ? 'active' : ''}
+            onClick={() => { if (tab !== 'chronicle') { sound.playTabSwitch(); setTab('chronicle'); } }}
+          >
+            🏅 Karne
           </button>
           <button
             className={tab === 'glossary' ? 'active' : ''}
             onClick={() => { if (tab !== 'glossary') { sound.playTabSwitch(); setTab('glossary'); } }}
           >
-            📖 Kavramlar
+            📖 Bilgi
           </button>
         </div>
 
@@ -1227,6 +1273,138 @@ export const CharacterSheet: React.FC<{
                 <strong>{state.inventory.length + Object.values(state.equipped).filter(Boolean).length}</strong>
               </div>
             </div>
+          </div>
+        )}
+
+        {tab === 'chronicle' && (
+          <div key="chronicle" className="scroll-list tab-pane-anim">
+            {/* SEFER KARNESİ DERECE & ÖZET KARTI */}
+            <div className="chronicle-grade-card">
+              <div className="chronicle-grade-top">
+                <div
+                  className="grade-medallion"
+                  style={{ borderColor: reportCard.grade.color, color: reportCard.grade.color }}
+                >
+                  <span>{reportCard.grade.letter}</span>
+                </div>
+                <div className="chronicle-grade-meta">
+                  <div className="eyebrow">SEFER KARNESİ • GÜN {reportCard.day}</div>
+                  <h3>{reportCard.grade.title}</h3>
+                  <small>
+                    🏅 {reportCard.unlockedCount} / {reportCard.totalAchievements} Beylik Nişanı Kazanıldı • Sefer Puanı {reportCard.grade.score}/100
+                  </small>
+                </div>
+              </div>
+              <div className="ach-master-bar">
+                <div
+                  className="ach-master-fill"
+                  style={{ width: `${Math.round((reportCard.unlockedCount / reportCard.totalAchievements) * 100)}%` }}
+                />
+              </div>
+
+              <div className="chronicle-report-grid">
+                <div className="c-metric">
+                  <span><SwordIcon size={11} /> Zafer / Oran</span>
+                  <strong>{reportCard.battlesWon} (%{reportCard.winRate})</strong>
+                </div>
+                <div className="c-metric">
+                  <span><BannerIcon size={11} /> Fetih</span>
+                  <strong>{reportCard.conqueredCount}/{reportCard.totalStrongholds}</strong>
+                </div>
+                <div className="c-metric">
+                  <span>⚡ Zirve Güç</span>
+                  <strong>{reportCard.peakPower}</strong>
+                </div>
+                <div className="c-metric">
+                  <span>🏆 Turnuva</span>
+                  <strong>{reportCard.tournamentsWon}</strong>
+                </div>
+                <div className="c-metric">
+                  <span>⛺ Oba Yapı</span>
+                  <strong>Sv.{reportCard.totalObaLevel}</strong>
+                </div>
+                <div className="c-metric">
+                  <span>🤝 Müttefik</span>
+                  <strong>{reportCard.allyTribesCount}/3</strong>
+                </div>
+                <div className="c-metric">
+                  <span>🛡️ Yoldaş</span>
+                  <strong>{reportCard.companionsCount}</strong>
+                </div>
+                <div className="c-metric">
+                  <span>📖 Cengname</span>
+                  <strong>{reportCard.booksReadCount}</strong>
+                </div>
+              </div>
+              {reportCard.totalFallen > 0 && (
+                <div className="chronicle-fallen-note">
+                  🕯️ Bu seferde <strong>{reportCard.totalFallen}</strong> yiğit alp şehit düştü — adları obanın ocağında yaşar.
+                </div>
+              )}
+            </div>
+
+            {/* BEYLİK NİŞANLARI & BAŞARIMLAR */}
+            <div className="section-mini-title">🏅 Beylik Nişanları & Başarımlar</div>
+            <div className="ach-filter-row">
+              {(['all', 'savas', 'fetih', 'yonetim', 'destan'] as const).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  className={`ach-filter-chip ${achFilter === cat ? 'active' : ''}`}
+                  onClick={() => {
+                    sound.playClick();
+                    setAchFilter(cat);
+                  }}
+                >
+                  {ACHIEVEMENT_CATEGORY_LABELS[cat]}
+                </button>
+              ))}
+            </div>
+
+            {ACHIEVEMENTS.filter((a) => achFilter === 'all' || a.category === achFilter)
+              .sort((a, b) => {
+                const aDone =
+                  state.unlockedAchievements?.[a.id] !== undefined || a.getProgress(state).ratio >= 1 ? 1 : 0;
+                const bDone =
+                  state.unlockedAchievements?.[b.id] !== undefined || b.getProgress(state).ratio >= 1 ? 1 : 0;
+                return bDone - aDone;
+              })
+              .map((ach) => {
+                const prog = ach.getProgress(state);
+                const unlockedDay = state.unlockedAchievements?.[ach.id];
+                const isUnlocked = unlockedDay !== undefined || prog.ratio >= 1;
+                return (
+                  <div
+                    key={ach.id}
+                    className={`ach-card tier-${ach.tier} ${isUnlocked ? 'unlocked' : 'locked'}`}
+                  >
+                    <div className="ach-medal-icon">{ach.icon}</div>
+                    <div className="ach-body">
+                      <div className="ach-head">
+                        <strong>{ach.title}</strong>
+                        {isUnlocked ? (
+                          <span className="ach-badge earned">
+                            ✓ {unlockedDay ? `Gün ${unlockedDay}` : 'Kazanıldı'}
+                          </span>
+                        ) : (
+                          <span className="ach-badge progress">
+                            {prog.current}/{prog.target}
+                          </span>
+                        )}
+                      </div>
+                      <p className="ach-desc">{ach.desc}</p>
+                      {!isUnlocked && (
+                        <div className="ach-progress-bar">
+                          <div
+                            className="ach-progress-fill"
+                            style={{ width: `${Math.round(prog.ratio * 100)}%` }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
           </div>
         )}
 
