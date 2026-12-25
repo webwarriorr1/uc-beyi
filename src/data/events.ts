@@ -256,10 +256,8 @@ export function computeQuickSquadPower(state: GameState): number {
 
 interface NodeStrengthProfile {
   base: number;
-  anchor?: number;
-  slope?: number;
-  softCap?: number;
-  ratio?: number;
+  anchor: number;
+  slope: number;
   baseCount: number;
   countSlope: number;
   maxCount: number;
@@ -267,66 +265,68 @@ interface NodeStrengthProfile {
   isSiege3Stage: boolean;
 }
 
+// High-Base + Low-Slope progression (0.12..0.28):
+// Every +100 player power puts the player +72..+88 NET AHEAD, so growing stronger genuinely pays off at every rank!
 const NODE_STRENGTH_PROFILES: Record<string, NodeStrengthProfile> = {
   // 1. Harita — Batı Uç Boyu (Kolay / Başlangıç Bölgesi)
   kizildere_haydut: {
-    base: 75,
+    base: 95,
     anchor: 80,
-    slope: 0.28,
-    softCap: 540,
+    slope: 0.12,
     baseCount: 6,
-    countSlope: 0.24,
-    maxCount: 11,
+    countSlope: 0.18,
+    maxCount: 10,
     tierLabel: 'Kolay',
     isSiege3Stage: false,
   },
   // 2. Harita — İç Bozkır & Kervan Hattı (Orta Bölge)
   sarpkaya_eskiya: {
-    base: 190,
-    anchor: 160,
-    slope: 0.64,
-    softCap: 1520,
+    base: 420,
+    anchor: 80,
+    slope: 0.18,
     baseCount: 9,
-    countSlope: 0.3,
-    maxCount: 16,
+    countSlope: 0.22,
+    maxCount: 14,
     tierLabel: 'Orta',
     isSiege3Stage: false,
   },
   karadag_maden: {
-    base: 280,
-    anchor: 220,
-    slope: 0.78,
-    softCap: 1850,
+    base: 620,
+    anchor: 80,
+    slope: 0.22,
     baseCount: 11,
-    countSlope: 0.3,
-    maxCount: 18,
+    countSlope: 0.24,
+    maxCount: 16,
     tierLabel: 'Orta',
     isSiege3Stage: false,
   },
   // 3. Harita — Marmara & İznik Sınırı (Zor / Nihai Bölge)
   iznik_hisar: {
-    base: 520,
-    ratio: 1.08,
+    base: 1150,
+    anchor: 80,
+    slope: 0.24,
     baseCount: 16,
-    countSlope: 0.2,
-    maxCount: 21,
+    countSlope: 0.18,
+    maxCount: 20,
     tierLabel: 'Zor',
     isSiege3Stage: true,
   },
   demirkapi_kale: {
-    base: 680,
-    ratio: 1.2,
+    base: 1480,
+    anchor: 80,
+    slope: 0.26,
     baseCount: 18,
-    countSlope: 0.16,
-    maxCount: 22,
+    countSlope: 0.15,
+    maxCount: 21,
     tierLabel: 'Zor',
     isSiege3Stage: true,
   },
   mogol_karargah: {
-    base: 900,
-    ratio: 1.34,
+    base: 1900,
+    anchor: 80,
+    slope: 0.28,
     baseCount: 20,
-    countSlope: 0.14,
+    countSlope: 0.12,
     maxCount: 22,
     tierLabel: 'Nihai',
     isSiege3Stage: true,
@@ -335,8 +335,8 @@ const NODE_STRENGTH_PROFILES: Record<string, NodeStrengthProfile> = {
 
 /**
  * Single source of truth for an enemy settlement's live effective Power & Defender Count:
- * Combines 3-region progression floors (Batı Uç: Kolay -> İç Bozkır: Orta -> Kuzey Sınır: Zor/Nihai)
- * with smooth player-power scaling, caravan sabotage modifiers, and game difficulty.
+ * Uses High Regional Base + Low Scaling Slope (0.12..0.28) across all ranks so
+ * early strongholds stay real walls while powering up visibly lets the player overtake them!
  */
 export function getEffectiveNodeStrength(
   state: GameState,
@@ -354,51 +354,40 @@ export function getEffectiveNodeStrength(
     NODE_STRENGTH_PROFILES[node.id] ||
     (node.regionId === 'kuzey_sinir'
       ? {
-          base: Math.max(480, node.enemyPower || 520),
-          ratio: node.type === 'mongol' ? 1.3 : 1.12,
+          base: Math.max(1150, node.enemyPower || 1150),
+          anchor: 80,
+          slope: node.type === 'mongol' ? 0.28 : 0.25,
           baseCount: 16,
-          countSlope: 0.18,
-          maxCount: 22,
+          countSlope: 0.16,
+          maxCount: 21,
           tierLabel: 'Zor',
           isSiege3Stage: node.type === 'fortress' || node.type === 'mongol',
         }
       : node.regionId === 'ic_bozkir'
         ? {
-            base: Math.max(180, node.enemyPower || 190),
-            anchor: 160,
-            slope: 0.68,
-            softCap: 1600,
+            base: Math.max(420, node.enemyPower || 420),
+            anchor: 80,
+            slope: 0.2,
             baseCount: 9,
-            countSlope: 0.28,
-            maxCount: 17,
+            countSlope: 0.22,
+            maxCount: 15,
             tierLabel: 'Orta',
             isSiege3Stage: false,
           }
         : {
-            base: Math.max(70, node.enemyPower || 75),
+            base: Math.max(95, node.enemyPower || 95),
             anchor: 80,
-            slope: 0.28,
-            softCap: 540,
+            slope: 0.12,
             baseCount: 6,
-            countSlope: 0.24,
-            maxCount: 11,
+            countSlope: 0.18,
+            maxCount: 10,
             tierLabel: 'Kolay',
             isSiege3Stage: false,
           });
 
-  let rawPower: number;
-  if (prof.ratio !== undefined) {
-    rawPower = Math.max(prof.base, Math.round(playerPower * prof.ratio));
-  } else {
-    const excess = Math.max(0, playerPower - (prof.anchor ?? 80));
-    let linear = prof.base + excess * (prof.slope ?? 0.35);
-    if (prof.softCap && linear > prof.softCap) {
-      linear = prof.softCap + (linear - prof.softCap) * 0.14;
-    }
-    rawPower = Math.round(linear);
-  }
-
-  const power = Math.max(35, Math.round(rawPower * eventMod * diffMult));
+  const excess = Math.max(0, playerPower - prof.anchor);
+  const rawPower = Math.round(prof.base + excess * prof.slope);
+  const power = Math.max(45, Math.round(rawPower * eventMod * diffMult));
   const extraCount = Math.max(0, activePlayerCount - 4) * prof.countSlope;
   const count = Math.max(
     prof.baseCount,

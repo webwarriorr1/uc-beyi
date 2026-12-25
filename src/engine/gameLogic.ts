@@ -469,46 +469,35 @@ export function spawnRegionWarbands(
     if (makeElite) elitesNeeded--;
 
     const src = makeElite ? eliteTmpl : tmpl;
-    let power = Math.round(src.minP + Math.random() * (src.maxP - src.minP));
-    if (playerPower > 0) {
-      // 3-Region Kolay -> Orta -> Zor patrol scaling (always strictly below local strongholds!)
-      const regionTier =
-        regionId === 'bati_uc'
+    // High Regional Base + Low Scaling Slope (0.08..0.24):
+    // Early-region bands stay weak as the player ascends so progression feels genuinely rewarding!
+    const excessPow = Math.max(0, playerPower - 80);
+    const regionBand =
+      regionId === 'bati_uc'
+        ? {
+            normBase: 34 + Math.random() * 22,
+            normSlope: 0.07 + Math.random() * 0.03,
+            eliteBase: 62 + Math.random() * 26,
+            eliteSlope: 0.1 + Math.random() * 0.03,
+          }
+        : regionId === 'ic_bozkir'
           ? {
-              normMin: 30,
-              normRatio: 0.2 + Math.random() * 0.12,
-              normCap: 370,
-              eliteMin: 52,
-              eliteRatio: 0.3 + Math.random() * 0.12,
-              eliteCap: 460,
+              normBase: 210 + Math.random() * 85,
+              normSlope: 0.14 + Math.random() * 0.03,
+              eliteBase: 330 + Math.random() * 100,
+              eliteSlope: 0.17 + Math.random() * 0.03,
             }
-          : regionId === 'ic_bozkir'
-            ? {
-                normMin: 82,
-                normRatio: 0.46 + Math.random() * 0.16,
-                normCap: 920,
-                eliteMin: 135,
-                eliteRatio: 0.64 + Math.random() * 0.15,
-                eliteCap: 1180,
-              }
-            : {
-                normMin: 165,
-                normRatio: 0.72 + Math.random() * 0.15,
-                normCap: 99999,
-                eliteMin: 260,
-                eliteRatio: 0.88 + Math.random() * 0.13,
-                eliteCap: 99999,
-              };
+          : {
+              normBase: 680 + Math.random() * 180,
+              normSlope: 0.19 + Math.random() * 0.03,
+              eliteBase: 960 + Math.random() * 220,
+              eliteSlope: 0.21 + Math.random() * 0.03,
+            };
 
-      if (makeElite) {
-        const scaled = Math.round(playerPower * regionTier.eliteRatio);
-        power = Math.min(regionTier.eliteCap, Math.max(regionTier.eliteMin, Math.round(power * 0.2 + scaled * 0.8)));
-      } else {
-        const scoutMult = needed % 2 === 0 ? 0.82 : 1.0;
-        const scaled = Math.round(playerPower * regionTier.normRatio * scoutMult);
-        power = Math.min(regionTier.normCap, Math.max(regionTier.normMin, Math.round(power * 0.25 + scaled * 0.75)));
-      }
-    }
+    const scoutMult = !makeElite && needed % 2 === 0 ? 0.86 : 1.0;
+    const power = makeElite
+      ? Math.round(regionBand.eliteBase + excessPow * regionBand.eliteSlope)
+      : Math.max(28, Math.round((regionBand.normBase + excessPow * regionBand.normSlope) * scoutMult));
 
     list.push({
       id: `roam_pat_${regionId}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -596,17 +585,14 @@ export function spawnRegionWarbands(
     const otherEnemies = enemyNodes.filter((n) => n.id !== srcEnemy.id);
     const destPool = otherEnemies.length > 0 ? otherEnemies : regionNodes.filter((n) => n.id !== srcEnemy.id);
     const destNode = destPool[Math.floor(Math.random() * destPool.length)];
-    const rawEcPower = Math.round(ecTmpl.minP + Math.random() * (ecTmpl.maxP - ecTmpl.minP));
+    const ecExcess = Math.max(0, playerPower - 80);
     const ecRegionCfg =
       regionId === 'bati_uc'
-        ? { ratio: 0.22 + Math.random() * 0.1, cap: 390 }
+        ? { base: 44 + Math.random() * 22, slope: 0.09 }
         : regionId === 'ic_bozkir'
-          ? { ratio: 0.48 + Math.random() * 0.14, cap: 950 }
-          : { ratio: 0.7 + Math.random() * 0.15, cap: 99999 };
-    const ecPower = Math.min(
-      ecRegionCfg.cap,
-      Math.max(ecTmpl.minP, Math.round(rawEcPower * 0.25 + playerPower * ecRegionCfg.ratio * 0.75))
-    );
+          ? { base: 240 + Math.random() * 80, slope: 0.15 }
+          : { base: 720 + Math.random() * 200, slope: 0.2 };
+    const ecPower = Math.round(ecRegionCfg.base + ecExcess * ecRegionCfg.slope);
     list.push({
       id: `roam_ecar_${regionId}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       kind: 'caravan',
@@ -877,23 +863,26 @@ export function loadGame(): GameState | null {
     const parsed = JSON.parse(raw) as GameState;
     if (!parsed || !Array.isArray(parsed.nodes) || !parsed.activeRegionId) return null;
     if (!parsed.weather) parsed.weather = rollWeatherForSeason(parsed.season || 'ilkbahar');
-    // Harmonize any pre-v4.7.0 roaming enemy patrols to the new 3-region Kolay -> Orta -> Zor ceilings
+    // Harmonize existing roaming enemy patrols to the High-Base + Low-Slope 3-region bands
     if (Array.isArray(parsed.roamingEntities) && parsed.roamingEntities.length > 0) {
       const pPow = computeQuickSquadPower(parsed);
+      const excess = Math.max(0, pPow - 80);
       parsed.roamingEntities = parsed.roamingEntities.map((re) => {
         if (re.faction === 'ally' || (re.kind === 'caravan' && re.faction !== 'enemy')) return re;
-        const maxCap =
+        const band =
           re.regionId === 'bati_uc'
             ? re.isElite
-              ? 460
-              : 380
+              ? { min: Math.round(60 + excess * 0.09), max: Math.round(92 + excess * 0.13) }
+              : { min: Math.round(32 + excess * 0.06), max: Math.round(62 + excess * 0.11) }
             : re.regionId === 'ic_bozkir'
               ? re.isElite
-                ? 1180
-                : 940
-              : Math.max(480, Math.round(pPow * (re.isElite ? 1.02 : 0.88)));
-        if (re.power > maxCap) {
-          return { ...re, power: maxCap };
+                ? { min: Math.round(320 + excess * 0.16), max: Math.round(440 + excess * 0.2) }
+                : { min: Math.round(200 + excess * 0.13), max: Math.round(310 + excess * 0.17) }
+              : re.isElite
+                ? { min: Math.round(940 + excess * 0.2), max: Math.round(1200 + excess * 0.24) }
+                : { min: Math.round(660 + excess * 0.18), max: Math.round(880 + excess * 0.22) };
+        if (re.power < band.min || re.power > band.max) {
+          return { ...re, power: Math.max(band.min, Math.min(band.max, re.power)) };
         }
         return re;
       });
