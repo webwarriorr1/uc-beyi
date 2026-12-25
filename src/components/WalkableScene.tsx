@@ -366,18 +366,16 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
       ];
       bgCiviliansRef.current = [
         // Pair 1: Bazaar townswomen chatting calmly
-        { x: 0.155, yOffset: -15, scale: 0.82, facing: 1, robe: '#8c4a32', trim: '#e5cfab', isFemale: true, prop: 'basket', pairId: 1, pairSlot: 0 },
-        { x: 0.184, yOffset: -14, scale: 0.81, facing: -1, robe: '#4d5d3b', trim: '#e2d5be', isFemale: true, pairId: 1, pairSlot: 1 },
+        { x: 0.145, yOffset: -22, scale: 0.94, facing: 1, robe: '#9c5236', trim: '#f0dec0', isFemale: true, prop: 'basket', pairId: 1, pairSlot: 0 },
+        { x: 0.173, yOffset: -21, scale: 0.93, facing: -1, robe: '#556940', trim: '#ece0cb', isFemale: true, pairId: 1, pairSlot: 1 },
         // Quiet elder waiting near the fountain
-        { x: 0.345, yOffset: -17, scale: 0.8, facing: 1, robe: '#5c4b3b', trim: '#d6cbb8', hasBeard: true, hasTurban: true, prop: 'staff' },
+        { x: 0.315, yOffset: -23, scale: 0.92, facing: 1, robe: '#695543', trim: '#e5dbc7', hasBeard: true, hasTurban: true, prop: 'staff' },
         // Pair 2: Two merchants / townsmen conversing softly
-        { x: 0.515, yOffset: -16, scale: 0.82, facing: 1, robe: '#3b4d6b', trim: '#d8c59e', hasTurban: true, pairId: 2, pairSlot: 0 },
-        { x: 0.545, yOffset: -15, scale: 0.82, facing: -1, robe: '#7a5a3a', trim: '#e2d5be', hasBeard: true, pairId: 2, pairSlot: 1 },
-        // Calm townswoman waiting near the inn
-        { x: 0.735, yOffset: -15, scale: 0.81, facing: -1, robe: '#6d3b47', trim: '#e5d6be', isFemale: true, prop: 'jug' },
+        { x: 0.655, yOffset: -22, scale: 0.94, facing: 1, robe: '#43587a', trim: '#e6d4b0', hasTurban: true, pairId: 2, pairSlot: 0 },
+        { x: 0.685, yOffset: -21, scale: 0.94, facing: -1, robe: '#8a6642', trim: '#ece0cb', hasBeard: true, pairId: 2, pairSlot: 1 },
         // Pair 3: Citizens talking near the right quarter
-        { x: 0.825, yOffset: -16, scale: 0.8, facing: 1, robe: '#4a5568', trim: '#d6cbb8', hasTurban: true, pairId: 3, pairSlot: 0 },
-        { x: 0.854, yOffset: -15, scale: 0.8, facing: -1, robe: '#855834', trim: '#e2d5be', pairId: 3, pairSlot: 1 },
+        { x: 0.818, yOffset: -22, scale: 0.93, facing: 1, robe: '#546175', trim: '#e5dbc7', hasTurban: true, pairId: 3, pairSlot: 0 },
+        { x: 0.848, yOffset: -21, scale: 0.93, facing: -1, robe: '#8f6038', trim: '#ece0cb', isFemale: true, prop: 'jug', pairId: 3, pairSlot: 1 },
       ];
     } else {
       walkersRef.current = [
@@ -399,16 +397,14 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         { x: 0.78, dir: -1, speed: 0.016, robe: '#4d5d3b', trim: '#e7cba0', hasBeard: true, prop: 'staff', bark: state.rank === 'sultan' ? 'Saltanatınız daim olsun Sultanım!' : `Oba halkı duacınızdır ${honor}!` },
       ];
       bgCiviliansRef.current = [
-        // Pair 1: Two Turkmen women conversing softly near the yurts
-        { x: 0.165, yOffset: -16, scale: 0.81, facing: 1, robe: '#7f3f38', trim: '#e5cfab', isFemale: true, prop: 'jug', pairId: 1, pairSlot: 0 },
-        { x: 0.193, yOffset: -15, scale: 0.8, facing: -1, robe: '#8c6239', trim: '#e2d5be', isFemale: true, pairId: 1, pairSlot: 1 },
-        // Peaceful elder waiting near the center of the oba
-        { x: 0.375, yOffset: -17, scale: 0.8, facing: 1, robe: '#574c41', trim: '#d6cbb8', hasBeard: true, hasTurban: true, prop: 'staff' },
-        // Pair 2: Two oba villagers talking gently
-        { x: 0.575, yOffset: -16, scale: 0.81, facing: 1, robe: '#4d5d3b', trim: '#dfd2b8', pairId: 2, pairSlot: 0 },
-        { x: 0.604, yOffset: -15, scale: 0.81, facing: -1, robe: '#6b4c35', trim: '#e5cfab', prop: 'basket', pairId: 2, pairSlot: 1 },
-        // Quiet villager waiting near the right yurts
-        { x: 0.835, yOffset: -16, scale: 0.8, facing: -1, robe: '#6d3b47', trim: '#e2d5be', isFemale: true },
+        // Quiet elder waiting peacefully on the far left
+        { x: 0.065, yOffset: -22, scale: 0.92, facing: 1, robe: '#68584a', trim: '#e6dbc7', hasBeard: true, hasTurban: true, prop: 'staff' },
+        // Pair 1: Two oba villagers talking gently in the wide open gap (between Oba Mimarı 0.50 and Kışla 0.70)
+        { x: 0.578, yOffset: -22, scale: 0.95, facing: 1, robe: '#556940', trim: '#ece0cb', pairId: 1, pairSlot: 0 },
+        { x: 0.608, yOffset: -21, scale: 0.95, facing: -1, robe: '#8c5238', trim: '#f0dec0', isFemale: true, prop: 'basket', pairId: 1, pairSlot: 1 },
+        // Pair 2: Two Turkmen women chatting near the right yurts
+        { x: 0.932, yOffset: -22, scale: 0.93, facing: 1, robe: '#7a4451', trim: '#ece0cb', isFemale: true, prop: 'jug', pairId: 2, pairSlot: 0 },
+        { x: 0.958, yOffset: -21, scale: 0.92, facing: -1, robe: '#94693d', trim: '#f0dec0', isFemale: true, pairId: 2, pairSlot: 1 },
       ];
     }
   }, [node.type, node.id, state.rank, state.activeConstructions]);
@@ -705,17 +701,23 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         }
       }
 
-      // Calm background working stations: cooking women, sparring soldiers, and timber builders
+      // Calm background working stations placed cleanly in wide-open gaps between foreground hotspots!
       if (node.type === 'city') {
-        drawConstructionVignette(ctx, worldW * 0.245, groundY - 15, t, 0.8, false);
-        drawSparringVignette(ctx, worldW * 0.415, groundY - 14, t, 0.82, '#1e3a8a');
-        drawCookingVignette(ctx, worldW * 0.655, groundY - 14, t, 0.81);
+        drawConstructionVignette(ctx, worldW * 0.205, groundY - 22, t, 1.0, false);
+        drawSparringVignette(ctx, worldW * 0.365, groundY - 21, t, 1.02, '#1e3a8a');
+        drawCookingVignette(ctx, worldW * 0.525, groundY - 21, t, 1.0);
+      } else if (node.type === 'oba') {
+        // Oba hotspots are at 0.11, 0.30, 0.50, 0.70, 0.89 -> open gaps at 0.205, 0.40, 0.795!
+        const hasActiveBuild = (state.activeConstructions?.length || 0) > 0;
+        drawCookingVignette(ctx, worldW * 0.205, groundY - 22, t, 1.04);
+        drawConstructionVignette(ctx, worldW * 0.402, groundY - 22, t, 1.04, hasActiveBuild);
+        drawSparringVignette(ctx, worldW * 0.796, groundY - 22, t, 1.04, '#991b1b');
       } else {
-        const hasActiveBuild = node.type === 'oba' && (state.activeConstructions?.length || 0) > 0;
-        const tribeBanner = node.tribeId ? state.tribes[node.tribeId].bannerColor : '#7f1d1d';
-        drawCookingVignette(ctx, worldW * 0.262, groundY - 14, t, 0.82);
-        drawConstructionVignette(ctx, worldW * 0.465, groundY - 15, t, 0.81, hasActiveBuild);
-        drawSparringVignette(ctx, worldW * 0.752, groundY - 14, t, 0.82, tribeBanner);
+        // Tribe hotspots are at 0.14, 0.34, 0.58, 0.85 -> open gaps at 0.24, 0.46, 0.72!
+        const tribeBanner = node.tribeId ? state.tribes[node.tribeId].bannerColor : '#991b1b';
+        drawCookingVignette(ctx, worldW * 0.24, groundY - 22, t, 1.02);
+        drawSparringVignette(ctx, worldW * 0.46, groundY - 22, t, 1.02, tribeBanner);
+        drawConstructionVignette(ctx, worldW * 0.72, groundY - 22, t, 1.02, false);
       }
 
       // Calm background civilians: standing/waiting villagers & chatting pairs (soft depth, never eye-straining)
@@ -736,7 +738,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
           y: groundY + civ.yOffset,
           t,
           scale: civ.scale,
-          alpha: 0.86,
+          alpha: 0.92,
           facing: civ.facing,
           robeColor: civ.robe,
           trimColor: civ.trim,

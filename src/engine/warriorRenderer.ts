@@ -708,28 +708,28 @@ export function drawCookingVignette(
   x: number,
   y: number,
   t: number,
-  scale = 0.82
+  scale = 1.02
 ) {
   ctx.save();
-  ctx.globalAlpha = 0.88;
+  ctx.globalAlpha = 0.94;
   ctx.translate(x, y);
   ctx.scale(scale, scale);
 
-  // Soft hearth ground shadow
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  // Soft hearth ground shadow & warm cleared dirt patch so vignette reads clearly against painted terrain
+  ctx.fillStyle = 'rgba(18, 12, 8, 0.42)';
   ctx.beginPath();
-  ctx.ellipse(0, 2, 34, 6, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 2, 42, 8.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Warm low hearth embers under the cauldron
-  const glow = 0.78 + Math.sin(t * 5.2) * 0.18;
-  const fg = ctx.createRadialGradient(0, -3, 1, 0, -3, 18 * glow);
-  fg.addColorStop(0, 'rgba(255, 190, 70, 0.62)');
-  fg.addColorStop(0.55, 'rgba(234, 88, 12, 0.26)');
+  const glow = 0.82 + Math.sin(t * 5.2) * 0.16;
+  const fg = ctx.createRadialGradient(0, -4, 2, 0, -4, 24 * glow);
+  fg.addColorStop(0, 'rgba(255, 205, 85, 0.72)');
+  fg.addColorStop(0.55, 'rgba(234, 88, 12, 0.32)');
   fg.addColorStop(1, 'rgba(234, 88, 12, 0)');
   ctx.fillStyle = fg;
   ctx.beginPath();
-  ctx.arc(0, -3, 18 * glow, 0, Math.PI * 2);
+  ctx.arc(0, -4, 24 * glow, 0, Math.PI * 2);
   ctx.fill();
 
   // Small hearth stones
@@ -768,14 +768,14 @@ export function drawCookingVignette(
   ctx.fillStyle = '#44403c';
   ctx.fillRect(-9.5, -16.5, 19, 2.4);
 
-  // Soft rising steam wisps (calm, low contrast)
-  for (let s = 0; s < 3; s++) {
-    const p = (t * 0.36 + s * 0.33) % 1;
-    const sx = Math.sin(t * 1.8 + s * 2.1) * 4.2;
-    const sy = -18 - p * 22;
-    ctx.fillStyle = `rgba(255, 250, 240, ${(1 - p) * 0.28})`;
+  // Soft rising steam wisps (visible, calm drift)
+  for (let s = 0; s < 4; s++) {
+    const p = (t * 0.38 + s * 0.25) % 1;
+    const sx = Math.sin(t * 1.9 + s * 2.1) * 5.2;
+    const sy = -18 - p * 28;
+    ctx.fillStyle = `rgba(255, 250, 240, ${(1 - p) * 0.42})`;
     ctx.beginPath();
-    ctx.arc(sx, sy, 2.8 + p * 4.5, 0, Math.PI * 2);
+    ctx.arc(sx, sy, 3.2 + p * 5.4, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -882,16 +882,20 @@ export function drawSparringVignette(
   x: number,
   y: number,
   t: number,
-  scale = 0.83,
-  primaryColor = '#7f1d1d'
+  scale = 1.02,
+  primaryColor = '#991b1b'
 ) {
   ctx.save();
-  ctx.globalAlpha = 0.87;
+  ctx.globalAlpha = 0.94;
   ctx.translate(x, y);
   ctx.scale(scale, scale);
 
-  // Soft dust shadow under both fighters
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  // Soft training ground dust ring & shadow under both fighters
+  ctx.fillStyle = 'rgba(18, 12, 8, 0.38)';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 36, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
   ctx.beginPath();
   ctx.ellipse(-18, 2, 11, 3.6, 0, 0, Math.PI * 2);
   ctx.ellipse(18, 2, 11, 3.6, 0, 0, Math.PI * 2);
@@ -1007,18 +1011,30 @@ export function drawConstructionVignette(
   x: number,
   y: number,
   t: number,
-  scale = 0.82,
+  scale = 1.02,
   isActiveProject = false
 ) {
   ctx.save();
-  ctx.globalAlpha = 0.88;
+  ctx.globalAlpha = 0.94;
   ctx.translate(x, y);
   ctx.scale(scale, scale);
 
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  ctx.fillStyle = 'rgba(18, 12, 8, 0.42)';
   ctx.beginPath();
-  ctx.ellipse(0, 2, 36, 6, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 2, 44, 8.5, 0, 0, Math.PI * 2);
   ctx.fill();
+
+  // Light wood-frame backdrop posts so the construction site reads unmistakably
+  ctx.strokeStyle = isActiveProject ? '#b45309' : '#925224';
+  ctx.lineWidth = isActiveProject ? 3.2 : 2.5;
+  ctx.beginPath();
+  ctx.moveTo(-22, 1);
+  ctx.lineTo(-22, isActiveProject ? -48 : -36);
+  ctx.moveTo(22, 1);
+  ctx.lineTo(22, isActiveProject ? -48 : -36);
+  ctx.moveTo(-25, isActiveProject ? -41 : -31);
+  ctx.lineTo(25, isActiveProject ? -41 : -31);
+  ctx.stroke();
 
   // Wooden sawhorse workbench
   ctx.strokeStyle = '#784421';
@@ -1034,24 +1050,11 @@ export function drawConstructionVignette(
   ctx.lineTo(12, -13);
   ctx.stroke();
 
-  if (isActiveProject) {
-    ctx.strokeStyle = '#854d27';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(-22, 1);
-    ctx.lineTo(-22, -46);
-    ctx.moveTo(22, 1);
-    ctx.lineTo(22, -46);
-    ctx.moveTo(-25, -40);
-    ctx.lineTo(25, -40);
-    ctx.stroke();
-  }
-
   // Timber log resting across sawhorse
-  ctx.fillStyle = '#a16207';
-  ctx.fillRect(-20, -16, 40, 4.6);
-  ctx.fillStyle = '#d6b68a';
-  ctx.fillRect(-19, -15.4, 38, 1.4);
+  ctx.fillStyle = '#c27823';
+  ctx.fillRect(-20, -16, 40, 5.2);
+  ctx.fillStyle = '#f3dfb9';
+  ctx.fillRect(-19, -15.4, 38, 1.8);
 
   // Worker 1 (left): Hammering rhythmically with wooden mallet
   const hCycle = (t * 0.95) % 1;
