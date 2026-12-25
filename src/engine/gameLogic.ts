@@ -1548,12 +1548,12 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       );
     }
 
-    // Meaningful Bey Otağı Divan Council Petition (rarer & weightier: every ~16-22 days!)
+    // Meaningful Bey Otağı Divan Council Petition (balanced cadence: minimum 7 days apart!)
     if (
       hasReachedRank(next.rank, 'bolukbasi') &&
       !next.pendingDivan &&
-      next.day - (next.lastDivanDay || 0) >= 16 &&
-      Math.random() < 0.24
+      next.day - (next.lastDivanDay || 0) >= 7 &&
+      Math.random() < 0.32
     ) {
       next.pendingDivan = rollDivanPetition(next);
       next.pendingDivanDeadlineDay = next.day + 10;
