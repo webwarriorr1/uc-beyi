@@ -25,7 +25,7 @@ export interface SaveSlotSummary {
   autoSaved: boolean;
 }
 
-interface StoredSlot {
+export interface StoredSlot {
   summary: SaveSlotSummary;
   state: GameState;
 }
@@ -33,6 +33,39 @@ interface StoredSlot {
 const SLOT_PREFIX = 'uc_beyi_slot_v2_';
 const LAST_SLOT_KEY = 'uc_beyi_last_slot_v2';
 const LEGACY_KEY = 'uc_beyi_save_v2';
+
+/** Returns raw StoredSlot (summary + clean state) for cloud sync comparison */
+export function getStoredSlot(slotId: SaveSlotId): StoredSlot | null {
+  try {
+    const raw = localStorage.getItem(`${SLOT_PREFIX}${slotId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredSlot;
+    if (!parsed?.summary || !parsed?.state || !Array.isArray(parsed.state.nodes)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** Writes a cloud-downloaded StoredSlot preserving its exact savedAt timestamp */
+export function writeCloudDownloadedSlot(slotId: SaveSlotId, record: StoredSlot): SaveSlotSummary | null {
+  try {
+    const cleanState: GameState = {
+      ...record.state,
+      started: true,
+      activeBattleNodeId: null,
+      activeSkirmish: null,
+    };
+    const summary: SaveSlotSummary = {
+      ...record.summary,
+      slotId,
+    };
+    localStorage.setItem(`${SLOT_PREFIX}${slotId}`, JSON.stringify({ summary, state: cleanState }));
+    return summary;
+  } catch {
+    return null;
+  }
+}
 
 export function buildSlotSummary(
   slotId: SaveSlotId,

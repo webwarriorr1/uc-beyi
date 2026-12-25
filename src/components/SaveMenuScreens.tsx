@@ -31,12 +31,16 @@ import {
   Swords,
   SlidersHorizontal,
 } from 'lucide-react';
+import { User } from '@supabase/supabase-js';
 import { AkceIcon, SwordIcon } from './MedievalIcons';
+import { CloudSyncPanel } from './CloudSyncPanel';
 
 interface MainMenuScreenProps {
   slots: Record<SaveSlotId, SaveSlotSummary | null>;
   lastSlotId: SaveSlotId | null;
   muted: boolean;
+  cloudUser: User | null;
+  cloudSyncing: boolean;
   onToggleMute: () => void;
   onContinue: (slotId: SaveSlotId) => void;
   onStartNew: (
@@ -47,17 +51,21 @@ interface MainMenuScreenProps {
   ) => void;
   onDeleteSlot: (slotId: SaveSlotId) => void;
   onImportComplete: (slotId: SaveSlotId, summary: SaveSlotSummary) => void;
+  onCloudSynced: (slots: Record<SaveSlotId, SaveSlotSummary | null>, message: string) => void;
 }
 
 export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
   slots,
   lastSlotId,
   muted,
+  cloudUser,
+  cloudSyncing,
   onToggleMute,
   onContinue,
   onStartNew,
   onDeleteSlot,
   onImportComplete,
+  onCloudSynced,
 }) => {
   const [creatingSlot, setCreatingSlot] = useState<SaveSlotId | null>(null);
   const [nameInput, setNameInput] = useState('Alptekin');
@@ -446,6 +454,13 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
               );
             })}
 
+            {/* Optional Supabase Cloud Save & Account Sync */}
+            <CloudSyncPanel
+              user={cloudUser}
+              syncing={cloudSyncing}
+              onSyncComplete={onCloudSynced}
+            />
+
             {/* Portable Backup Restore Panel */}
             <div className="backup-panel">
               <button
@@ -518,10 +533,13 @@ interface InGameMenuModalProps {
   sfxMuted: boolean;
   pipMode: boolean;
   tutorialActive: boolean;
+  cloudUser: User | null;
+  cloudSyncing: boolean;
   onManualSave: (slotId: SaveSlotId) => void;
   onLoadSlot: (slotId: SaveSlotId) => void;
   onDeleteSlot: (slotId: SaveSlotId) => void;
   onImportComplete: (slotId: SaveSlotId, summary: SaveSlotSummary) => void;
+  onCloudSynced: (slots: Record<SaveSlotId, SaveSlotSummary | null>, message: string) => void;
   onToggleTutorial: () => void;
   onToggleMute: () => void;
   onToggleMusicMute: () => void;
@@ -540,10 +558,13 @@ export const InGameMenuModal: React.FC<InGameMenuModalProps> = ({
   sfxMuted,
   pipMode,
   tutorialActive,
+  cloudUser,
+  cloudSyncing,
   onManualSave,
   onLoadSlot,
   onDeleteSlot,
   onImportComplete,
+  onCloudSynced,
   onToggleTutorial,
   onToggleMute,
   onToggleMusicMute,
@@ -787,6 +808,14 @@ export const InGameMenuModal: React.FC<InGameMenuModalProps> = ({
             <span>Rehber: {tutorialActive ? 'Açık' : 'Kapalı'}</span>
           </button>
         </div>
+
+        {/* Optional Cloud Save & Account Sync */}
+        <CloudSyncPanel
+          user={cloudUser}
+          syncing={cloudSyncing}
+          compact
+          onSyncComplete={onCloudSynced}
+        />
 
         {/* Portable Save Backup & Restore */}
         <div className="backup-panel in-game">

@@ -109,6 +109,14 @@ import { InteriorAction, WalkableScene } from './components/WalkableScene';
 import { InGameMenuModal, MainMenuScreen } from './components/SaveMenuScreens';
 import { OnboardingGuide } from './components/OnboardingGuide';
 import { AchievementDef, evaluateNewAchievements } from './data/achievements';
+import { User } from '@supabase/supabase-js';
+import {
+  deleteCloudSlot,
+  getCloudSession,
+  onCloudAuthChange,
+  syncAllSlotsWithCloud,
+  uploadSlotToCloud,
+} from './engine/cloudSave';
 import {
   AkceIcon,
   AnvilIcon,
@@ -173,6 +181,12 @@ export function App() {
   const [activeSlot, setActiveSlot] = useState<SaveSlotId>(() => getLastUsedSlotId() || 1);
   const [slots, setSlots] = useState<Record<SaveSlotId, SaveSlotSummary | null>>(() => listSaveSlots());
   const [saveToast, setSaveToast] = useState<string | null>(null);
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const cloudUserRef = React.useRef<User | null>(null);
+  const cloudUploadTimerRef = React.useRef<number | null>(null);
+  const lastCloudSyncedUidRef = React.useRef<string | null>(null);
+  cloudUserRef.current = cloudUser;
 
   const [state, setState] = useState<GameState>(() => createInitialState());
   const [mapView, setMapView] = useState<'region' | 'anatolia'>('region');
@@ -265,12 +279,76 @@ export function App() {
   };
 
   const persistSlot = (slotId: SaveSlotId, targetState: GameState, autoSaved: boolean, showToast = false) => {
-    saveToSlot(slotId, targetState, autoSaved);
+    const summary = saveToSlot(slotId, targetState, autoSaved);
     setSlots(listSaveSlots());
     if (showToast) {
-      flashSaveToast(autoSaved ? `💾 Otomatik kaydedildi (Yuva ${slotId})` : `✓ Yuva ${slotId}’e kaydedildi`);
+      flashSaveToast(
+        autoSaved
+          ? `💾 Otomatik kaydedildi (Yuva ${slotId})`
+          : cloudUserRef.current
+            ? `☁️ Yuva ${slotId} yerel ve buluta kaydedildi`
+            : `✓ Yuva ${slotId}’e kaydedildi`
+      );
+    }
+    // Non-blocking background cloud upload when signed in (instant on manual save, debounced 4s on auto-save)
+    if (cloudUserRef.current && summary) {
+      if (cloudUploadTimerRef.current !== null) {
+        window.clearTimeout(cloudUploadTimerRef.current);
+        cloudUploadTimerRef.current = null;
+      }
+      if (!autoSaved) {
+        void uploadSlotToCloud(slotId, targetState, summary);
+      } else {
+        const snapState = targetState;
+        const snapSummary = summary;
+        cloudUploadTimerRef.current = window.setTimeout(() => {
+          cloudUploadTimerRef.current = null;
+          if (cloudUserRef.current) {
+            void uploadSlotToCloud(slotId, snapState, snapSummary);
+          }
+        }, 4000);
+      }
     }
   };
+
+  // Optional Supabase Cloud Session watcher + automatic sync on sign-in
+  useEffect(() => {
+    let active = true;
+    const syncForUser = async (u: User | null) => {
+      if (!active) return;
+      setCloudUser(u);
+      if (!u) {
+        lastCloudSyncedUidRef.current = null;
+        return;
+      }
+      if (lastCloudSyncedUidRef.current === u.id) return;
+      lastCloudSyncedUidRef.current = u.id;
+      setCloudSyncing(true);
+      const res = await syncAllSlotsWithCloud();
+      if (!active) return;
+      setCloudSyncing(false);
+      if (res.ok) {
+        setSlots(res.slots);
+        if (res.downloaded > 0 || res.uploaded > 0) {
+          flashSaveToast(res.message, 3200);
+        }
+      }
+    };
+
+    getCloudSession().then((session) => {
+      void syncForUser(session?.user || null);
+    });
+    const unsub = onCloudAuthChange((u) => {
+      void syncForUser(u);
+    });
+    return () => {
+      active = false;
+      unsub();
+      if (cloudUploadTimerRef.current !== null) {
+        window.clearTimeout(cloudUploadTimerRef.current);
+      }
+    };
+  }, []);
 
   // Keep sound muted (master / music / SFX) & live scene/environment soundtrack synced on EVERY transition!
   useEffect(() => {
@@ -1413,6 +1491,17 @@ export function App() {
   const handleDeleteSlot = (slotId: SaveSlotId) => {
     deleteSlot(slotId);
     setSlots(listSaveSlots());
+    if (cloudUserRef.current) {
+      void deleteCloudSlot(slotId);
+    }
+  };
+
+  const handleCloudSynced = (
+    nextSlots: Record<SaveSlotId, SaveSlotSummary | null>,
+    message: string
+  ) => {
+    setSlots(nextSlots);
+    flashSaveToast(message, 3000);
   };
 
   const handleImportComplete = (slotId: SaveSlotId, summary: SaveSlotSummary) => {
@@ -1464,11 +1553,14 @@ export function App() {
           slots={slots}
           lastSlotId={getLastUsedSlotId()}
           muted={state.muted}
+          cloudUser={cloudUser}
+          cloudSyncing={cloudSyncing}
           onToggleMute={() => setState((s) => ({ ...s, muted: !s.muted }))}
           onContinue={handleContinueSlot}
           onStartNew={handleStartNewInSlot}
           onDeleteSlot={handleDeleteSlot}
           onImportComplete={handleImportComplete}
+          onCloudSynced={handleCloudSynced}
         />
         {transitionBanner && (
           <div className="scene-curtain">
@@ -2472,6 +2564,8 @@ export function App() {
             sfxMuted={!!state.sfxMuted}
             pipMode={state.pipMode}
             tutorialActive={!state.tutorialDismissed}
+            cloudUser={cloudUser}
+            cloudSyncing={cloudSyncing}
             onManualSave={(sid) => {
               setActiveSlot(sid);
               persistSlot(sid, state, false, true);
@@ -2484,6 +2578,7 @@ export function App() {
                 handleContinueSlot(sid);
               }
             }}
+            onCloudSynced={handleCloudSynced}
             onToggleTutorial={() => {
               const turningOn = !!state.tutorialDismissed;
               setState((s) => ({
