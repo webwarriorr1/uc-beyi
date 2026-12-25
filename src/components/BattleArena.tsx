@@ -294,6 +294,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
   const bookTactics = allLearnedTactics.filter((t) => t.category === 'book');
 
   const [phase, setPhase] = useState<'prep' | 'fighting' | 'stage_clear'>('prep');
+  const [endingOverlay, setEndingOverlay] = useState<{ win: boolean; title: string; sub: string } | null>(null);
   const [stageIdx, setStageIdx] = useState(0);
   const [tacticTab, setTacticTab] = useState<'rank' | 'book'>('rank');
   const [formation, setFormation] = useState<BattleFormation>(rankFormations[0]?.id || 'hucum');
@@ -1032,7 +1033,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       sound.playShieldWall();
       setBannerTone('defense');
     } else if (next === 'hucum') {
-      sound.playWarriorShout(false);
+      sound.playChargeOrderShout(false);
       setBannerTone('info');
     } else {
       sound.playShieldBlock();
@@ -1089,8 +1090,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     }
 
     if (next === 'yarma' || next === 'kanat') {
-      sound.playHorseWhinny();
-      sound.playCavalryGallop();
+      sound.playChargeOrderShout(true);
       setBannerTone('info');
     } else {
       sound.playCavalryGallop();
@@ -2048,14 +2048,28 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           if (win && stageIdxRef.current + 1 < totalStagesRef.current) {
             cumulativeEnemiesDefeatedRef.current += initEnemyCountRef.current;
             sound.playSiegeImpact();
-            setTimeout(() => sound.playVictory(), 180);
+            setEndingOverlay({
+              win: true,
+              title: 'AŞAMA YARILDI!',
+              sub: 'Birlikler sonraki hatta hazırlanıyor...',
+            });
             setTimeout(() => {
+              setEndingOverlay(null);
+              sound.playVictory();
               setPhase('stage_clear');
-            }, 680);
+            }, 1050);
           } else {
-            // Brief battlefield clash/horn cue; unmistakable tiered result fanfare plays in BattleResultModal!
+            // Smooth cinematic battlefield wind-down: fade out battle music cleanly so Victory/Defeat fanfare never clashes!
+            sound.fadeOutMusic(0.55);
             sound.playSiegeImpact();
             const finalStats = buildCombatStats(win ? 'victory' : 'defeat');
+            setEndingOverlay({
+              win,
+              title: win ? '🏆 ZAFER KAZANILDI!' : '💀 SAF KIRILDI...',
+              sub: win
+                ? 'Meydan temizlendi — savaş raporu hazırlanıyor...'
+                : 'Birlik çekiliyor — savaş raporu hazırlanıyor...',
+            });
             setTimeout(() => {
               onFinish(
                 win ? 'victory' : 'defeat',
@@ -2063,7 +2077,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
                 pHp / Math.max(1, initMaxPlayerHpRef.current),
                 finalStats
               );
-            }, 680);
+            }, 1350);
           }
         }
       }
@@ -2794,6 +2808,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             {ambushActive > 0 && (
               <span className="buff-pill emerald">⚡ Pusu Hücumu {ambushActive.toFixed(1)}s</span>
             )}
+          </div>
+        )}
+        {endingOverlay && (
+          <div className={`battle-ending-overlay ${endingOverlay.win ? 'win' : 'lose'}`}>
+            <div className="beo-card">
+              <strong>{endingOverlay.title}</strong>
+              <small>{endingOverlay.sub}</small>
+            </div>
           </div>
         )}
       </div>

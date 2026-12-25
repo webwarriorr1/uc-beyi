@@ -273,6 +273,13 @@ export function App() {
     sound.muted = state.muted;
     sound.musicMuted = !!state.musicMuted;
     sound.sfxMuted = !!state.sfxMuted;
+
+    // Hold scene music cleanly silent while BattleResultModal plays its Victory/Defeat fanfare!
+    if (state.lastBattleResult && !state.activeBattleNodeId && !state.activeSkirmish) {
+      sound.fadeOutMusic(0.35);
+      return;
+    }
+
     const activeInside = state.insideNodeId
       ? state.nodes.find((n) => n.id === state.insideNodeId) || null
       : null;
@@ -311,6 +318,7 @@ export function App() {
     state.weather,
     state.activeBattleNodeId,
     state.activeSkirmish,
+    state.lastBattleResult,
     state.insideNodeId,
     state.activeRegionId,
     state.currentNodeId,

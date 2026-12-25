@@ -12,4 +12,6 @@ Sound Effects (public/sfx/):
 - metal_*, wood_hit, armor_hit, chainmail_*, sword_swing_*, coin_*, equip_*, gate_door.wav : "RPG Sound Pack" by artisticdude (OpenGameArt.org, CC0 1.0)
 - bow_release.wav, arrow_swish_*.wav : "Battle Sound Effects" (OpenGameArt.org, CC0 1.0)
 - hit_*.mp3, die_1.mp3 : "5 Hit Sounds + Dying" (OpenGameArt.org, CC0 1.0)
-- grunt_*.wav : "Male Grunt/Yelling Sounds" (OpenGameArt.org, CC0 1.0)
+- grunt_*.wav, battle_cry_*.wav : "Male Grunt/Yelling Sounds" (OpenGameArt.org, CC0 1.0)
+- arrow_zip_*.wav : "Swishes Sound Pack" (OpenGameArt.org, CC0 1.0)
+- victory_fanfare.mp3 : "Victory" (OpenGameArt.org, CC0 1.0)

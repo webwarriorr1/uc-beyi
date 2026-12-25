@@ -357,8 +357,8 @@ export const BattleResultModal: React.FC<{
     res.woundedNames.length > 0;
 
   return (
-    <div className="modal-backdrop">
-      <div className="sheet-card result-card chronicle-card">
+    <div className="modal-backdrop battle-report-backdrop">
+      <div className="sheet-card result-card chronicle-card battle-report-card">
         <div className={`result-banner ${res.outcome} ${tierMeta.bannerClass}`}>
           <div className="chronicle-crest">{tierMeta.crest}</div>
           <h2>{tierMeta.title}</h2>

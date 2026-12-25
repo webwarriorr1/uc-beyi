@@ -705,7 +705,8 @@ type BattleSfxCategory =
   | 'battleStruggle'
   | 'coin'
   | 'equip'
-  | 'gate';
+  | 'gate'
+  | 'victory';
 
 const SCENE_MUSIC_URLS: Record<AmbienceScene, string> = {
   menu: './audio/music_menu.mp3',
@@ -1154,6 +1155,11 @@ class SoundEngine {
       }
     }, 35);
     this.fadeTimers.set(el, timer);
+  }
+
+  /** Smoothly fades out active scene music (e.g. before Battle Result fanfare so audio never clashes!) */
+  public fadeOutMusic(fadeSec = 0.5) {
+    this.stopMusic(fadeSec);
   }
 
   private stopMusic(fadeSec = 0.3, exceptHtmlEl?: HTMLAudioElement) {
@@ -1791,55 +1797,82 @@ class SoundEngine {
     this.playSnippet(pcm, 0.36);
   }
 
-  /** Realistic composite bowstring snap + leather bracer tap + feathered arrow air-zip */
+  /** Crisp composite bowstring snap + real recorded CC0 feathered arrow air-zip */
   playBow(pan = 0) {
-    if (!this.claimSfxVoice('bow', 185, 190)) return;
-    if (this.tryPlaySample('bow', 0.42, pan, 0.92, 1.1)) return;
-
+    if (!this.claimSfxVoice('bow', 175, 190)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
-    const out = this.createPannedOutput(ctx, pan, 0.85);
-    const now = ctx.currentTime;
-    const j = 0.9 + Math.random() * 0.2;
 
-    // 1. Dry sinew string twang (pitch drops quickly as tension releases)
+    // 1. Short, dry taut composite bowstring twang (always crisp & wooden)
+    const out = this.createPannedOutput(ctx, pan, 0.72);
+    const now = ctx.currentTime;
+    const j = 0.92 + Math.random() * 0.16;
     const osc = ctx.createOscillator();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(188 * j, now);
-    osc.frequency.exponentialRampToValueAtTime(98 * j, now + 0.065);
+    osc.frequency.setValueAtTime(176 * j, now);
+    osc.frequency.exponentialRampToValueAtTime(86 * j, now + 0.048);
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(780, now);
+    lp.frequency.setValueAtTime(640, now);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(0.28, now + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.072);
+    g.gain.linearRampToValueAtTime(0.24, now + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
     osc.connect(lp);
     lp.connect(g);
     g.connect(out);
     osc.start(now);
-    osc.stop(now + 0.085);
+    osc.stop(now + 0.065);
 
-    // 2. Leather armguard slap
-    this.battleNoiseBurst(ctx, out, 0.002, 0.016, 'bandpass', 960 * j, 1.5, 0.22, 420);
-    // 3. Crisp feathered arrow cutting the air
-    this.battleNoiseBurst(ctx, out, 0.012, 0.095, 'bandpass', 3850 * j, 3.0, 0.19, 1280 * j, 0.014);
+    // 2. Real CC0 aerodynamic arrow-flight swish (pitched slightly up for razor-sharp arrow flight!)
+    if (this.tryPlaySample('bow', 0.36, pan, 1.14, 1.36)) return;
+
+    // Fallback air-zip if offline
+    this.battleNoiseBurst(ctx, out, 0.008, 0.085, 'bandpass', 2600 * j, 2.2, 0.18, 980 * j, 0.012);
   }
 
-  /** Multi-arrow whistling sky volley panned across stereo field */
-  playArrowVolley(pan = -0.25) {
-    if (!this.claimSfxVoice('arrowVolley', 360, 520, true)) return;
+  /** Realistic multi-arrow volley: staggered taut bowstring releases + stereo chorus of real CC0 arrow zips */
+  playArrowVolley(pan = -0.15) {
+    if (!this.claimSfxVoice('arrowVolley', 340, 560, true)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    for (let i = 0; i < 6; i++) {
-      const d = i * 0.052 + Math.random() * 0.018;
-      const p = Math.max(-0.65, Math.min(0.65, pan + (Math.random() - 0.5) * 0.55));
-      const out = this.createPannedOutput(ctx, p, 0.72);
-      const j = 0.86 + Math.random() * 0.28;
-      // Bowstring snap + feathered arrow sky-whoosh
-      this.battleNoiseBurst(ctx, out, d, 0.018, 'bandpass', 880 * j, 1.5, 0.18, 380);
-      this.battleNoiseBurst(ctx, out, d + 0.016, 0.15, 'bandpass', 3600 * j, 3.2, 0.2, 980 * j, 0.02);
+    const hasRealSwish = (this.sampleBank.get('bow')?.length || 0) > 0;
+    const volleyCount = 5;
+    for (let i = 0; i < volleyCount; i++) {
+      const delayMs = Math.round(i * 68 + Math.random() * 24);
+      const p = Math.max(-0.68, Math.min(0.68, pan + (i / (volleyCount - 1) - 0.5) * 0.95));
+      window.setTimeout(() => {
+        if (this.isSfxSilent) return;
+        const c = this.ensureContext();
+        if (!c) return;
+        const out = this.createPannedOutput(c, p, 0.65);
+        const now = c.currentTime;
+        const j = 0.9 + Math.random() * 0.2;
+        // Dry bowstring snap
+        const osc = c.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(168 * j, now);
+        osc.frequency.exponentialRampToValueAtTime(84 * j, now + 0.044);
+        const lp = c.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(580, now);
+        const g = c.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.2, now + 0.003);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+        osc.connect(lp);
+        lp.connect(g);
+        g.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.06);
+
+        if (hasRealSwish) {
+          this.tryPlaySample('bow', 0.34, p, 1.12, 1.38);
+        } else {
+          this.battleNoiseBurst(c, out, 0.01, 0.11, 'bandpass', 2400 * j, 2.0, 0.16, 920 * j, 0.015);
+        }
+      }, delayMs);
     }
   }
 
@@ -2180,14 +2213,41 @@ class SoundEngine {
     setTimeout(() => this.playWarriorShout(false, 0), 120);
   }
 
-  /** 3 KP — Ok Yağmuru: bowstring chorus snap + wide stereo whistling arrow curtain */
+  /** Dedicated heroic Charge Order battle shout when pressing Hücum / Süvari Yarma */
+  playChargeOrderShout(isCavalry = false) {
+    if (!this.claimSfxVoice('chargeOrder', 650, 620, true)) return;
+    // Quick authoritative war-drum kick + immediate dual stereo warrior charge yell!
+    const pcm = new Float32Array(Math.floor(0.32 * SR));
+    addFrameDrum(pcm, 0.0, 'kos', 0.44);
+    this.playSnippet(pcm, 0.4);
+    const played = this.tryPlaySample('warriorShout', 0.46, -0.24, 0.94, 1.04);
+    if (played) {
+      window.setTimeout(() => {
+        this.tryPlaySample('warriorShout', 0.38, 0.28, 0.88, 1.0);
+      }, 95);
+    } else {
+      this.playWarriorShout(true, 0);
+    }
+    if (isCavalry) {
+      window.setTimeout(() => this.playCavalryGallop(0, 1.1), 110);
+    }
+  }
+
+  /** 3 KP — Ok Yağmuru: crisp cascading bowstring chorus + sweeping stereo arrow rain + distant landing patter */
   playSkillArrowRain() {
     if (this.isSfxSilent) return;
-    this.tryPlaySample('bow', 0.44, -0.35, 0.92, 1.04);
-    setTimeout(() => this.tryPlaySample('bow', 0.42, 0.0, 0.98, 1.1), 90);
-    setTimeout(() => this.tryPlaySample('bow', 0.4, 0.35, 0.88, 1.0), 175);
-    this.playArrowVolley(-0.2);
-    setTimeout(() => this.playArrowVolley(0.25), 210);
+    this.playArrowVolley(-0.22);
+    window.setTimeout(() => {
+      if (!this.isSfxSilent) this.playArrowVolley(0.24);
+    }, 280);
+    // Crisp arrow-rain impact patter as volley hits enemy lines
+    [520, 610, 700].forEach((delayMs, idx) => {
+      window.setTimeout(() => {
+        if (!this.isSfxSilent) {
+          this.tryPlaySample('arrowHit', 0.26, -0.25 + idx * 0.25, 0.92, 1.14);
+        }
+      }, delayMs);
+    });
   }
 
   /** 4 KP — Börü Narası: fierce war-horn + rolling war-drum + booming warrior roar chorus */
@@ -2285,11 +2345,15 @@ class SoundEngine {
 
   /** Prominent, unmistakable Victory & Defeat screen fanfares tailored to each tiered outcome! */
   playBattleResult(tier: BattleResultTier) {
-    if (this._muted) return;
+    if (this.isSfxSilent) return;
 
     if (tier === 'mutlak_zafer') {
-      // Grand Triumph Mehter Fanfare (2.5s): thunderous Köş + Zil + soaring brass + Zurna + cheers!
-      this.duckMusic(2.4, 0.22);
+      // Grand Studio CC0 Orchestral Victory Fanfare + warm triumphant warrior cheer!
+      this.duckMusic(2.6, 0.15);
+      if (this.tryPlaySample('victory', 0.62, 0, 1.0, 1.02)) {
+        window.setTimeout(() => this.playWarriorShout(true, 0), 620);
+        return;
+      }
       const pcm = new Float32Array(Math.floor(2.55 * SR));
       addFrameDrum(pcm, 0.0, 'kos', 0.62);
       addFrameDrum(pcm, 0.16, 'dum', 0.44);
@@ -2299,11 +2363,11 @@ class SoundEngine {
       addMehterZil(pcm, 0.32, 0.75, 0.24);
       addMehterZil(pcm, 0.64, 0.95, 0.26);
       addMehterZil(pcm, 1.24, 1.1, 0.22);
-      addWarHorn(pcm, 0.04, 146.83, 0.42, 0.45); // D3
-      addWarHorn(pcm, 0.32, 220.0, 0.46, 0.5); // A3
-      addWarHorn(pcm, 0.64, 293.66, 0.78, 0.54); // D4
-      addWarHorn(pcm, 1.24, 369.99, 1.05, 0.5); // F#4 major triumph!
-      addWarHorn(pcm, 1.26, 220.0, 1.02, 0.36); // A3 harmony
+      addWarHorn(pcm, 0.04, 146.83, 0.42, 0.45);
+      addWarHorn(pcm, 0.32, 220.0, 0.46, 0.5);
+      addWarHorn(pcm, 0.64, 293.66, 0.78, 0.54);
+      addWarHorn(pcm, 1.24, 369.99, 1.05, 0.5);
+      addWarHorn(pcm, 1.26, 220.0, 1.02, 0.36);
       addZurnaLead(pcm, 0.34, 293.66, 0.28, 0.22);
       addZurnaLead(pcm, 0.64, 369.99, 0.28, 0.24);
       addZurnaLead(pcm, 0.94, 440.0, 0.32, 0.25);
@@ -2317,16 +2381,19 @@ class SoundEngine {
     }
 
     if (tier === 'zafer') {
-      // Heroic Clear Victory Fanfare (2.0s)
-      this.duckMusic(2.0, 0.25);
+      // Crisp Studio CC0 Orchestral Victory Fanfare!
+      this.duckMusic(2.2, 0.18);
+      if (this.tryPlaySample('victory', 0.56, 0, 0.98, 1.01)) {
+        return;
+      }
       const pcm = new Float32Array(Math.floor(2.05 * SR));
       addFrameDrum(pcm, 0.0, 'kos', 0.58);
       addFrameDrum(pcm, 0.24, 'dum', 0.42);
       addFrameDrum(pcm, 0.52, 'kos', 0.64);
       addMehterZil(pcm, 0.52, 0.85, 0.22);
-      addWarHorn(pcm, 0.04, 146.83, 0.45, 0.46); // D3
-      addWarHorn(pcm, 0.52, 220.0, 0.58, 0.5); // A3
-      addWarHorn(pcm, 0.96, 293.66, 0.95, 0.52); // D4
+      addWarHorn(pcm, 0.04, 146.83, 0.45, 0.46);
+      addWarHorn(pcm, 0.52, 220.0, 0.58, 0.5);
+      addWarHorn(pcm, 0.96, 293.66, 0.95, 0.52);
       addZurnaLead(pcm, 0.54, 369.99, 0.4, 0.2);
       addZurnaLead(pcm, 0.96, 440.0, 0.88, 0.22);
       addPluck(pcm, 0.06, 220.0, 0.8, 0.34, 0.56, 0.996);
@@ -2338,8 +2405,11 @@ class SoundEngine {
     }
 
     if (tier === 'pirus_zaferi') {
-      // Pyrrhic Victory (2.1s): proud brass swell tempered by heavy drum & poignant minor Ney resolution
-      this.duckMusic(2.1, 0.25);
+      // Pyrrhic Victory: slightly slower/solemn orchestral fanfare
+      this.duckMusic(2.2, 0.18);
+      if (this.tryPlaySample('victory', 0.44, 0, 0.9, 0.92)) {
+        return;
+      }
       const pcm = new Float32Array(Math.floor(2.15 * SR));
       addFrameDrum(pcm, 0.0, 'kos', 0.56);
       addFrameDrum(pcm, 0.56, 'kos', 0.52);
@@ -2432,6 +2502,7 @@ class SoundEngine {
   }
 
   playVictory() {
+    if (this.tryPlaySample('victory', 0.52, 0, 0.99, 1.02)) return;
     const pcm = new Float32Array(Math.floor(1.35 * SR));
     addFrameDrum(pcm, 0, 'kos', 0.46);
     addWarHorn(pcm, 0.04, 220.0, 0.42, 0.38);

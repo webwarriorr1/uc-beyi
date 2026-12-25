@@ -17,9 +17,11 @@
       "./sfx/chainmail_1.wav"
     ],
     "bow": [
-      "./sfx/bow_release.wav",
-      "./sfx/arrow_swish_1.wav",
-      "./sfx/arrow_swish_2.wav"
+      "./sfx/arrow_zip_1.wav",
+      "./sfx/arrow_zip_2.wav",
+      "./sfx/arrow_zip_3.wav",
+      "./sfx/arrow_zip_4.wav",
+      "./sfx/arrow_zip_5.wav"
     ],
     "arrowHit": [
       "./sfx/hit_1.mp3",
@@ -52,6 +54,9 @@
     ],
     "gate": [
       "./sfx/gate_door.wav"
+    ],
+    "victory": [
+      "./sfx/victory_fanfare.mp3"
     ]
   }
 }
