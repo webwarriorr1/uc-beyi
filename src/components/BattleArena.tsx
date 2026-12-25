@@ -1976,17 +1976,20 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         }
 
         // Occasional grounded combat struggle grunts (natural, never spammed)
-        const struggleGap = 7800 - meleeIntensity * 2400 + Math.random() * 3200;
+        const struggleGap = 5400 - meleeIntensity * 1800 + Math.random() * 2200;
         if (activeMeleeCount >= 2 && now - lastStruggleSfxRef.current > struggleGap) {
           lastStruggleSfxRef.current = now;
           sound.playBattleStruggle(meleePan);
         }
 
-        // Natural, audible battle cries as melee lines clash (every ~5-7s, never spammed!)
-        const shoutGap = 5800 - meleeIntensity * 1600 + Math.random() * 2400;
+        // Authentic battlefield war cries + distant army combat roar when melee lines collide!
+        const shoutGap = 4800 - meleeIntensity * 1400 + Math.random() * 2000;
         if (activeMeleeCount >= 2 && now - lastShoutSfxRef.current > shoutGap) {
           lastShoutSfxRef.current = now;
           sound.playWarriorShout(rageRef.current > 0 || ePhase === 'hucum', meleePan);
+        }
+        if (activeMeleeCount >= 2) {
+          sound.playBattleAmbienceRoar(meleeIntensity, meleePan);
         }
 
         // Update projectiles, sparks, floats (supports staggered multi-wave arrow rain!)

@@ -317,7 +317,7 @@ export const BattleResultModal: React.FC<{
       (res.outcome === 'victory' ? 'zafer' : res.outcome === 'retreat' ? 'taktik_ricat' : 'maglubiyet')
     : null;
 
-  // Play a prominent, outcome-specific fanfare/lament + captivity chain SFX right as the Battle Result screen appears!
+  // Play a prominent, authentic medieval fanfare/lament + captivity chain SFX right as Battle Result appears!
   useEffect(() => {
     if (!resolvedTier || !res) return;
     sound.playBattleResult(resolvedTier);
@@ -327,10 +327,14 @@ export const BattleResultModal: React.FC<{
         (res.lostItems?.length || 0) > 0 ||
         (res.capturedSoldiers?.length || 0) > 0 ||
         res.killedNames.length > 0);
+    let capTimer: number | undefined;
     if (heavyLoss) {
-      const t = window.setTimeout(() => sound.playCaptivityLoss(), 420);
-      return () => clearTimeout(t);
+      capTimer = window.setTimeout(() => sound.playCaptivityLoss(), 480);
     }
+    return () => {
+      if (capTimer !== undefined) window.clearTimeout(capTimer);
+      sound.stopResultFanfare(0.32);
+    };
   }, [res, resolvedTier]);
 
   if (!res || !resolvedTier) return null;

@@ -1,48 +1,70 @@
 {
-  "description": "Curated CC0 (Public Domain) real recorded medieval combat & RPG SFX samples for Uç Beyi.",
+  "description": "Personally auditioned, 100% CC0 (Public Domain) realistic medieval combat, war horn, crowd roar, victory & defeat audio for Uç Beyi.",
   "samples": {
     "sword": [
       "./sfx/sword_clash_1.ogg",
       "./sfx/sword_clash_2.ogg",
       "./sfx/sword_clash_3.ogg",
-      "./sfx/metal_ring.wav",
-      "./sfx/metal_clink_1.wav",
-      "./sfx/metal_clink_2.wav",
-      "./sfx/sword_swing_1.wav",
-      "./sfx/sword_swing_2.wav"
+      "./sfx/sword_clash_4.ogg",
+      "./sfx/sword_clash_5.ogg",
+      "./sfx/sword_slash_1.ogg",
+      "./sfx/sword_slash_2.ogg",
+      "./sfx/sword_slash_3.ogg",
+      "./sfx/metal_ring.wav"
+    ],
+    "steelReel": [
+      "./sfx/steel_clash_real.mp3"
     ],
     "shield": [
-      "./sfx/wood_hit.wav",
-      "./sfx/armor_hit.wav",
-      "./sfx/chainmail_1.wav"
+      "./sfx/shield_hit_1.ogg",
+      "./sfx/shield_hit_2.ogg",
+      "./sfx/shield_hit_3.ogg",
+      "./sfx/shield_hit_4.ogg",
+      "./sfx/shield_hit_5.ogg",
+      "./sfx/shield_hit_6.ogg",
+      "./sfx/chainmail_1.wav",
+      "./sfx/armor_hit.wav"
     ],
     "bow": [
-      "./sfx/arrow_zip_1.wav",
-      "./sfx/arrow_zip_2.wav",
-      "./sfx/arrow_zip_3.wav",
-      "./sfx/arrow_zip_4.wav",
-      "./sfx/arrow_zip_5.wav"
+      "./sfx/arrow_whoosh_1.wav",
+      "./sfx/arrow_whoosh_2.wav",
+      "./sfx/arrow_whoosh_3.wav",
+      "./sfx/arrow_swish_1.wav",
+      "./sfx/arrow_swish_2.wav"
     ],
     "arrowHit": [
-      "./sfx/hit_1.mp3",
-      "./sfx/hit_2.mp3",
-      "./sfx/hit_3.mp3"
+      "./sfx/shield_hit_4.ogg",
+      "./sfx/shield_hit_5.ogg",
+      "./sfx/shield_hit_6.ogg"
     ],
     "horseGallop": [],
     "horseWalk": [],
     "horseWhinny": [],
     "warriorShout": [
-      "./sfx/battle_cry_1.wav",
-      "./sfx/battle_cry_2.wav",
-      "./sfx/battle_cry_3.wav"
+      "./sfx/war_cry_1.wav",
+      "./sfx/war_cry_2.wav",
+      "./sfx/war_cry_3.wav",
+      "./sfx/war_cry_4.wav"
+    ],
+    "crowdRoar": [
+      "./sfx/crowd_shouting.ogg"
     ],
     "battleStruggle": [
-      "./sfx/grunt_1.wav",
-      "./sfx/grunt_2.wav",
-      "./sfx/grunt_3.wav",
+      "./sfx/hit_1.mp3",
+      "./sfx/hit_2.mp3",
+      "./sfx/hit_3.mp3",
       "./sfx/hit_4.mp3",
       "./sfx/hit_5.mp3",
       "./sfx/die_1.mp3"
+    ],
+    "warHorn": [
+      "./sfx/war_horns.mp3"
+    ],
+    "victory": [
+      "./sfx/medieval_victory.mp3"
+    ],
+    "defeat": [
+      "./sfx/medieval_defeat.mp3"
     ],
     "coin": [
       "./sfx/coin_1.wav",
@@ -54,9 +76,6 @@
     ],
     "gate": [
       "./sfx/gate_door.wav"
-    ],
-    "victory": [
-      "./sfx/victory_fanfare.mp3"
     ]
   }
 }
