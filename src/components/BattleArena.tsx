@@ -237,14 +237,20 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     return { unitClass: 'infantry', mounted: false, ranged: false };
   };
 
-  // Only show tactics the player has ACTUALLY learned
+  // Split learned tactics cleanly into 2 selectable slots:
+  // 1) Rank & Battle Experience Formations ('rank')  2) Book & Special Combat Doctrines ('book')
   const knownTacticIds: BattleFormation[] =
     state.unlockedTactics && state.unlockedTactics.length > 0 ? state.unlockedTactics : ['hucum'];
-  const availableFormations = knownTacticIds.map((id) => WAR_TACTICS[id]).filter(Boolean);
+  const allLearnedTactics = knownTacticIds.map((id) => WAR_TACTICS[id]).filter(Boolean);
+  const rankFormations = allLearnedTactics.filter((t) => t.category === 'rank');
+  if (rankFormations.length === 0) rankFormations.push(WAR_TACTICS.hucum);
+  const bookTactics = allLearnedTactics.filter((t) => t.category === 'book');
 
   const [phase, setPhase] = useState<'prep' | 'fighting' | 'stage_clear'>('prep');
   const [stageIdx, setStageIdx] = useState(0);
-  const [formation, setFormation] = useState<BattleFormation>(knownTacticIds[0] || 'hucum');
+  const [tacticTab, setTacticTab] = useState<'rank' | 'book'>('rank');
+  const [formation, setFormation] = useState<BattleFormation>(rankFormations[0]?.id || 'hucum');
+  const [bookTactic, setBookTactic] = useState<BattleFormation | null>(bookTactics[0]?.id || null);
   const [selectedAlly, setSelectedAlly] = useState<TribeId | null>(null);
   const [paused, setPaused] = useState(false);
 
@@ -256,7 +262,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
   const totalStagesRef = useRef(assaultStages.length);
   totalStagesRef.current = assaultStages.length;
 
-  const initDef = WAR_TACTICS[knownTacticIds[0] || 'hucum'];
+  const initDef = WAR_TACTICS[rankFormations[0]?.id || 'hucum'];
   const [infOrder, setInfOrder] = useState<InfantryOrder>(initDef.defaults[0]);
   const [arcOrder, setArcOrder] = useState<ArcherOrder>(initDef.defaults[1]);
   const [cavOrder, setCavOrder] = useState<CavalryOrder>(initDef.defaults[2]);
@@ -603,13 +609,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     battlePaceHpRef.current = paceHpMult;
     battlePaceCdRef.current = paceCdMult;
 
-    // Starting formation bonuses
+    // Combined bonuses from BOTH selected slots: 1) Rank Formation + 2) Book/Special Doctrine
     const tacticDef = WAR_TACTICS[formation] || WAR_TACTICS.hucum;
-    const formInfHp = tacticDef.infHpMult || 1.0;
-    const formInfAtk = tacticDef.infAtkMult || 1.0;
-    const formArcAtk = tacticDef.arcAtkMult || 1.0;
-    const formCavAtk = tacticDef.cavAtkMult || 1.0;
-    const formCavHp = tacticDef.cavHpMult || 1.0;
+    const bookDef = bookTactic ? WAR_TACTICS[bookTactic] : null;
+    const mergeMult = (a?: number, b?: number) => 1 + ((a || 1) - 1) + ((b || 1) - 1);
+    const formInfHp = mergeMult(tacticDef.infHpMult, bookDef?.infHpMult);
+    const formInfAtk = mergeMult(tacticDef.infAtkMult, bookDef?.infAtkMult);
+    const formArcAtk = mergeMult(tacticDef.arcAtkMult, bookDef?.arcAtkMult);
+    const formCavAtk = mergeMult(tacticDef.cavAtkMult, bookDef?.cavAtkMult);
+    const formCavHp = mergeMult(tacticDef.cavHpMult, bookDef?.cavHpMult);
+    const tacticExtraKp = (tacticDef.extraKp || 0) + (bookDef?.extraKp || 0);
 
     // Ground each player soldier's real combat stats in their ACTUAL rank/tier & equipment
     // (Raw unranked Acemi are noticeably weaker than promoted Alp / Kemankeş / Sipahi!)
@@ -842,7 +851,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         getRankDef(state.rank).startKpBonus +
         dirlikFx.startKpBonus +
         (state.beylikCharter === 'akin' ? 1 : 0) +
-        (tacticDef.extraKp || 0) +
+        tacticExtraKp +
         (state.battleBuffs?.startKpBonus || 0)
     );
     kpRef.current = startKp;
@@ -870,7 +879,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     setBannerMsg(
       assaultStages.length > 1
         ? `🏰 AŞAMA 1/${assaultStages.length}: ${stage0.title} — ${isFortress ? 'Sur okçularına karşı Kalkan & Siper kullan!' : 'Dış hattı yar!'}`
-        : '⚔️ Çarpışma başladı! Düşman hamlelerini alttan takip edip birliklerini yönet!'
+        : bookDef
+          ? `⚔️ ${tacticDef.name} + ${bookDef.name} ile saf tutuldu! Düşman hamlelerini alttan takip et!`
+          : '⚔️ Çarpışma başladı! Düşman hamlelerini alttan takip edip birliklerini yönet!'
     );
 
     // If cavalry is present, open with horse gallop/whinny flair
@@ -2469,20 +2480,88 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             <strong>{weatherDef.icon} {weatherDef.name} • {timeDef.icon} {timeDef.name}:</strong> {weatherDef.battleTip}
           </div>
 
-          <div className="section-label">Bildiklerin Arasından Başlangıç Taktiği Seç</div>
-          <div className={`formation-grid ${availableFormations.length === 1 ? 'single-col' : ''}`}>
-            {availableFormations.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                className={`formation-btn ${formation === f.id ? 'active' : ''}`}
-                onClick={() => applyPrepFormation(f.id)}
-              >
-                <span className="f-title">{f.name}</span>
-                <span className="f-bonus">{f.bonus}</span>
-                <span className="f-desc">{f.desc}</span>
-              </button>
-            ))}
+          <div className="tactic-slot-tabs">
+            <button
+              type="button"
+              className={`tactic-slot-tab ${tacticTab === 'rank' ? 'active rank-tab' : ''}`}
+              onClick={() => {
+                sound.playClick();
+                setTacticTab('rank');
+              }}
+            >
+              <span className="tst-kicker">1. RÜTBE & MEYDAN DÜZENİ</span>
+              <strong className="tst-val">{WAR_TACTICS[formation]?.name || '⚔️ Öncü Safı'}</strong>
+            </button>
+            <button
+              type="button"
+              className={`tactic-slot-tab ${tacticTab === 'book' ? 'active book-tab' : ''}`}
+              onClick={() => {
+                sound.playClick();
+                setTacticTab('book');
+              }}
+            >
+              <span className="tst-kicker">2. KİTAP & ÖZEL HÜNER</span>
+              <strong className="tst-val">
+                {bookTactic && WAR_TACTICS[bookTactic]
+                  ? WAR_TACTICS[bookTactic].name
+                  : bookTactics.length > 0
+                    ? 'Seçilmedi (İsteğe Bağlı)'
+                    : 'Henüz Öğrenilmedi'}
+              </strong>
+            </button>
+          </div>
+
+          {tacticTab === 'rank' ? (
+            <div className={`formation-grid ${rankFormations.length === 1 ? 'single-col' : ''}`}>
+              {rankFormations.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={`formation-btn ${formation === f.id ? 'active' : ''}`}
+                  onClick={() => applyPrepFormation(f.id)}
+                >
+                  <span className="f-title">{f.name}</span>
+                  <span className="f-bonus">{f.bonus}</span>
+                  <span className="f-desc">{f.desc}</span>
+                </button>
+              ))}
+            </div>
+          ) : bookTactics.length > 0 ? (
+            <div className={`formation-grid ${bookTactics.length === 1 ? 'single-col' : ''}`}>
+              {bookTactics.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={`formation-btn book-tone ${bookTactic === f.id ? 'active' : ''}`}
+                  onClick={() => {
+                    sound.playClick();
+                    setBookTactic(f.id);
+                  }}
+                >
+                  <span className="f-title">{f.name}</span>
+                  <span className="f-bonus">{f.bonus}</span>
+                  <span className="f-desc">{f.desc}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="res-highlight info" style={{ fontSize: 11 }}>
+              📖 <strong>Henüz Kitap / Özel Hüner Yok:</strong> Pazardan <strong>Cengname (Komuta)</strong> okuyarak veya özel olaylardan 2. taktik yuvasını açabilirsin — iki taktiği aynı anda kullanırsın!
+            </div>
+          )}
+
+          <div className="tactic-combo-strip">
+            <span className="combo-chip rank">
+              {WAR_TACTICS[formation]?.name} <small>({WAR_TACTICS[formation]?.bonus})</small>
+            </span>
+            {bookTactic && WAR_TACTICS[bookTactic] && (
+              <>
+                <span className="combo-plus">+</span>
+                <span className="combo-chip book">
+                  {WAR_TACTICS[bookTactic].name} <small>({WAR_TACTICS[bookTactic].bonus})</small>
+                </span>
+              </>
+            )}
           </div>
 
           {readyAllies.length > 0 && (

@@ -2116,6 +2116,52 @@ button:disabled {
 .vs-box small { font-size: 10.5px; color: #d6c8b6; }
 .vs-mid { font-family: 'Cinzel', serif; font-weight: 800; font-size: 14px; color: var(--gold); }
 
+.tactic-slot-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+.tactic-slot-tab {
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: rgba(34, 26, 20, 0.9);
+  border: 1.2px solid rgba(212, 175, 114, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.tactic-slot-tab .tst-kicker {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #a8a29e;
+}
+.tactic-slot-tab .tst-val {
+  font-size: 11.5px;
+  color: #fef3c7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tactic-slot-tab.active.rank-tab {
+  background: linear-gradient(135deg, rgba(17, 94, 89, 0.55), rgba(13, 69, 67, 0.72));
+  border-color: #2dd4bf;
+  box-shadow: 0 0 12px rgba(45, 212, 191, 0.24);
+}
+.tactic-slot-tab.active.rank-tab .tst-kicker {
+  color: #5eead4;
+}
+.tactic-slot-tab.active.book-tab {
+  background: linear-gradient(135deg, rgba(146, 64, 14, 0.55), rgba(120, 53, 15, 0.72));
+  border-color: #f59e0b;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.24);
+}
+.tactic-slot-tab.active.book-tab .tst-kicker {
+  color: #fde68a;
+}
+
 .formation-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 .formation-grid.single-col { grid-template-columns: 1fr; }
 .formation-btn {
@@ -2136,9 +2182,52 @@ button:disabled {
     inset 0 1px 0 rgba(153, 246, 228, 0.35),
     0 0 14px rgba(45, 212, 191, 0.3);
 }
+.formation-btn.book-tone.active {
+  background: linear-gradient(135deg, #92400e 0%, #78350f 60%, #451a03 100%);
+  border: 1.5px solid #fbbf24;
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 138, 0.35),
+    0 0 14px rgba(245, 158, 11, 0.32);
+}
+.formation-btn.book-tone .f-bonus { color: #fde68a; }
 .f-title { font-size: 12px; font-weight: 700; color: #fff7e6; }
 .f-bonus { font-size: 10.5px; font-weight: 700; color: #5eead4; }
 .f-desc { font-size: 10px; color: #d6c8b6; line-height: 1.32; }
+
+.tactic-combo-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: rgba(15, 11, 8, 0.62);
+  border: 1px solid rgba(212, 175, 114, 0.22);
+  font-size: 10.5px;
+}
+.combo-chip {
+  padding: 2px 7px;
+  border-radius: 7px;
+  font-weight: 700;
+}
+.combo-chip small {
+  font-weight: 600;
+  opacity: 0.9;
+}
+.combo-chip.rank {
+  background: rgba(20, 184, 166, 0.16);
+  border: 1px solid rgba(45, 212, 191, 0.42);
+  color: #99f6e4;
+}
+.combo-chip.book {
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.44);
+  color: #fde68a;
+}
+.combo-plus {
+  font-weight: 900;
+  color: #facc15;
+}
 
 .ally-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .ally-chip {

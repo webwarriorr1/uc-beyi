@@ -818,6 +818,7 @@ export const EMPTY_CONSUMABLES: Record<ConsumableId, number> = {
 
 export interface WarTacticDef {
   id: BattleFormation;
+  category: 'rank' | 'book';
   name: string;
   bonus: string;
   desc: string;
@@ -833,6 +834,7 @@ export interface WarTacticDef {
 export const WAR_TACTICS: Record<BattleFormation, WarTacticDef> = {
   hucum: {
     id: 'hucum',
+    category: 'rank',
     name: '⚔️ Öncü Safı',
     bonus: '+%12 Yakın Hasar',
     desc: 'Temel meydan düzeni: piyade ve atlılar doğrudan düşman hattına yürür.',
@@ -842,6 +844,7 @@ export const WAR_TACTICS: Record<BattleFormation, WarTacticDef> = {
   },
   kalkan: {
     id: 'kalkan',
+    category: 'rank',
     name: '🛡️ Kalkan Duvarı',
     bonus: '+%24 Piyade Canı',
     desc: 'Kalkanları kenetleyip düşman hücumunu kırar, arkadan yaylım ateşi açar.',
@@ -850,6 +853,7 @@ export const WAR_TACTICS: Record<BattleFormation, WarTacticDef> = {
   },
   hilal: {
     id: 'hilal',
+    category: 'book',
     name: '🌙 Hilal & Kanat',
     bonus: '+%18 Süvari Hasarı',
     desc: 'Piyade merkezi oyalarken atlılar kanatlardan düşman okçularını sarar.',
@@ -859,6 +863,7 @@ export const WAR_TACTICS: Record<BattleFormation, WarTacticDef> = {
   },
   pusu: {
     id: 'pusu',
+    category: 'rank',
     name: '🏹 Sahte Ricat',
     bonus: '+%22 Okçu • +2 KP',
     desc: 'Geri çekilir gibi yapıp düşmanı yoğun ok menziline ve pusu ateşine çeker.',
@@ -868,6 +873,7 @@ export const WAR_TACTICS: Record<BattleFormation, WarTacticDef> = {
   },
   ates_kiskac: {
     id: 'ates_kiskac',
+    category: 'book',
     name: '🔥 Ateşli Kıskaç',
     bonus: '+%18 Okçu • +%14 Piyade',
     desc: 'Yoğun ok yaylımıyla düşman düzenini dağıtıp iki yandan sıkıştırır.',
@@ -877,6 +883,7 @@ export const WAR_TACTICS: Record<BattleFormation, WarTacticDef> = {
   },
   demir_kama: {
     id: 'demir_kama',
+    category: 'book',
     name: '⚡ Demir Kama',
     bonus: '+%26 Süvari • +%15 Piyade',
     desc: 'Ağır zırhlı kama dizilişiyle düşmanın merkezini tek darbede yarar.',
@@ -886,6 +893,7 @@ export const WAR_TACTICS: Record<BattleFormation, WarTacticDef> = {
   },
   saltanat_hilali: {
     id: 'saltanat_hilali',
+    category: 'rank',
     name: '👑 Saltanat Hilali',
     bonus: '+%24 Tüm Ordu • +2 KP',
     desc: 'Büyük Uç Beyleri ve Sultanların kusursuz üç kollu meydan kuşatması.',
