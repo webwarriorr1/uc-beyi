@@ -1015,7 +1015,7 @@ button:disabled {
   bottom: 10px;
   left: 10px;
   right: 10px;
-  z-index: 12;
+  z-index: 24;
   background: linear-gradient(180deg, rgba(44, 34, 26, 0.97) 0%, rgba(22, 17, 13, 0.98) 100%);
   border: 1.5px solid #967241;
   border-radius: 16px;
@@ -4583,6 +4583,44 @@ button:disabled {
     opacity: 1;
     transform: scale(1) translateY(0);
   }
+}
+
+.alert-collapse-btn {
+  align-self: center;
+  min-width: 24px;
+  height: 26px;
+  font-weight: 800;
+  opacity: 0.85;
+}
+
+.alert-mini-pill {
+  position: absolute;
+  top: 112px;
+  right: 10px;
+  z-index: 17;
+  padding: 5px 10px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.52);
+  animation: tabPaneReveal 0.18s ease-out;
+}
+
+.alert-mini-pill.shifted-for-pip {
+  top: 236px;
+}
+
+.alert-mini-pill.raid {
+  background: linear-gradient(90deg, rgba(153, 27, 27, 0.95), rgba(88, 12, 12, 0.96));
+  border: 1.5px solid #f87171;
+  color: #fef2f2;
+}
+
+.alert-mini-pill.divan {
+  background: linear-gradient(90deg, rgba(17, 94, 89, 0.96), rgba(11, 56, 56, 0.96));
+  border: 1.5px solid #2dd4bf;
+  color: #ccfbf1;
 }
 
 @keyframes battleReportSlide {

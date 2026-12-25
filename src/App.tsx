@@ -182,6 +182,8 @@ export function App() {
     normY: number;
   } | null>(null);
   const [sheet, setSheet] = useState<ActiveSheet>(null);
+  const [raidBarCollapsed, setRaidBarCollapsed] = useState(false);
+  const [divanBarCollapsed, setDivanBarCollapsed] = useState(false);
   const [strongholdNodeId, setStrongholdNodeId] = useState<string | null>(null);
   const [buildBanner, setBuildBanner] = useState<{ id: number; name: string; title: string; level: number } | null>(null);
   const [statInfoKey, setStatInfoKey] = useState<'akce' | 'azik' | 'guc' | 'dirlik' | null>(null);
@@ -1466,8 +1468,8 @@ export function App() {
                 onPursuitLost={handlePursuitLost}
               />
 
-              {/* FORTRESS RAID ALERT BANNER — ON-SITE DEFENSE REQUIRED! */}
-              {state.activeRaid && !activeMarch && (() => {
+              {/* FORTRESS RAID ALERT BANNER — AUTO-HIDES WHEN POPOVER IS OPEN & COLLAPSIBLE TO MINI PILL! */}
+              {state.activeRaid && !activeMarch && !selectedNode && !activeSelectedRoaming && (() => {
                 const raid = state.activeRaid!;
                 const raidNode = state.nodes.find((n) => n.id === raid.nodeId);
                 const isAtRaidNode =
@@ -1476,6 +1478,23 @@ export function App() {
                   state.activeRegionId === raid.regionId;
                 const garrisonPow = raidNode ? getNodeGarrisonDefensePower(raidNode) : 0;
                 const stationedCnt = raidNode?.garrisonSoldiers?.length || 0;
+
+                if (raidBarCollapsed) {
+                  return (
+                    <button
+                      type="button"
+                      className={`alert-mini-pill raid ${state.pipMode ? 'shifted-for-pip' : ''}`}
+                      onClick={() => {
+                        sound.playClick();
+                        setRaidBarCollapsed(false);
+                      }}
+                      title="Saldırı uyarısını büyüt"
+                    >
+                      🚨 Saldırı: {raid.daysLeft}g ▾
+                    </button>
+                  );
+                }
+
                 return (
                   <div className="raid-alert-bar">
                     <div className="raid-text">
@@ -1546,6 +1565,17 @@ export function App() {
                           🐎 Oraya Git
                         </button>
                       )}
+                      <button
+                        type="button"
+                        className="icon-btn-xs alert-collapse-btn"
+                        title="Küçült (haritayı aç)"
+                        onClick={() => {
+                          sound.playClick();
+                          setRaidBarCollapsed(true);
+                        }}
+                      >
+                        —
+                      </button>
                     </div>
                   </div>
                 );
@@ -1696,6 +1726,23 @@ export function App() {
                   state.currentNodeId === 'player_oba' &&
                   !inOpenField;
                 const inHomeRegion = state.activeRegionId === 'bati_uc';
+
+                if (divanBarCollapsed) {
+                  return (
+                    <button
+                      type="button"
+                      className={`alert-mini-pill divan ${state.pipMode ? 'shifted-for-pip' : ''}`}
+                      onClick={() => {
+                        sound.playClick();
+                        setDivanBarCollapsed(false);
+                      }}
+                      title="Otağ divan uyarısını büyüt"
+                    >
+                      📜 Divan{daysLeft !== null ? ` (${daysLeft}g)` : ''} ▾
+                    </button>
+                  );
+                }
+
                 return (
                   <div className="divan-alert-bar">
                     <div className="raid-text">
@@ -1739,6 +1786,17 @@ export function App() {
                         }}
                       >
                         +5g
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn-xs alert-collapse-btn"
+                        title="Küçült (haritayı aç)"
+                        onClick={() => {
+                          sound.playClick();
+                          setDivanBarCollapsed(true);
+                        }}
+                      >
+                        —
                       </button>
                     </div>
                   </div>
