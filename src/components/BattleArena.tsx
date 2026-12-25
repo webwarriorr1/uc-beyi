@@ -1133,8 +1133,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     const allies = fightersRef.current.filter((f) => f.side !== 'enemy' && f.hp > 0);
 
     if (order === 'guard') {
-      sound.playShieldWall();
-      sound.playWarriorShout(false);
+      sound.playSkillShieldWall();
       const isBroken = shieldBrokenRef.current;
       ironGuardRef.current = isBroken ? 3.2 : 4.2;
       setIronGuardActive(ironGuardRef.current);
@@ -1191,8 +1190,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
 
     if (order === 'royal') {
       const isSultan = state.rank === 'sultan';
-      sound.playBattleCry();
-      sound.playSiegeImpact();
+      sound.playSkillBannerCharge(isSultan);
       shakeRef.current = 0.45;
       rageRef.current = isSultan ? 8.5 : 6.0;
       setRageActive(rageRef.current);
@@ -1231,8 +1229,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       const arcCount = liveArchers.length;
       if (arcCount === 0) return;
 
-      sound.playArrowVolley();
-      setTimeout(() => sound.playArrowVolley(), 180);
+      sound.playSkillArrowRain();
       shakeRef.current = Math.min(0.4, 0.14 + arcCount * 0.04);
       setBannerTone('info');
 
@@ -1274,7 +1271,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         floatsRef.current.push({ x: e.x, y: e.y - 0.06, text: `🏹-${dmg}`, color: '#fde047', life: 0.95 });
       });
     } else if (order === 'rage') {
-      sound.playBattleCry();
+      sound.playSkillBoruRoar();
       rageRef.current = 5.5;
       setRageActive(5.5);
       setBannerTone('info');
@@ -1985,9 +1982,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           sound.playBattleStruggle(meleePan);
         }
 
-        // Restrained, spaced-out battle cries when combat heats up
-        const shoutGap = 13500 - meleeIntensity * 3200 + Math.random() * 5000;
-        if (activeMeleeCount >= 3 && now - lastShoutSfxRef.current > shoutGap) {
+        // Natural, audible battle cries as melee lines clash (every ~5-7s, never spammed!)
+        const shoutGap = 5800 - meleeIntensity * 1600 + Math.random() * 2400;
+        if (activeMeleeCount >= 2 && now - lastShoutSfxRef.current > shoutGap) {
           lastShoutSfxRef.current = now;
           sound.playWarriorShout(rageRef.current > 0 || ePhase === 'hucum', meleePan);
         }

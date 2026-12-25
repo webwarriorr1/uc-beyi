@@ -268,7 +268,7 @@ export function App() {
     }
   };
 
-  // Keep sound muted (master / music / SFX) & live scene/weather ambience synced!
+  // Keep sound muted (master / music / SFX) & live scene/environment soundtrack synced on EVERY transition!
   useEffect(() => {
     sound.muted = state.muted;
     sound.musicMuted = !!state.musicMuted;
@@ -276,17 +276,34 @@ export function App() {
     const activeInside = state.insideNodeId
       ? state.nodes.find((n) => n.id === state.insideNodeId) || null
       : null;
-    const currentScene =
-      inMenu || !state.started
-        ? 'menu'
-        : state.activeBattleNodeId || state.activeSkirmish
-          ? 'battle'
-          : activeInside
-            ? activeInside.type === 'city'
-              ? 'city'
-              : 'oba'
-            : 'map';
-    sound.syncAmbience(state.weather || 'acik', !inMenu && state.started, currentScene);
+
+    let currentScene: 'menu' | 'map' | 'oba' | 'city' | 'battle' = 'map';
+    let environmentKey = `region_${state.activeRegionId}`;
+
+    if (inMenu || !state.started) {
+      currentScene = 'menu';
+      environmentKey = 'menu';
+    } else if (state.activeBattleNodeId) {
+      currentScene = 'battle';
+      environmentKey = `battle_${state.activeBattleNodeId}`;
+    } else if (state.activeSkirmish) {
+      currentScene = 'battle';
+      environmentKey = `skirmish_${state.activeSkirmish.id}`;
+    } else if (sheet === 'arena') {
+      currentScene = 'battle';
+      environmentKey = `arena_${activeInside?.id || state.currentNodeId}`;
+    } else if (sheet === 'divan_hall') {
+      currentScene = 'oba';
+      environmentKey = 'divan_otag';
+    } else if (activeInside) {
+      currentScene = activeInside.type === 'city' ? 'city' : 'oba';
+      environmentKey = `inside_${activeInside.id}`;
+    } else if (mapView === 'anatolia') {
+      currentScene = 'map';
+      environmentKey = 'anatolia';
+    }
+
+    sound.syncAmbience(state.weather || 'acik', !inMenu && state.started, currentScene, environmentKey);
   }, [
     state.muted,
     state.musicMuted,
@@ -295,7 +312,11 @@ export function App() {
     state.activeBattleNodeId,
     state.activeSkirmish,
     state.insideNodeId,
+    state.activeRegionId,
+    state.currentNodeId,
     state.nodes,
+    sheet,
+    mapView,
     inMenu,
     state.started,
   ]);

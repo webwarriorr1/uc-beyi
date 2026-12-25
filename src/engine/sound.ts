@@ -736,6 +736,7 @@ class SoundEngine {
   private activeHtmlScene: AmbienceScene | null = null;
   private fadeTimers = new Map<HTMLAudioElement, number>();
   private duckRestoreTimer: number | null = null;
+  private musicToken = 0;
 
   // Dedicated compressed, warm stereo SFX bus + voice limiter for non-fatiguing battle audio
   private sfxBusInput: GainNode | null = null;
@@ -749,18 +750,21 @@ class SoundEngine {
   private sampleManifestRequested = false;
 
   private scene: AmbienceScene = 'menu';
+  private envKey = '';
   private weather: WeatherType = 'acik';
   private inGame = false;
   private _muted = false;
   private _musicMuted = false;
   private _sfxMuted = false;
   private currentPlayingKey: string | null = null;
-  private lastVariantByScene: Record<AmbienceScene, 0 | 1 | 2> = {
-    menu: 0,
-    map: 2, // starts on 0 first time
-    oba: 2,
-    city: 2,
-    battle: 2,
+  // Blended playlist per scene: 0 = Real CC0 MP3, 1..3 = Classic Anatolian Kopuz/Ney/Oud/Mehter tracks!
+  // Menu alternates 0 (CC0 Epic) <-> 1 (Classic Anatolian Opening).
+  private lastTrackSlotByScene: Record<AmbienceScene, number> = {
+    menu: 1, // first play picks 0 (CC0 MP3), next returns to 1 (Classic Anatolian)
+    map: 3,  // first play picks 0 (CC0 MP3), then rotates 1 -> 2 -> 3 -> 0
+    oba: 3,
+    city: 3,
+    battle: 3,
   };
 
   private marchTimer: number | null = null;
@@ -772,13 +776,18 @@ class SoundEngine {
     if (typeof window !== 'undefined') {
       const unlock = () => {
         if (this._muted) return;
-        const ctx = this.ensureContext();
-        if (ctx && !this._musicMuted && !this.activeSource && !this.activeHtmlAudio) {
+        this.ensureContext();
+        if (this.isMusicSilent) return;
+        const htmlPlaying = !!(this.activeHtmlAudio && !this.activeHtmlAudio.paused);
+        const procPlaying = !!this.activeSource;
+        if (!htmlPlaying && !procPlaying) {
           this.startSceneTrack(this.scene, this.weather, false);
         }
       };
       window.addEventListener('pointerdown', unlock, { passive: true });
+      window.addEventListener('click', unlock, { passive: true });
       window.addEventListener('touchstart', unlock, { passive: true });
+      window.addEventListener('keydown', unlock, { passive: true });
     }
   }
 
@@ -1068,9 +1077,15 @@ class SoundEngine {
     return audioBuf;
   }
 
-  public syncAmbience(weather: WeatherType, inGame: boolean, scene: AmbienceScene = 'map') {
+  public syncAmbience(
+    weather: WeatherType,
+    inGame: boolean,
+    scene: AmbienceScene = 'map',
+    environmentKey?: string
+  ) {
     const nextScene: AmbienceScene = inGame ? scene : 'menu';
-    const sceneChanged = nextScene !== this.scene || !this.inGame;
+    const nextEnvKey = environmentKey || nextScene;
+    const envChanged = nextEnvKey !== this.envKey || nextScene !== this.scene || inGame !== this.inGame;
     const weatherChangedOnMap =
       nextScene === 'map' &&
       ((weather === 'yagmur') !== (this.weather === 'yagmur') ||
@@ -1078,17 +1093,20 @@ class SoundEngine {
 
     this.inGame = inGame;
     this.scene = nextScene;
+    this.envKey = nextEnvKey;
     this.weather = weather;
 
     if (this.isMusicSilent) {
-      this.stopMusic(0.35);
+      this.stopMusic(0.3);
       return;
     }
 
-    if (!sceneChanged && !weatherChangedOnMap && (this.activeSource || this.activeHtmlAudio)) {
+    const htmlPlaying = !!(this.activeHtmlAudio && !this.activeHtmlAudio.paused);
+    const procPlaying = !!this.activeSource;
+    if (!envChanged && !weatherChangedOnMap && (htmlPlaying || procPlaying)) {
       return;
     }
-    this.startSceneTrack(nextScene, weather, sceneChanged);
+    this.startSceneTrack(nextScene, weather, envChanged);
   }
 
   private getMusicBus(ctx: AudioContext): AudioNode {
@@ -1138,7 +1156,8 @@ class SoundEngine {
     this.fadeTimers.set(el, timer);
   }
 
-  private stopMusic(fadeSec = 0.35) {
+  private stopMusic(fadeSec = 0.3, exceptHtmlEl?: HTMLAudioElement) {
+    this.musicToken += 1;
     this.clearRotateTimer();
     this.currentPlayingKey = null;
 
@@ -1147,11 +1166,31 @@ class SoundEngine {
       this.duckRestoreTimer = null;
     }
 
-    if (this.activeHtmlAudio) {
-      const prevEl = this.activeHtmlAudio;
+    // Stop/fade EVERY HTMLAudioElement in the pool so two tracks can NEVER overlap!
+    this.musicPlayers.forEach((el) => {
+      if (el === exceptHtmlEl) return;
+      const existingFade = this.fadeTimers.get(el);
+      if (existingFade !== undefined) {
+        window.clearInterval(existingFade);
+        this.fadeTimers.delete(el);
+      }
+      if (!el.paused) {
+        if (fadeSec <= 0.12) {
+          el.volume = 0;
+          try {
+            el.pause();
+          } catch {
+            // ignore
+          }
+        } else {
+          this.fadeHtmlAudio(el, 0, Math.round(fadeSec * 1000), true);
+        }
+      }
+    });
+
+    if (!exceptHtmlEl) {
       this.activeHtmlAudio = null;
       this.activeHtmlScene = null;
-      this.fadeHtmlAudio(prevEl, 0, Math.max(180, Math.round(fadeSec * 1000)), true);
     }
 
     if (!this.activeSource || !this.activeGain) return;
@@ -1173,37 +1212,36 @@ class SoundEngine {
         } catch {
           // ignore
         }
-      }, Math.round(fadeSec * 1000) + 60);
+      }, Math.round(fadeSec * 1000) + 50);
     } catch {
       // ignore
     }
   }
 
-  private startProceduralTrack(scene: AmbienceScene, weather: WeatherType, advanceVariant: boolean) {
+  private startProceduralTrack(scene: AmbienceScene, weather: WeatherType, variant: 0 | 1 | 2) {
     if (this.isMusicSilent) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    const prevVar = this.lastVariantByScene[scene];
-    const nextVar = (scene === 'menu' ? 0 : advanceVariant ? (prevVar + 1) % 3 : prevVar) as 0 | 1 | 2;
-    this.lastVariantByScene[scene] = nextVar;
-
-    const key = this.makeKey(scene, nextVar, weather);
+    const key = this.makeKey(scene, variant, weather);
     if (this.currentPlayingKey === key && this.activeSource) return;
 
-    this.stopMusic(0.55);
+    this.stopMusic(0.35);
+    const token = this.musicToken;
     this.currentPlayingKey = key;
 
-    const buf = this.getLoopBuffer(ctx, scene, nextVar, weather);
+    const buf = this.getLoopBuffer(ctx, scene, variant, weather);
+    if (token !== this.musicToken || this.isMusicSilent) return;
+
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.loop = true;
 
     const gain = ctx.createGain();
-    const targetVol = scene === 'battle' ? 0.33 : scene === 'city' ? 0.24 : 0.28;
+    const targetVol = scene === 'battle' ? 0.32 : scene === 'city' ? 0.24 : 0.28;
     const now = ctx.currentTime;
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(targetVol, now + 1.15);
+    gain.gain.linearRampToValueAtTime(targetVol, now + 0.85);
 
     src.connect(gain);
     gain.connect(this.getMusicBus(ctx));
@@ -1212,47 +1250,60 @@ class SoundEngine {
     this.activeSource = src;
     this.activeGain = gain;
 
+    // Smoothly rotate to the next blended track (CC0 MP3 + classic Anatolian) after ~36s
     this.clearRotateTimer();
-    if (scene !== 'menu') {
-      this.rotateTimer = window.setTimeout(() => {
-        if (!this.isMusicSilent && this.scene === scene) {
-          this.startProceduralTrack(scene, this.weather, true);
-        }
-      }, 28000);
-    }
+    this.rotateTimer = window.setTimeout(() => {
+      if (token === this.musicToken && !this.isMusicSilent && this.scene === scene) {
+        this.startSceneTrack(scene, this.weather, true);
+      }
+    }, 36000);
   }
 
-  private startSceneTrack(scene: AmbienceScene, weather: WeatherType, advanceVariant: boolean) {
+  private startSceneTrack(scene: AmbienceScene, weather: WeatherType, advanceTrack: boolean) {
     if (this.isMusicSilent || typeof window === 'undefined') return;
-    // Also ensure WebAudio context & SFX manifest begin loading on first gesture
     this.ensureContext();
 
-    // Primary: Stream real studio CC0 MP3 track for the active scene with smooth crossfade!
-    if (!this.failedMusicScenes.has(scene) && typeof Audio !== 'undefined') {
-      if (this.activeHtmlScene === scene && this.activeHtmlAudio && !this.activeHtmlAudio.paused) {
-        return;
-      }
+    // Blended playlist per scene:
+    //   menu:   0 = Real CC0 MP3 ("A Legend Will Rise"), 1 = Classic Anatolian Kopuz & Ney Opening
+    //   others: 0 = Real CC0 MP3, 1..3 = Classic Anatolian Kopuz/Ney/Oud/Mehter variants!
+    const poolSize = scene === 'menu' ? 2 : 4;
+    const prevSlot = this.lastTrackSlotByScene[scene] ?? 0;
+    let nextSlot = advanceTrack ? (prevSlot + 1) % poolSize : prevSlot;
+    if (nextSlot === 0 && this.failedMusicScenes.has(scene)) {
+      nextSlot = 1;
+    }
+    this.lastTrackSlotByScene[scene] = nextSlot;
 
-      this.stopMusic(0.55);
-
+    // Slot 0 => Real studio CC0 MP3 track
+    if (nextSlot === 0 && typeof Audio !== 'undefined' && !this.failedMusicScenes.has(scene)) {
       let el = this.musicPlayers.get(scene);
       if (!el) {
         el = new Audio(SCENE_MUSIC_URLS[scene]);
         el.loop = true;
         el.preload = 'auto';
-        el.onerror = () => {
-          this.failedMusicScenes.add(scene);
-          if (this.activeHtmlAudio === el) {
-            this.activeHtmlAudio = null;
-            this.activeHtmlScene = null;
-          }
-          if (!this.isMusicSilent && this.scene === scene) {
-            this.startProceduralTrack(scene, this.weather, false);
-          }
-        };
         this.musicPlayers.set(scene, el);
       }
 
+      this.stopMusic(0.35, el);
+      const token = this.musicToken;
+
+      el.onerror = () => {
+        this.failedMusicScenes.add(scene);
+        if (token !== this.musicToken) return;
+        if (this.activeHtmlAudio === el) {
+          this.activeHtmlAudio = null;
+          this.activeHtmlScene = null;
+        }
+        if (!this.isMusicSilent && this.scene === scene) {
+          this.startProceduralTrack(scene, this.weather, 0);
+        }
+      };
+
+      try {
+        el.currentTime = 0;
+      } catch {
+        // ignore if metadata not loaded yet
+      }
       el.volume = 0.001;
       const targetVol = SCENE_MUSIC_VOL[scene] ?? 0.24;
       this.activeHtmlAudio = el;
@@ -1262,31 +1313,34 @@ class SoundEngine {
       if (playPromise && typeof playPromise.then === 'function') {
         playPromise
           .then(() => {
-            if (this.activeHtmlAudio === el && !this.isMusicSilent) {
-              this.fadeHtmlAudio(el!, targetVol, 900, false);
-            } else {
+            if (token !== this.musicToken || this.isMusicSilent) {
               try {
                 el!.pause();
               } catch {
                 // ignore
               }
+              return;
             }
+            this.fadeHtmlAudio(el!, targetVol, 750, false);
           })
           .catch(() => {
-            // Autoplay blocked before user gesture — clear active handle so first pointerdown unlocks cleanly!
-            if (this.activeHtmlAudio === el) {
+            // Browser blocked autoplay prior to first user interaction — clear active handle so first tap unlocks cleanly!
+            if (token === this.musicToken && this.activeHtmlAudio === el) {
               this.activeHtmlAudio = null;
               this.activeHtmlScene = null;
+              // Restore prevSlot so first tap plays slot 0 (CC0 MP3) instead of skipping it!
+              this.lastTrackSlotByScene[scene] = prevSlot;
             }
           });
       } else {
-        this.fadeHtmlAudio(el, targetVol, 900, false);
+        this.fadeHtmlAudio(el, targetVol, 750, false);
       }
       return;
     }
 
-    // Fallback: Built-in 12-track procedural Anatolian Kopuz/Ney WebAudio soundtrack
-    this.startProceduralTrack(scene, weather, advanceVariant);
+    // Slots 1..3 => Classic Anatolian Kopuz / Ney / Oud / Kanun / Mehter WebAudio soundtrack!
+    const classicVariant = (scene === 'menu' ? 0 : (nextSlot - 1) % 3) as 0 | 1 | 2;
+    this.startProceduralTrack(scene, weather, classicVariant);
   }
 
   private playSnippet(pcm: Float32Array, volume = 0.5) {
@@ -2060,8 +2114,8 @@ class SoundEngine {
 
   /** Short, understated close-quarters struggle effort / grunt + leather/armor rustle */
   playBattleStruggle(pan = 0) {
-    if (!this.claimSfxVoice('vocal', 2400, 380)) return;
-    if (this.tryPlaySample('battleStruggle', 0.34, pan, 0.9, 1.12)) return;
+    if (!this.claimSfxVoice('struggle', 2100, 360)) return;
+    if (this.tryPlaySample('battleStruggle', 0.32, pan, 0.9, 1.12)) return;
 
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -2080,10 +2134,10 @@ class SoundEngine {
     this.battleNoiseBurst(ctx, out, 0.01, 0.14, 'bandpass', 780, 1.2, 0.09, 340, 0.02);
   }
 
-  /** Restrained, realistic battlefield war-cry / distant group shout (non-exaggerated, warm outdoor acoustics) */
+  /** Authentic battlefield war-cry / group shout (separate cooldown from grunts so shouts ring out clearly!) */
   playWarriorShout(intense = false, pan = 0) {
-    if (!this.claimSfxVoice('vocal', intense ? 1800 : 3200, 720, intense)) return;
-    if (this.tryPlaySample('warriorShout', intense ? 0.42 : 0.32, pan, 0.92, 1.08)) return;
+    if (!this.claimSfxVoice('shout', intense ? 1100 : 2200, 720, intense)) return;
+    if (this.tryPlaySample('warriorShout', intense ? 0.44 : 0.34, pan, 0.9, 1.08)) return;
 
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -2112,6 +2166,73 @@ class SoundEngine {
         (intense ? 0.24 : 0.19) / Math.sqrt(voices),
         0.48
       );
+    }
+  }
+
+  /* ================= DISTINCT SIGNATURE SFX FOR EVERY KP COMMANDER ABILITY ================= */
+
+  /** 2 KP — Kalkan Keneti: heavy synchronized oak & iron shield-lock SLAM + disciplined brace cry */
+  playSkillShieldWall() {
+    if (this.isSfxSilent) return;
+    this.playShieldWall();
+    this.tryPlaySample('shield', 0.42, -0.25, 0.86, 0.96);
+    setTimeout(() => this.tryPlaySample('shield', 0.4, 0.25, 0.92, 1.04), 85);
+    setTimeout(() => this.playWarriorShout(false, 0), 120);
+  }
+
+  /** 3 KP — Ok Yağmuru: bowstring chorus snap + wide stereo whistling arrow curtain */
+  playSkillArrowRain() {
+    if (this.isSfxSilent) return;
+    this.tryPlaySample('bow', 0.44, -0.35, 0.92, 1.04);
+    setTimeout(() => this.tryPlaySample('bow', 0.42, 0.0, 0.98, 1.1), 90);
+    setTimeout(() => this.tryPlaySample('bow', 0.4, 0.35, 0.88, 1.0), 175);
+    this.playArrowVolley(-0.2);
+    setTimeout(() => this.playArrowVolley(0.25), 210);
+  }
+
+  /** 4 KP — Börü Narası: fierce war-horn + rolling war-drum + booming warrior roar chorus */
+  playSkillBoruRoar() {
+    if (this.isSfxSilent) return;
+    const pcm = new Float32Array(Math.floor(1.25 * SR));
+    addFrameDrum(pcm, 0.0, 'kos', 0.62);
+    addFrameDrum(pcm, 0.14, 'dum', 0.48);
+    addFrameDrum(pcm, 0.28, 'kos', 0.64);
+    addWarHorn(pcm, 0.04, 146.83, 0.48, 0.5);
+    addWarHorn(pcm, 0.3, 220.0, 0.78, 0.54);
+    addPluck(pcm, 0.36, 293.66, 0.62, 0.34, 0.6, 0.996);
+    addPluck(pcm, 0.48, 440.0, 0.62, 0.32, 0.64, 0.996);
+    applyWrapReverb(pcm, 0.25);
+    this.playSnippet(pcm, 0.58);
+    this.tryPlaySample('warriorShout', 0.46, -0.22, 0.88, 0.98);
+    setTimeout(() => this.tryPlaySample('warriorShout', 0.44, 0.26, 0.96, 1.08), 110);
+  }
+
+  /** 5 KP — Sancak Hücumu (Sancak/Uç Beyi) or Sultan Fermanı (Sultan): grand unmistakable ultimate SFX! */
+  playSkillBannerCharge(isSultan = false) {
+    if (this.isSfxSilent) return;
+    const pcm = new Float32Array(Math.floor(1.55 * SR));
+    addFrameDrum(pcm, 0.0, 'kos', 0.68);
+    addFrameDrum(pcm, 0.16, 'dum', 0.5);
+    addFrameDrum(pcm, 0.32, 'kos', 0.72);
+    addMehterZil(pcm, 0.32, 0.78, isSultan ? 0.24 : 0.18);
+    addWarHorn(pcm, 0.04, 146.83, 0.45, 0.48);
+    addWarHorn(pcm, 0.32, isSultan ? 293.66 : 220.0, 0.95, 0.54);
+    addZurnaLead(pcm, 0.36, isSultan ? 587.33 : 440.0, 0.85, isSultan ? 0.28 : 0.22);
+    if (isSultan) {
+      // Radiant imperial Kanun healing arpeggio
+      addPluck(pcm, 0.44, 293.66, 0.8, 0.34, 0.64, 0.9965);
+      addPluck(pcm, 0.54, 369.99, 0.8, 0.36, 0.66, 0.9965);
+      addPluck(pcm, 0.64, 440.0, 0.85, 0.38, 0.68, 0.9965);
+      addPluck(pcm, 0.76, 587.33, 0.75, 0.36, 0.7, 0.9965);
+    }
+    applyWrapReverb(pcm, 0.28);
+    this.playSnippet(pcm, 0.62);
+    this.playCavalryGallop(0, 1.15);
+    this.tryPlaySample('warriorShout', 0.46, 0, 0.9, 1.04);
+    if (isSultan) {
+      setTimeout(() => this.playArrowVolley(0), 220);
+    } else {
+      setTimeout(() => this.playSiegeImpact(), 240);
     }
   }
 

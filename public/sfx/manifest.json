@@ -30,11 +30,14 @@
     "horseWalk": [],
     "horseWhinny": [],
     "warriorShout": [
-      "./sfx/grunt_1.wav",
-      "./sfx/grunt_2.wav",
-      "./sfx/grunt_3.wav"
+      "./sfx/battle_cry_1.wav",
+      "./sfx/battle_cry_2.wav",
+      "./sfx/battle_cry_3.wav"
     ],
     "battleStruggle": [
+      "./sfx/grunt_1.wav",
+      "./sfx/grunt_2.wav",
+      "./sfx/grunt_3.wav",
       "./sfx/hit_4.mp3",
       "./sfx/hit_5.mp3",
       "./sfx/die_1.mp3"
