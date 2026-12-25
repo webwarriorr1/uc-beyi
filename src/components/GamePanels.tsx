@@ -785,22 +785,34 @@ export const CharacterSheet: React.FC<{
         </div>
 
         <div className="tab-strip">
-          <button className={tab === 'overview' ? 'active' : ''} onClick={() => setTab('overview')}>
+          <button
+            className={tab === 'overview' ? 'active' : ''}
+            onClick={() => { if (tab !== 'overview') { sound.playTabSwitch(); setTab('overview'); } }}
+          >
             👑 Güç
           </button>
-          <button className={tab === 'relations' ? 'active' : ''} onClick={() => setTab('relations')}>
+          <button
+            className={tab === 'relations' ? 'active' : ''}
+            onClick={() => { if (tab !== 'relations') { sound.playTabSwitch(); setTab('relations'); } }}
+          >
             ⚔️ Dost/Düşman
           </button>
-          <button className={tab === 'lands' ? 'active' : ''} onClick={() => setTab('lands')}>
+          <button
+            className={tab === 'lands' ? 'active' : ''}
+            onClick={() => { if (tab !== 'lands') { sound.playTabSwitch(); setTab('lands'); } }}
+          >
             🏰 Toprak
           </button>
-          <button className={tab === 'glossary' ? 'active' : ''} onClick={() => setTab('glossary')}>
+          <button
+            className={tab === 'glossary' ? 'active' : ''}
+            onClick={() => { if (tab !== 'glossary') { sound.playTabSwitch(); setTab('glossary'); } }}
+          >
             📖 Kavramlar
           </button>
         </div>
 
         {tab === 'overview' && (
-          <div className="scroll-list">
+          <div key="overview" className="scroll-list tab-pane-anim">
             {/* Hero Power & Key Metrics */}
             <div className="chronicle-metrics">
               <div className="c-metric">
@@ -936,7 +948,7 @@ export const CharacterSheet: React.FC<{
         )}
 
         {tab === 'relations' && (
-          <div className="scroll-list">
+          <div key="relations" className="scroll-list tab-pane-anim">
             <div className="section-label">🤝 Müttefik & Komşu Türkmen Obaları</div>
             {(Object.keys(state.tribes) as TribeId[]).map((tid) => {
               const t = state.tribes[tid];
@@ -1011,7 +1023,7 @@ export const CharacterSheet: React.FC<{
         )}
 
         {tab === 'lands' && (
-          <div className="scroll-list">
+          <div key="lands" className="scroll-list tab-pane-anim">
             {/* Economic Balance */}
             <div className="economy-strip">
               <div>
@@ -1099,7 +1111,7 @@ export const CharacterSheet: React.FC<{
         )}
 
         {tab === 'glossary' && (
-          <div className="scroll-list">
+          <div key="glossary" className="scroll-list tab-pane-anim">
             <div className="res-highlight info" style={{ borderColor: dirlikFx.color }}>
               🔥 <strong>Şu Anki Dirlik Etkin ({state.moral}/100 — {dirlikFx.label}):</strong>{' '}
               <span style={{ color: dirlikFx.color, fontWeight: 700 }}>{dirlikFx.summary}</span>
@@ -1884,20 +1896,29 @@ export const SquadSheet: React.FC<{
         </div>
 
         <div className="tab-strip">
-          <button className={tab === 'troops' ? 'active' : ''} onClick={() => setTab('troops')}>
+          <button
+            className={tab === 'troops' ? 'active' : ''}
+            onClick={() => { if (tab !== 'troops') { sound.playTabSwitch(); setTab('troops'); } }}
+          >
             <Swords size={12} /> Bölük ({state.soldiers.length})
             {promotableCount > 0 && <span className="inline-promo-pill">↑{promotableCount}</span>}
           </button>
-          <button className={tab === 'companions' ? 'active' : ''} onClick={() => setTab('companions')}>
+          <button
+            className={tab === 'companions' ? 'active' : ''}
+            onClick={() => { if (tab !== 'companions') { sound.playTabSwitch(); setTab('companions'); } }}
+          >
             <Handshake size={12} /> Yoldaş ({myCompanions.length})
           </button>
-          <button className={tab === 'ascension' ? 'active' : ''} onClick={() => setTab('ascension')}>
+          <button
+            className={tab === 'ascension' ? 'active' : ''}
+            onClick={() => { if (tab !== 'ascension') { sound.playTabSwitch(); setTab('ascension'); } }}
+          >
             👑 Yükseliş
           </button>
         </div>
 
         {tab === 'ascension' && (
-          <div className="scroll-list">
+          <div key="ascension" className="scroll-list tab-pane-anim">
             <div className="info-note">
               Sıfırdan <strong>Adsız Savaşçı</strong> olarak başlayıp <strong>Anadolu Sultanı</strong> tahtına yüksel! Her rütbe gerçek yeni birlikler, savaş atı/sancak, günlük vergi, muhafız alayı ve özel savaş güçleri açar.
             </div>
@@ -1939,7 +1960,7 @@ export const SquadSheet: React.FC<{
         )}
 
         {tab === 'companions' && (
-          <div className="scroll-list">
+          <div key="companions" className="scroll-list tab-pane-anim">
             <div className="info-note">
               Özel yoldaşlar tüm bölüğüne kalıcı pasif yetenekler kazandırır. Bulundukları şehre/obaya gidip <strong>içeride meydanda doğrudan konuşarak</strong> veya buradan bölüğüne katabilirsin!
             </div>
@@ -1985,7 +2006,7 @@ export const SquadSheet: React.FC<{
         )}
 
         {tab === 'troops' && (
-          <div className="scroll-list">
+          <div key="troops" className="scroll-list tab-pane-anim">
             {promoToast && (
               <div className="res-highlight good feedback-pop">
                 {promoToast}
@@ -2286,16 +2307,22 @@ export const MarketSheet: React.FC<{
         )}
 
         <div className="tab-strip">
-          <button className={tab === 'trade' ? 'active' : ''} onClick={() => setTab('trade')}>
+          <button
+            className={tab === 'trade' ? 'active' : ''}
+            onClick={() => { if (tab !== 'trade') { sound.playTabSwitch(); setTab('trade'); } }}
+          >
             <Coins size={14} /> Pazar & Kitaplar
           </button>
-          <button className={tab === 'gear' ? 'active' : ''} onClick={() => setTab('gear')}>
+          <button
+            className={tab === 'gear' ? 'active' : ''}
+            onClick={() => { if (tab !== 'gear') { sound.playTabSwitch(); setTab('gear'); } }}
+          >
             <Sparkles size={14} /> Silah & Zırh
           </button>
         </div>
 
         {tab === 'trade' && (
-          <div className="scroll-list">
+          <div key="trade" className="scroll-list tab-pane-anim">
             <div className="section-label">Temel İhtiyaçlar</div>
             <div className="supply-row">
               {(() => {
@@ -2506,7 +2533,7 @@ export const MarketSheet: React.FC<{
         )}
 
         {tab === 'gear' && (
-          <div className="scroll-list">
+          <div key="gear" className="scroll-list tab-pane-anim">
             {EQUIPMENT_CATALOG.filter((e) => e.rarity !== 'efsanevi').map((item) => {
               const price = Math.round(item.value * discount);
               return (
@@ -2805,22 +2832,34 @@ export const DiplomacySheet: React.FC<{
         </div>
 
         <div className="tab-strip">
-          <button className={tab === 'obas' ? 'active' : ''} onClick={() => setTab('obas')}>
+          <button
+            className={tab === 'obas' ? 'active' : ''}
+            onClick={() => { if (tab !== 'obas') { sound.playTabSwitch(); setTab('obas'); } }}
+          >
             🤝 Obalar (3)
           </button>
-          <button className={tab === 'beyliks' ? 'active' : ''} onClick={() => setTab('beyliks')}>
+          <button
+            className={tab === 'beyliks' ? 'active' : ''}
+            onClick={() => { if (tab !== 'beyliks') { sound.playTabSwitch(); setTab('beyliks'); } }}
+          >
             👑 Beylik (4)
           </button>
-          <button className={tab === 'enemies' ? 'active' : ''} onClick={() => setTab('enemies')}>
+          <button
+            className={tab === 'enemies' ? 'active' : ''}
+            onClick={() => { if (tab !== 'enemies') { sound.playTabSwitch(); setTab('enemies'); } }}
+          >
             ⚔️ Düşman (4)
           </button>
-          <button className={tab === 'news' ? 'active' : ''} onClick={() => setTab('news')}>
+          <button
+            className={tab === 'news' ? 'active' : ''}
+            onClick={() => { if (tab !== 'news') { sound.playTabSwitch(); setTab('news'); } }}
+          >
             🌍 Haber
           </button>
         </div>
 
         {tab === 'obas' && (
-          <div className="scroll-list">
+          <div key="obas" className="scroll-list tab-pane-anim">
             {(Object.keys(state.tribes) as TribeId[]).map((tid) => {
               const t = state.tribes[tid];
               const rel = getRelationLabel(t.relation);
@@ -2898,21 +2937,21 @@ export const DiplomacySheet: React.FC<{
         )}
 
         {tab === 'beyliks' && (
-          <div className="scroll-list">
+          <div key="beyliks" className="scroll-list tab-pane-anim">
             {anatolianPowers.map(renderCompactFaction)}
             <small className="faction-tap-tip">💡 Detay görmek için herhangi bir tarafa dokun.</small>
           </div>
         )}
 
         {tab === 'enemies' && (
-          <div className="scroll-list">
+          <div key="enemies" className="scroll-list tab-pane-anim">
             {enemyFactions.map(renderCompactFaction)}
             <small className="faction-tap-tip">💡 Kalelerini ve inlerini fethettikçe güçleri düşer.</small>
           </div>
         )}
 
         {tab === 'news' && (
-          <div className="scroll-list">
+          <div key="news" className="scroll-list tab-pane-anim">
             {news.length === 0 ? (
               <p className="empty-msg">Henüz yeni ulak haberi yok.</p>
             ) : (
@@ -3336,22 +3375,34 @@ export const QuestSheet: React.FC<{
         </div>
 
         <div className="tab-strip">
-          <button className={tab === 'main' ? 'active' : ''} onClick={() => setTab('main')}>
+          <button
+            className={tab === 'main' ? 'active' : ''}
+            onClick={() => { if (tab !== 'main') { sound.playTabSwitch(); setTab('main'); } }}
+          >
             👑 Sefer ({activeMainQuests.length})
           </button>
-          <button className={tab === 'npc' ? 'active' : ''} onClick={() => setTab('npc')}>
+          <button
+            className={tab === 'npc' ? 'active' : ''}
+            onClick={() => { if (tab !== 'npc') { sound.playTabSwitch(); setTab('npc'); } }}
+          >
             🤝 Karakter ({activeNpcQuests.length})
           </button>
-          <button className={tab === 'done' ? 'active' : ''} onClick={() => setTab('done')}>
+          <button
+            className={tab === 'done' ? 'active' : ''}
+            onClick={() => { if (tab !== 'done') { sound.playTabSwitch(); setTab('done'); } }}
+          >
             ✓ Biten ({completedQuests.length})
           </button>
-          <button className={tab === 'log' ? 'active' : ''} onClick={() => setTab('log')}>
+          <button
+            className={tab === 'log' ? 'active' : ''}
+            onClick={() => { if (tab !== 'log') { sound.playTabSwitch(); setTab('log'); } }}
+          >
             📖 Günlük
           </button>
         </div>
 
         {tab === 'main' && (
-          <div className="scroll-list">
+          <div key="main" className="scroll-list tab-pane-anim">
             <div className="info-note">
               Ana Sefer bölümleri ilerledikçe açılır; seni adsız bir alpten <strong>Anadolu’nun Uç Beyi</strong> olmaya taşır.
             </div>
@@ -3389,7 +3440,7 @@ export const QuestSheet: React.FC<{
         )}
 
         {tab === 'npc' && (
-          <div className="scroll-list">
+          <div key="npc" className="scroll-list tab-pane-anim">
             <div className="info-note">
               Şehir ve Obaların <strong>içine girip</strong> Beylerle konuşarak özel görevler al; görev bitirdikçe yenileri açılır!
             </div>
@@ -3488,7 +3539,7 @@ export const QuestSheet: React.FC<{
         )}
 
         {tab === 'done' && (
-          <div className="scroll-list">
+          <div key="done" className="scroll-list tab-pane-anim">
             <div className="info-note">
               Tamamlayıp ödülünü aldığın tüm <strong>Ana Sefer</strong> ve <strong>Karakter</strong> görevleri burada arşivlenir.
             </div>
@@ -3514,7 +3565,7 @@ export const QuestSheet: React.FC<{
         )}
 
         {tab === 'log' && (
-          <div className="scroll-list">
+          <div key="log" className="scroll-list tab-pane-anim">
             <div className="stats-summary">
               <span>Zafer: <strong>{state.battlesWon}</strong></span>
               <span>Yenilgi: <strong>{state.battlesLost}</strong></span>

@@ -1273,6 +1273,35 @@ class SoundEngine {
     );
   }
 
+  /** Soft, refined parchment-glide & warm wooden tap for tab transitions (never harsh) */
+  playTabSwitch() {
+    if (this._muted) return;
+    const dur = 0.115;
+    const len = Math.floor(dur * SR);
+    const pcm = new Float32Array(len);
+    let lp1 = 0;
+    let lp2 = 0;
+    let ph1 = 0;
+    let ph2 = 0;
+    for (let n = 0; n < len; n++) {
+      const t = n / SR;
+      // Soft band-shaped parchment rustle
+      const white = Math.random() * 2 - 1;
+      lp1 += 0.24 * (white - lp1);
+      lp2 += 0.07 * (lp1 - lp2);
+      const rustle = (lp1 - lp2) * Math.sin(Math.min(1, t / dur) * Math.PI) * Math.exp(-t * 14) * 0.42;
+      // Warm gentle wooden/kopuz micro-tap at start
+      const f1 = 360 + 90 * Math.exp(-t * 48);
+      const f2 = 690 + 110 * Math.exp(-t * 60);
+      ph1 += (2 * Math.PI * f1) / SR;
+      ph2 += (2 * Math.PI * f2) / SR;
+      const tapEnv = (n < 18 ? n / 18 : 1) * Math.exp(-t * 46);
+      const tap = (Math.sin(ph1) * 0.72 + Math.sin(ph2) * 0.28) * tapEnv * 0.26;
+      pcm[n] = rustle + tap;
+    }
+    this.playSnippet(pcm, 0.28);
+  }
+
   playSave() {
     const pcm = new Float32Array(Math.floor(0.55 * SR));
     addPluck(pcm, 0, 146.83, 0.5, 0.35, 0.45, 0.995);

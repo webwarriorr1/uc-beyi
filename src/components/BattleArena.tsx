@@ -2485,8 +2485,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
               type="button"
               className={`tactic-slot-tab ${tacticTab === 'rank' ? 'active rank-tab' : ''}`}
               onClick={() => {
-                sound.playClick();
-                setTacticTab('rank');
+                if (tacticTab !== 'rank') {
+                  sound.playTabSwitch();
+                  setTacticTab('rank');
+                }
               }}
             >
               <span className="tst-kicker">1. RÜTBE & MEYDAN DÜZENİ</span>
@@ -2496,8 +2498,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
               type="button"
               className={`tactic-slot-tab ${tacticTab === 'book' ? 'active book-tab' : ''}`}
               onClick={() => {
-                sound.playClick();
-                setTacticTab('book');
+                if (tacticTab !== 'book') {
+                  sound.playTabSwitch();
+                  setTacticTab('book');
+                }
               }}
             >
               <span className="tst-kicker">2. KİTAP & ÖZEL HÜNER</span>
@@ -2511,44 +2515,46 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             </button>
           </div>
 
-          {tacticTab === 'rank' ? (
-            <div className={`formation-grid ${rankFormations.length === 1 ? 'single-col' : ''}`}>
-              {rankFormations.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  className={`formation-btn ${formation === f.id ? 'active' : ''}`}
-                  onClick={() => applyPrepFormation(f.id)}
-                >
-                  <span className="f-title">{f.name}</span>
-                  <span className="f-bonus">{f.bonus}</span>
-                  <span className="f-desc">{f.desc}</span>
-                </button>
-              ))}
-            </div>
-          ) : bookTactics.length > 0 ? (
-            <div className={`formation-grid ${bookTactics.length === 1 ? 'single-col' : ''}`}>
-              {bookTactics.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  className={`formation-btn book-tone ${bookTactic === f.id ? 'active' : ''}`}
-                  onClick={() => {
-                    sound.playClick();
-                    setBookTactic(f.id);
-                  }}
-                >
-                  <span className="f-title">{f.name}</span>
-                  <span className="f-bonus">{f.bonus}</span>
-                  <span className="f-desc">{f.desc}</span>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="res-highlight info" style={{ fontSize: 11 }}>
-              📖 <strong>Henüz Kitap / Özel Hüner Yok:</strong> Pazardan <strong>Cengname (Komuta)</strong> okuyarak veya özel olaylardan 2. taktik yuvasını açabilirsin — iki taktiği aynı anda kullanırsın!
-            </div>
-          )}
+          <div key={tacticTab} className="tab-pane-anim">
+            {tacticTab === 'rank' ? (
+              <div className={`formation-grid ${rankFormations.length === 1 ? 'single-col' : ''}`}>
+                {rankFormations.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    className={`formation-btn ${formation === f.id ? 'active' : ''}`}
+                    onClick={() => applyPrepFormation(f.id)}
+                  >
+                    <span className="f-title">{f.name}</span>
+                    <span className="f-bonus">{f.bonus}</span>
+                    <span className="f-desc">{f.desc}</span>
+                  </button>
+                ))}
+              </div>
+            ) : bookTactics.length > 0 ? (
+              <div className={`formation-grid ${bookTactics.length === 1 ? 'single-col' : ''}`}>
+                {bookTactics.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    className={`formation-btn book-tone ${bookTactic === f.id ? 'active' : ''}`}
+                    onClick={() => {
+                      sound.playClick();
+                      setBookTactic(f.id);
+                    }}
+                  >
+                    <span className="f-title">{f.name}</span>
+                    <span className="f-bonus">{f.bonus}</span>
+                    <span className="f-desc">{f.desc}</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="res-highlight info" style={{ fontSize: 11 }}>
+                📖 <strong>Henüz Kitap / Özel Hüner Yok:</strong> Pazardan <strong>Cengname (Komuta)</strong> okuyarak veya özel olaylardan 2. taktik yuvasını açabilirsin — iki taktiği aynı anda kullanırsın!
+              </div>
+            )}
+          </div>
 
           <div className="tactic-combo-strip">
             <span className="combo-chip rank">

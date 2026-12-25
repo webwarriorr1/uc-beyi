@@ -2000,7 +2000,7 @@ export function App() {
             <button
               className={`dock-btn ${sheet === 'character' ? 'active' : ''}`}
               onClick={() => {
-                sound.playClick();
+                sound.playTabSwitch();
                 setCharacterInitialTab('overview');
                 setSheet('character');
               }}
@@ -2012,7 +2012,7 @@ export function App() {
             <button
               className={`dock-btn ${sheet === 'squad' ? 'active' : ''} ${promotableCount > 0 ? 'promo-dock-pulse' : ''}`}
               onClick={() => {
-                sound.playClick();
+                sound.playTabSwitch();
                 setSquadInitialTab('troops');
                 setSheet('squad');
               }}
@@ -2027,7 +2027,7 @@ export function App() {
             <button
               className={`dock-btn ${sheet === 'diplomacy' ? 'active' : ''}`}
               onClick={() => {
-                sound.playClick();
+                sound.playTabSwitch();
                 setSheet('diplomacy');
               }}
             >
@@ -2038,7 +2038,7 @@ export function App() {
             <button
               className={`dock-btn ${sheet === 'inventory' ? 'active' : ''}`}
               onClick={() => {
-                sound.playClick();
+                sound.playTabSwitch();
                 setSheet('inventory');
               }}
             >
@@ -2049,7 +2049,7 @@ export function App() {
             <button
               className={`dock-btn ${sheet === 'quests' ? 'active' : ''} ${questDockPulse ? 'quest-pulse' : ''}`}
               onClick={() => {
-                sound.playClick();
+                sound.playTabSwitch();
                 const hasReadyNpc = state.quests.some((q) => q.category === 'npc' && q.accepted && q.completed && !q.claimed);
                 const hasReadyMain = state.quests.some((q) => q.category === 'main' && q.accepted && q.completed && !q.claimed);
                 setQuestInitialTab(!hasReadyMain && hasReadyNpc ? 'npc' : 'main');
