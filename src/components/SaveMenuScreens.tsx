@@ -28,6 +28,7 @@ import {
   Download,
   Upload,
 } from 'lucide-react';
+import { AkceIcon, SwordIcon } from './MedievalIcons';
 
 interface MainMenuScreenProps {
   slots: Record<SaveSlotId, SaveSlotSummary | null>;
@@ -290,7 +291,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                         )}
                       </div>
                       <small className="slot-meta">
-                        Gün {info.day} {info.seasonIcon} • {info.locationName} • 🪙 {info.akce} • ⚔️ {info.soldierCount}
+                        Gün {info.day} {info.seasonIcon} • {info.locationName} • <AkceIcon size={12} /> {info.akce} • <SwordIcon size={12} /> {info.soldierCount}
                       </small>
                     </div>
                     <span className="slot-time">

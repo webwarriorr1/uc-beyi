@@ -139,14 +139,14 @@ export const DialogueModal: React.FC<{
           <div className="parley-vs-bar">
             <div className="parley-vs-side player">
               <span>SENİN BİRLİĞİN</span>
-              <strong>🛡️ {dlg.parleyComparison.playerCount} Asker</strong>
-              <small>⚔ Güç {dlg.parleyComparison.playerPower}</small>
+              <strong><ShieldIcon size={14} /> {dlg.parleyComparison.playerCount} Asker</strong>
+              <small><SwordIcon size={12} /> Güç {dlg.parleyComparison.playerPower}</small>
             </div>
             <div className="parley-vs-mid">VS</div>
             <div className="parley-vs-side enemy">
               <span>{dlg.parleyComparison.enemyLabel}</span>
-              <strong>☠️ {dlg.parleyComparison.enemyCount} Asker</strong>
-              <small>⚔ Güç {dlg.parleyComparison.enemyPower}</small>
+              <strong><BannerIcon size={14} /> {dlg.parleyComparison.enemyCount} Asker</strong>
+              <small><SwordIcon size={12} /> Güç {dlg.parleyComparison.enemyPower}</small>
             </div>
           </div>
         )}
@@ -239,6 +239,23 @@ export const DivanDecisionModal: React.FC<{
 };
 
 import { sound } from '../engine/sound';
+import {
+  AkceIcon,
+  AnvilIcon,
+  AzikIcon,
+  BannerIcon,
+  BowIcon,
+  DemirIcon,
+  DirlikIcon,
+  FortressIcon,
+  HorseIcon,
+  KeresteIcon,
+  NamIcon,
+  ShieldIcon,
+  SwordIcon,
+  UnitClassIcon,
+  YurtIcon,
+} from './MedievalIcons';
 
 const RESULT_TIER_META: Record<
   BattleResultTier,
@@ -632,19 +649,19 @@ export const UcBeyiFinaleModal: React.FC<{
               <div className="chronicle-title">📜 DESTAN ÖZETİN</div>
               <div className="chronicle-metrics">
                 <div className="c-metric">
-                  <span>📅 Gün</span>
+                  <span>Gün</span>
                   <strong>{state.day}</strong>
                 </div>
                 <div className="c-metric">
-                  <span>⚔️ Zafer</span>
+                  <span><SwordIcon size={12} /> Zafer</span>
                   <strong>{state.battlesWon}</strong>
                 </div>
                 <div className="c-metric">
-                  <span>🚩 Fetih</span>
+                  <span><BannerIcon size={12} /> Fetih</span>
                   <strong>{conqueredCount}</strong>
                 </div>
                 <div className="c-metric">
-                  <span>🔥 Güç</span>
+                  <span><DirlikIcon size={12} /> Güç</span>
                   <strong>{power}</strong>
                 </div>
               </div>
@@ -854,19 +871,19 @@ export const CharacterSheet: React.FC<{
             className={tab === 'overview' ? 'active' : ''}
             onClick={() => { if (tab !== 'overview') { sound.playTabSwitch(); setTab('overview'); } }}
           >
-            👑 Güç
+            <NamIcon size={13} /> Güç
           </button>
           <button
             className={tab === 'relations' ? 'active' : ''}
             onClick={() => { if (tab !== 'relations') { sound.playTabSwitch(); setTab('relations'); } }}
           >
-            ⚔️ Dost/Düşman
+            <SwordIcon size={13} /> Dost/Düşman
           </button>
           <button
             className={tab === 'lands' ? 'active' : ''}
             onClick={() => { if (tab !== 'lands') { sound.playTabSwitch(); setTab('lands'); } }}
           >
-            🏰 Toprak
+            <FortressIcon size={13} /> Toprak
           </button>
           <button
             className={tab === 'glossary' ? 'active' : ''}
@@ -881,11 +898,11 @@ export const CharacterSheet: React.FC<{
             {/* Hero Power & Key Metrics */}
             <div className="chronicle-metrics">
               <div className="c-metric">
-                <span>⚔️ Ordu Gücü</span>
+                <span><SwordIcon size={12} /> Ordu Gücü</span>
                 <strong>{power}</strong>
               </div>
               <div className="c-metric">
-                <span>👑 Nam</span>
+                <span><NamIcon size={12} /> Nam</span>
                 <strong>{state.nam}</strong>
               </div>
               <div className="c-metric">
@@ -1514,15 +1531,15 @@ export const ObaSheet: React.FC<{
             <h2>🔨 {getObaStageName(state)} İmarı</h2>
           </div>
           <div className="sheet-header-right">
-            <span className="sheet-akce-pill">🪙 {state.akce}</span>
+            <span className="sheet-akce-pill"><AkceIcon size={13} /> {state.akce}</span>
             <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
           </div>
         </div>
 
         <div className="sheet-treasury-strip">
-          <span>🪙 Akçe: <strong>{state.akce}</strong></span>
-          <span>🪵 Kereste: <strong>{state.kereste}</strong></span>
-          <span>⛓️ Demir: <strong>{state.demir}</strong></span>
+          <span><AkceIcon size={13} /> Akçe: <strong>{state.akce}</strong></span>
+          <span><KeresteIcon size={13} /> Kereste: <strong>{state.kereste}</strong></span>
+          <span><DemirIcon size={13} /> Demir: <strong>{state.demir}</strong></span>
         </div>
 
         <div className="economy-strip">
@@ -1724,18 +1741,18 @@ export const SmithySheet: React.FC<{
         <div className="sheet-header">
           <div>
             <div className="eyebrow">OBA DEMİRCİ OCAĞI • ZIRH & SİLAH GELİŞTİRME</div>
-            <h2>⚒️ Demirci & Artı (+) Basma</h2>
+            <h2><AnvilIcon size={17} /> Demirci & Artı (+) Basma</h2>
           </div>
           <div className="sheet-header-right">
-            <span className="sheet-akce-pill">🪙 {state.akce}</span>
+            <span className="sheet-akce-pill"><AkceIcon size={13} /> {state.akce}</span>
             <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
           </div>
         </div>
 
         <div className="sheet-treasury-strip">
-          <span>🪙 Akçe: <strong>{state.akce}</strong></span>
-          <span>⛓️ Demir: <strong>{state.demir}</strong></span>
-          <span>🪵 Kereste: <strong>{state.kereste}</strong></span>
+          <span><AkceIcon size={13} /> Akçe: <strong>{state.akce}</strong></span>
+          <span><DemirIcon size={13} /> Demir: <strong>{state.demir}</strong></span>
+          <span><KeresteIcon size={13} /> Kereste: <strong>{state.kereste}</strong></span>
         </div>
 
         <div className="smithy-cap-bar">
@@ -1933,15 +1950,15 @@ export const StrongholdManageSheet: React.FC<{
             <h2>{node.name}</h2>
           </div>
           <div className="sheet-header-right">
-            <span className="sheet-akce-pill">🪙 {state.akce}</span>
+            <span className="sheet-akce-pill"><AkceIcon size={13} /> {state.akce}</span>
             <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
           </div>
         </div>
 
         <div className="sheet-treasury-strip">
-          <span>🪙 Akçe: <strong>{state.akce}</strong></span>
-          <span>🪵 Kereste: <strong>{state.kereste}</strong></span>
-          <span>⛓️ Demir: <strong>{state.demir}</strong></span>
+          <span><AkceIcon size={13} /> Akçe: <strong>{state.akce}</strong></span>
+          <span><KeresteIcon size={13} /> Kereste: <strong>{state.kereste}</strong></span>
+          <span><DemirIcon size={13} /> Demir: <strong>{state.demir}</strong></span>
         </div>
 
         <div className="economy-strip">
@@ -2164,19 +2181,19 @@ function getUnitTypeMeta(
   role: SoldierRole,
   isHero?: boolean,
   heroIsMounted?: boolean
-): { icon: string; label: string } {
+): { kind: 'infantry' | 'archer' | 'cavalry'; icon: string; label: string } {
   if (isHero || role === 'bey') {
     return heroIsMounted
-      ? { icon: '🐎', label: 'Süvari' }
-      : { icon: '⚔', label: 'Piyade' };
+      ? { kind: 'cavalry', icon: '🐎', label: 'Süvari' }
+      : { kind: 'infantry', icon: '⚔', label: 'Piyade' };
   }
   if (role === 'kemankes' || role === 'usta_kemankes') {
-    return { icon: '🏹', label: 'Okçu' };
+    return { kind: 'archer', icon: '🏹', label: 'Okçu' };
   }
   if (role === 'akinci' || role === 'sipahi') {
-    return { icon: '🐎', label: 'Süvari' };
+    return { kind: 'cavalry', icon: '🐎', label: 'Süvari' };
   }
-  return { icon: '⚔', label: 'Piyade' };
+  return { kind: 'infantry', icon: '⚔', label: 'Piyade' };
 }
 
 /* ---------- 4. SQUAD & COMPANIONS SHEET (Recruiting strictly via Settlements!) ---------- */
@@ -2324,13 +2341,13 @@ export const SquadSheet: React.FC<{
 
         <div className="squad-class-strip">
           <div className="scs-counts">
-            <span>⚔️ Piyade: <strong>{classCounts.inf}</strong></span>
-            <span>🏹 Okçu: <strong>{classCounts.arc}</strong></span>
-            <span>🐎 Atlı: <strong>{classCounts.cav}</strong></span>
-            {classCounts.support > 0 && <span>⛺ Destek: <strong>{classCounts.support}</strong></span>}
+            <span><SwordIcon size={13} /> Piyade: <strong>{classCounts.inf}</strong></span>
+            <span><BowIcon size={13} /> Okçu: <strong>{classCounts.arc}</strong></span>
+            <span><HorseIcon size={13} /> Atlı: <strong>{classCounts.cav}</strong></span>
+            {classCounts.support > 0 && <span><YurtIcon size={13} /> Destek: <strong>{classCounts.support}</strong></span>}
           </div>
           <div className={`scs-cap ${freeSlots === 0 ? 'full' : ''}`}>
-            👥 Sınır: <strong>{state.soldiers.length}/{cap}</strong>
+            Sınır: <strong>{state.soldiers.length}/{cap}</strong>
             <small>{freeSlots > 0 ? ` (${freeSlots} boş)` : ' (Dolu)'}</small>
           </div>
         </div>
@@ -2353,7 +2370,7 @@ export const SquadSheet: React.FC<{
             className={tab === 'ascension' ? 'active' : ''}
             onClick={() => { if (tab !== 'ascension') { sound.playTabSwitch(); setTab('ascension'); } }}
           >
-            👑 Yükseliş
+            <NamIcon size={13} /> Yükseliş
           </button>
         </div>
 
@@ -2571,8 +2588,8 @@ export const SquadSheet: React.FC<{
                             </div>
                           ) : (
                             <div className="stat-chips">
-                              <span title={unitMeta.label}>{unitMeta.icon} {s.atk}</span>
-                              <span>🛡 {s.def}</span>
+                              <span title={unitMeta.label}><UnitClassIcon kind={unitMeta.kind} size={13} title={unitMeta.label} /> {s.atk}</span>
+                              <span><ShieldIcon size={13} title="Savunma" /> {s.def}</span>
                               {s.woundedDays > 0 && <span className="wounded-tag">🩹 {s.woundedDays}g</span>}
                             </div>
                           )}
@@ -2636,8 +2653,8 @@ export const SquadSheet: React.FC<{
                             </small>
                           </div>
                           <div className="stat-chips">
-                            <span title={unitMeta.label}>{unitMeta.icon} {avgAtk}</span>
-                            <span>🛡 {avgDef}</span>
+                            <span title={unitMeta.label}><UnitClassIcon kind={unitMeta.kind} size={13} title={unitMeta.label} /> {avgAtk}</span>
+                            <span><ShieldIcon size={13} title="Savunma" /> {avgDef}</span>
                             {woundedCount > 0 && <span className="wounded-tag">🩹 {woundedCount}</span>}
                           </div>
                         </div>
@@ -2757,17 +2774,17 @@ export const MarketSheet: React.FC<{
             <h2>{node.name}</h2>
           </div>
           <div className="sheet-header-right">
-            <span className="sheet-akce-pill">🪙 {state.akce}</span>
+            <span className="sheet-akce-pill"><AkceIcon size={13} /> {state.akce}</span>
             <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
           </div>
         </div>
 
         <div className="sheet-treasury-strip market-res-strip">
-          <span>🪙 <strong>{state.akce}</strong></span>
-          <span>🪵 <strong>{state.kereste}</strong></span>
-          <span>⛓️ <strong>{state.demir}</strong></span>
-          <span>🍞 <strong>{state.azik}</strong></span>
-          <span>🎒 <strong>{cargoUsed}/{cargoCap}</strong></span>
+          <span><AkceIcon size={13} /> <strong>{state.akce}</strong></span>
+          <span><KeresteIcon size={13} /> <strong>{state.kereste}</strong></span>
+          <span><DemirIcon size={13} /> <strong>{state.demir}</strong></span>
+          <span><AzikIcon size={13} /> <strong>{state.azik}</strong></span>
+          <span><YurtIcon size={13} /> <strong>{cargoUsed}/{cargoCap}</strong></span>
         </div>
 
         {marketFeedback && (
@@ -3655,15 +3672,15 @@ export const InventorySheet: React.FC<{
             <h2>Envanter</h2>
           </div>
           <div className="sheet-header-right">
-            <span className="sheet-akce-pill">🪙 {state.akce}</span>
+            <span className="sheet-akce-pill"><AkceIcon size={13} /> {state.akce}</span>
             <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
           </div>
         </div>
 
         <div className="sheet-treasury-strip">
-          <span>🪙 Akçe: <strong>{state.akce}</strong></span>
-          <span>🪵 Kereste: <strong>{state.kereste}</strong></span>
-          <span>⛓️ Demir: <strong>{state.demir}</strong></span>
+          <span><AkceIcon size={13} /> Akçe: <strong>{state.akce}</strong></span>
+          <span><KeresteIcon size={13} /> Kereste: <strong>{state.kereste}</strong></span>
+          <span><DemirIcon size={13} /> Demir: <strong>{state.demir}</strong></span>
         </div>
 
         {/* M&B Paper-Doll Hero Equipment Panel */}

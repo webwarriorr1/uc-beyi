@@ -109,6 +109,16 @@ import { InteriorAction, WalkableScene } from './components/WalkableScene';
 import { InGameMenuModal, MainMenuScreen } from './components/SaveMenuScreens';
 import { OnboardingGuide } from './components/OnboardingGuide';
 import {
+  AkceIcon,
+  AnvilIcon,
+  AzikIcon,
+  BannerIcon,
+  DirlikIcon,
+  FortressIcon,
+  SwordIcon,
+  YurtIcon,
+} from './components/MedievalIcons';
+import {
   BattleResultModal,
   CharacterSheet,
   DialogueModal,
@@ -1715,7 +1725,7 @@ export function App() {
                     const effStr = getEffectiveNodeStrength(state, selectedNode);
                     return (
                       <div className="pop-threat">
-                        ⚔ Düşman: <strong>{effStr.power} Güç</strong> ({effStr.count} er • {effStr.tierLabel}) • Senin Gücün: <strong>{squadPower}</strong>
+                        <SwordIcon size={13} /> Düşman: <strong>{effStr.power} Güç</strong> ({effStr.count} er • {effStr.tierLabel}) • Senin Gücün: <strong>{squadPower}</strong>
                       </div>
                     );
                   })()}
@@ -1839,7 +1849,7 @@ export function App() {
                                 setSheet('stronghold');
                               }}
                             >
-                              🏰 Yerleşkeyi Yönet
+                              <FortressIcon size={15} /> Yerleşkeyi Yönet
                             </button>
                             <button
                               className="btn-secondary"
@@ -2010,7 +2020,7 @@ export function App() {
               }}
             >
               <small>AKÇE</small>
-              <strong>🪙 {state.akce}</strong>
+              <strong><AkceIcon size={14} /> {state.akce}</strong>
             </button>
             <button
               type="button"
@@ -2021,7 +2031,7 @@ export function App() {
               }}
             >
               <small>AZIK</small>
-              <strong>🍞 {state.azik}</strong>
+              <strong><AzikIcon size={14} /> {state.azik}</strong>
             </button>
             <button
               type="button"
@@ -2032,7 +2042,7 @@ export function App() {
               }}
             >
               <small>GÜÇ</small>
-              <strong>⚔️ {squadPower}</strong>
+              <strong><SwordIcon size={14} /> {squadPower}</strong>
             </button>
             <button
               type="button"
@@ -2043,7 +2053,7 @@ export function App() {
               }}
             >
               <small>DİRLİK ⓘ</small>
-              <strong style={{ color: getDirlikEffects(state.moral).color }}>🔥 {state.moral}</strong>
+              <strong style={{ color: getDirlikEffects(state.moral).color }}><DirlikIcon size={14} /> {state.moral}</strong>
             </button>
           </div>
 
@@ -2058,8 +2068,8 @@ export function App() {
                     setSheet('camp');
                   }}
                 >
-                  <Flame size={16} />
-                  <span>⛺ Açık Arazi — Kamp Kur & Avlan</span>
+                  <YurtIcon size={16} />
+                  <span>Açık Arazi — Kamp Kur & Avlan</span>
                 </button>
               ) : currentNode.walkable ? (
                 <>
@@ -2079,7 +2089,7 @@ export function App() {
                         setSheet('market');
                       }}
                     >
-                      🪙 Pazar
+                      <AkceIcon size={14} /> Pazar
                     </button>
                   )}
                   {currentNode.type === 'oba' && (
@@ -2090,7 +2100,7 @@ export function App() {
                         setSheet('smithy');
                       }}
                     >
-                      ⚒️ Demirci
+                      <AnvilIcon size={14} /> Demirci
                     </button>
                   )}
                 </>
@@ -2103,7 +2113,8 @@ export function App() {
                     setSheet('stronghold');
                   }}
                 >
-                  <span>🚩 {currentNode.name} — Yerleşkeyi Yönet</span>
+                  <BannerIcon size={15} />
+                  <span>{currentNode.name} — Yerleşkeyi Yönet</span>
                 </button>
               ) : (
                 <button

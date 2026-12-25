@@ -4467,3 +4467,39 @@ button:disabled {
 .backup-msg.err {
   color: #fb7185;
 }
+
+/* ================= MEDIEVAL / SELJUK SVG ICON POLISH (NON-INVASIVE) ================= */
+.med-icon {
+  display: inline-block;
+  vertical-align: -0.18em;
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.45));
+}
+
+.res-tile strong,
+.sheet-akce-pill,
+.sheet-treasury-strip span,
+.scs-counts span,
+.stat-chips span,
+.parley-vs-side strong,
+.parley-vs-side small,
+.btn-quick-market,
+.c-metric span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.res-tile {
+  border-color: rgba(217, 177, 108, 0.28);
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.res-tile:hover {
+  border-color: rgba(251, 191, 36, 0.5);
+}
+
+.item-desc {
+  line-height: 1.44;
+}
