@@ -13,6 +13,7 @@ import {
   createInitialState,
   enterSettlement,
   equipItem,
+  estimateEnemyCount,
   forgeUpgradeEquipped,
   getCargoWeightAndCap,
   getDailyActionUsage,
@@ -20,6 +21,7 @@ import {
   getDailyUpkeep,
   getDirlikEffects,
   getDistanceTravelDetails,
+  getEffectiveNodeStrength,
   getNodeGarrisonDefensePower,
   getPromotableSoldiersCount,
   getRegionTravelDetails,
@@ -657,9 +659,13 @@ export function App() {
         const supplyNode = entity.supplyTargetNodeId
           ? s.nodes.find((n) => n.id === entity.supplyTargetNodeId && n.controlledBy === 'enemy')
           : null;
-        const rewardAkce = Math.round(62 + entity.power * 0.72);
-        const rewardNam = Math.round(14 + entity.power * 0.12);
-        const enemyCount = Math.max(5, Math.min(18, Math.round(entity.power / 11)));
+        const rewardAkce = Math.round(52 + Math.pow(Math.max(15, entity.power), 0.7) * 2.5);
+        const rewardNam = Math.round(10 + Math.pow(Math.max(15, entity.power), 0.58) * 0.85);
+        const activePlayerCnt = Math.max(
+          1,
+          s.soldiers.filter((sol) => !sol.isNonCombatant && (sol.isHero || sol.woundedDays === 0)).length
+        );
+        const enemyCount = estimateEnemyCount(entity.power, myPow, activePlayerCnt, false);
         const caravanSkirmish = {
           id: `sk_ecar_${entity.id}`,
           name: entity.name,
@@ -1428,7 +1434,13 @@ export function App() {
                               28,
                               raid.enemyPower - Math.round(garrisonPow * 0.45)
                             );
-                            const enemyCount = Math.max(5, Math.min(20, Math.round(effEnemyPow / 10.5)));
+                            const activePlayerCnt = Math.max(
+                              1,
+                              state.soldiers.filter(
+                                (sol) => !sol.isNonCombatant && (sol.isHero || sol.woundedDays === 0)
+                              ).length
+                            );
+                            const enemyCount = estimateEnemyCount(effEnemyPow, squadPower, activePlayerCnt, true);
                             if (stationedCnt > 0) {
                               flashSaveToast(
                                 `🛡️ Yerleşkedeki ${stationedCnt} garnizon askerin düşmanı yıprattı!`,
@@ -1444,8 +1456,8 @@ export function App() {
                                 terrain: raidNode?.terrain || 'kale',
                                 enemyPower: effEnemyPow,
                                 enemyCount,
-                                rewardAkce: Math.round(50 + raid.enemyPower * 0.55),
-                                rewardNam: Math.round(18 + raid.enemyPower * 0.14),
+                                rewardAkce: Math.round(48 + Math.pow(Math.max(15, raid.enemyPower), 0.7) * 2.4),
+                                rewardNam: Math.round(14 + Math.pow(Math.max(15, raid.enemyPower), 0.58) * 0.9),
                                 raidNodeId: raid.nodeId,
                               },
                             }));
@@ -1689,11 +1701,14 @@ export function App() {
                   </div>
                   <p className="pop-desc">{selectedNode.description}</p>
 
-                  {selectedNode.controlledBy === 'enemy' && (
-                    <div className="pop-threat">
-                      ⚔ Düşman Gücü: <strong>{selectedNode.enemyPower}</strong> • Senin Gücün: <strong>{squadPower}</strong>
-                    </div>
-                  )}
+                  {selectedNode.controlledBy === 'enemy' && (() => {
+                    const effStr = getEffectiveNodeStrength(state, selectedNode);
+                    return (
+                      <div className="pop-threat">
+                        ⚔ Düşman: <strong>{effStr.power} Güç</strong> ({effStr.count} er • {effStr.tierLabel}) • Senin Gücün: <strong>{squadPower}</strong>
+                      </div>
+                    );
+                  })()}
 
                   {/* STRONGHOLD GARRISON & COMPANION GOVERNOR MANAGEMENT */}
                   {selectedNode.controlledBy === 'player' && selectedNode.id !== 'player_oba' && (() => {

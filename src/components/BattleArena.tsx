@@ -1,6 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BattleCombatStats, BattleFormation, GameState, MapNode, SkirmishTarget, TribeId } from '../types/game';
-import { computeQuickSquadPower, getAlliancePressureInfo, getDirlikEffects } from '../engine/gameLogic';
+import {
+  computeQuickSquadPower,
+  getAlliancePressureInfo,
+  getDirlikEffects,
+  getEffectiveAllyBonusPower,
+  getEffectiveNodeStrength,
+} from '../engine/gameLogic';
 import {
   BATTLEFIELD_ASSETS,
   DIFFICULTY_DEFS,
@@ -112,14 +118,16 @@ const ENEMY_PHASE_LABEL: Record<EnemyPhase, { label: string; icon: string; tone:
 export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish, onFinish }) => {
   const targetName = node?.name || skirmish?.name || 'Meydan Muharebesi';
   const targetTerrain = node?.terrain || skirmish?.terrain || 'bozkir';
-  const rawEnemyPower = node?.enemyPower || skirmish?.enemyPower || 48;
-  const rawEnemyCount = node?.enemyCount || skirmish?.enemyCount || 5;
+  const nodeStrength = node ? getEffectiveNodeStrength(state, node) : null;
   const isFortress = targetTerrain === 'kale' || node?.type === 'fortress';
+  const isFinalArmy = node?.type === 'mongol';
+  const isThreeStageAssault = !!nodeStrength?.isSiege3Stage || isFortress || isFinalArmy;
   const diffMult = DIFFICULTY_DEFS[state.difficulty || 'normal']?.enemyPowerMult || 1.0;
-  // Ensure even older saves with lower fortress stats get authentic challenging castle garrisons!
-  const baseEnemyPower = isFortress ? Math.max(rawEnemyPower, 240) : rawEnemyPower;
-  const enemyPower = Math.max(20, Math.round(baseEnemyPower * diffMult));
-  const enemyRawCount = isFortress ? Math.max(rawEnemyCount, 12) : rawEnemyCount;
+  // Single unified power math: settlements use live 3-region dynamic strength; skirmishes apply difficulty cleanly!
+  const enemyPower = nodeStrength
+    ? nodeStrength.power
+    : Math.max(20, Math.round((skirmish?.enemyPower || 48) * diffMult));
+  const enemyRawCount = nodeStrength ? nodeStrength.count : skirmish?.enemyCount || 5;
   const enemyFaction = getEnemyFactionVisuals(targetName, node?.type);
   const battlefieldBg = pickBattlefieldBackground(
     isFortress ? 'kale' : targetTerrain,
@@ -129,7 +137,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
   );
 
   // Layered Multi-Stage Siege & Stronghold Assaults
-  // Fortresses escalate relentlessly (1.02x -> 1.15x -> 1.28x) with wall defense & battlement volleys!
+  // 3-stage fortresses & final army scale smoothly across waves (0.70x -> 0.80x -> 0.90x) so attrition & tactics decide victory!
   const assaultStages: AssaultStage[] = node
     ? isFortress
       ? [
@@ -139,8 +147,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             bgSrc: BATTLEFIELD_ASSETS.fortressClear,
             groundTopRatio: 0.56,
             groundHRatio: 0.36,
-            enemyPowerScale: 1.02,
-            enemyCountScale: 0.85,
+            enemyPowerScale: 0.7,
+            enemyCountScale: 0.72,
             bossActive: true,
             hasTowerVolley: true,
             breachText: '🔥 KOÇBAŞI KALE KAPISINI PARÇALADI! Askerlerin surlardan içeri akıyor!',
@@ -151,8 +159,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             bgSrc: BATTLEFIELD_ASSETS.siegeCourtyard,
             groundTopRatio: 0.7,
             groundHRatio: 0.25,
-            enemyPowerScale: 1.15,
-            enemyCountScale: 0.94,
+            enemyPowerScale: 0.8,
+            enemyCountScale: 0.82,
             bossActive: true,
             hasTowerVolley: true,
             breachText: '⚔️ İÇ AVLU ELE GEÇİRİLDİ! Sırada en çetin hat: Tekfur İç Kalesi!',
@@ -163,39 +171,78 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             bgSrc: BATTLEFIELD_ASSETS.siegeKeep,
             groundTopRatio: 0.7,
             groundHRatio: 0.21,
-            enemyPowerScale: 1.28,
-            enemyCountScale: 1.04,
+            enemyPowerScale: 0.9,
+            enemyCountScale: 0.9,
             bossActive: true,
             hasTowerVolley: false,
             breachText: '🚩 TEKFUR BURCU DÜŞTÜ! Sancağın kalenin en yüksek burcuna çekildi!',
           },
         ]
-      : [
-          {
-            index: 0,
-            title: 'Dış Nöbet & Siper Hattı',
-            bgSrc: battlefieldBg.src,
-            groundTopRatio: 0.56,
-            groundHRatio: 0.36,
-            enemyPowerScale: 0.76,
-            enemyCountScale: 0.75,
-            bossActive: false,
-            hasTowerVolley: false,
-            breachText: '🔥 DIŞ SİPERLER YARILDI! Düşman kampının merkezine hücum zamanı!',
-          },
-          {
-            index: 1,
-            title: 'Ordugâh & Komutan Çadırı',
-            bgSrc: BATTLEFIELD_ASSETS.campAssault,
-            groundTopRatio: 0.62,
-            groundHRatio: 0.32,
-            enemyPowerScale: 0.96,
-            enemyCountScale: 0.9,
-            bossActive: true,
-            hasTowerVolley: false,
-            breachText: '🚩 KOMUTAN ÇADIRI DÜŞTÜ! Yerleşim senin sancağına geçti!',
-          },
-        ]
+      : isFinalArmy
+        ? [
+            {
+              index: 0,
+              title: 'Öncü Süvari & Okçu Hattı',
+              bgSrc: battlefieldBg.src,
+              groundTopRatio: 0.56,
+              groundHRatio: 0.36,
+              enemyPowerScale: 0.72,
+              enemyCountScale: 0.74,
+              bossActive: true,
+              hasTowerVolley: false,
+              breachText: '🔥 BOZKIR ÖNCÜLERİ YARILDI! Büyük ordugâhın merkezine dalıyoruz!',
+            },
+            {
+              index: 1,
+              title: 'Büyük Ordugâh Merkezi',
+              bgSrc: BATTLEFIELD_ASSETS.campAssault,
+              groundTopRatio: 0.62,
+              groundHRatio: 0.32,
+              enemyPowerScale: 0.82,
+              enemyCountScale: 0.84,
+              bossActive: true,
+              hasTowerVolley: false,
+              breachText: '⚔️ MERKEZ HATTI ÇÖKTÜ! Sırada Noyan’ın Kırmızı Otağı var!',
+            },
+            {
+              index: 2,
+              title: 'Noyan’ın Kırmızı Otağı',
+              bgSrc: BATTLEFIELD_ASSETS.campAssault,
+              groundTopRatio: 0.64,
+              groundHRatio: 0.3,
+              enemyPowerScale: 0.92,
+              enemyCountScale: 0.92,
+              bossActive: true,
+              hasTowerVolley: false,
+              breachText: '🚩 NOYAN’IN TUĞU İNDİRİLDİ! Anadolu’nun kaderi değişti!',
+            },
+          ]
+        : [
+            {
+              index: 0,
+              title: 'Dış Nöbet & Siper Hattı',
+              bgSrc: battlefieldBg.src,
+              groundTopRatio: 0.56,
+              groundHRatio: 0.36,
+              enemyPowerScale: 0.82,
+              enemyCountScale: 0.78,
+              bossActive: false,
+              hasTowerVolley: false,
+              breachText: '🔥 DIŞ SİPERLER YARILDI! Düşman kampının merkezine hücum zamanı!',
+            },
+            {
+              index: 1,
+              title: 'Ordugâh & Komutan Çadırı',
+              bgSrc: BATTLEFIELD_ASSETS.campAssault,
+              groundTopRatio: 0.62,
+              groundHRatio: 0.32,
+              enemyPowerScale: 0.98,
+              enemyCountScale: 0.92,
+              bossActive: true,
+              hasTowerVolley: false,
+              breachText: '🚩 KOMUTAN ÇADIRI DÜŞTÜ! Yerleşim senin sancağına geçti!',
+            },
+          ]
     : [
         {
           index: 0,
@@ -215,7 +262,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     if (assaultStages.length === 1) {
       return Math.max(1, Math.min(24, Math.round(enemyRawCount)));
     }
-    const minStage = isFortress ? 8 : 2;
+    const minStage = isThreeStageAssault ? 9 : 4;
     return Math.max(minStage, Math.min(22, Math.round(enemyRawCount * stage.enemyCountScale)));
   };
 
@@ -383,7 +430,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       playerTotal: initPlayerCountRef.current,
       arrowsFired: arrowsFiredRef.current,
       decisiveTactic: bestTactic,
-      xpGained: outcome === 'victory' ? 26 + Math.round(enemyPower * 0.15) : 0,
+      xpGained:
+        outcome === 'victory'
+          ? 24 + Math.round(Math.pow(Math.max(15, enemyPower), 0.58) * 1.45)
+          : 0,
       narrative,
       enemyHpRemainingRatio: outcome === 'victory' ? 0 : stageEnemyHpRatio,
       blockedHits: blockedHitsRef.current,
@@ -404,15 +454,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
 
   const dirlikFx = getDirlikEffects(state.moral);
   const playerBasePower = computeQuickSquadPower(state);
-  const allyBonus = selectedAlly ? state.tribes[selectedAlly].allyBonusPower : 0;
+  const allyBonus = selectedAlly ? getEffectiveAllyBonusPower(state, state.tribes[selectedAlly]) : 0;
   const buffAtkMult = state.battleBuffs?.atkBoost ? 1.25 : 1.0;
   const totalPlayerPower = Math.round((playerBasePower + allyBonus) * buffAtkMult);
 
-  // Effective fortress power reflects stone walls, 3 escalating stages & late-game solo coalition pressure
+  // Unified strength display: enemyPower already reflects regional & stronghold scale; add only solo coalition pressure!
   const alliancePressure = getAlliancePressureInfo(state, node);
-  const effectiveEnemyPower = Math.round(
-    (isFortress ? Math.round(enemyPower * 1.38) : enemyPower) * alliancePressure.enemyPowerMult
-  );
+  const effectiveEnemyPower = Math.round(enemyPower * alliancePressure.enemyPowerMult);
 
   const weatherDef = WEATHER_INFO[state.weather || 'acik'];
   const timeDef = TIME_INFO[state.timeOfDay || 'ogle'];
@@ -464,7 +512,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     let idCur = startId;
 
     const stageCount = getStageEnemyCount(stage);
-    const stagePower = Math.max(24, Math.round(enemyPower * stage.enemyPowerScale));
+    const stagePower = Math.max(24, Math.round(effectiveEnemyPower * stage.enemyPowerScale));
 
     // Exact class distribution that ALWAYS sums to stageCount!
     let eArc = 0;
@@ -473,8 +521,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       eArc = 1;
       eCav = 0;
     } else if (stageCount >= 4) {
-      const arcRatio = isFortress ? 0.34 : 0.28;
-      const cavRatio = isFortress ? (stage.index === 0 ? 0.14 : 0.18) : enemyPower >= 60 ? 0.22 : 0.14;
+      const arcRatio = isFortress ? 0.34 : isFinalArmy ? 0.3 : 0.28;
+      const cavRatio = isFinalArmy
+        ? 0.32
+        : isFortress
+          ? stage.index === 0
+            ? 0.14
+            : 0.18
+          : enemyPower >= 60
+            ? 0.22
+            : 0.14;
       eArc = Math.max(1, Math.round(stageCount * arcRatio));
       eCav = stageCount >= 5 ? Math.max(1, Math.round(stageCount * cavRatio)) : Math.round(stageCount * cavRatio);
       if (eArc + eCav >= stageCount) {
@@ -484,12 +540,20 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     const eInf = Math.max(1, stageCount - eArc - eCav);
 
     const eUnitPower = Math.max(7.5, stagePower / Math.max(1, stageCount));
-    const enemyTier: 1 | 2 | 3 = eUnitPower >= 22 || isFortress ? 3 : eUnitPower >= 14 ? 2 : 1;
+    const enemyTier: 1 | 2 | 3 = eUnitPower >= 22 || isThreeStageAssault ? 3 : eUnitPower >= 14 ? 2 : 1;
     const eColor = enemyFaction.primary;
 
-    // Fortress defenders hold stone walls, heavy armor, and elevated ramparts!
-    const fortHpMult = isFortress ? 1.24 + stage.index * 0.08 : 1.0;
-    const fortAtkMult = isFortress ? 1.16 + stage.index * 0.06 : 1.0;
+    // Home-turf stronghold defense bonus (calibrated cleanly with the unified regional power scale)
+    const fortHpMult = isThreeStageAssault
+      ? 1.06 + stage.index * 0.04
+      : node
+        ? 1.04 + stage.index * 0.04
+        : 1.0;
+    const fortAtkMult = isThreeStageAssault
+      ? 1.04 + stage.index * 0.03
+      : node
+        ? 1.02 + stage.index * 0.03
+        : 1.0;
 
     for (let i = 0; i < eInf; i++) {
       const lane = eInf === 1 ? 0.5 : 0.18 + (i / (eInf - 1)) * 0.64;
@@ -755,25 +819,27 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       });
     });
 
-    // 4. Optional Allied Tribe Reinforcements (3 authentic tribe specialists!)
+    // 4. Optional Allied Tribe Reinforcements (3-4 elite tribe specialists scaled to player army power!)
     if (selectedAlly) {
       const tr = state.tribes[selectedAlly];
-      const allyUnitPow = Math.max(15, (tr.allyBonusPower * buffAtkMult) / 3);
-      for (let a = 0; a < 3; a++) {
+      const effAllyPow = getEffectiveAllyBonusPower(state, tr);
+      const allyCountSpawn = effAllyPow >= 260 ? 4 : 3;
+      const allyUnitPow = Math.max(15, (effAllyPow * buffAtkMult) / allyCountSpawn);
+      for (let a = 0; a < allyCountSpawn; a++) {
         const mounted = selectedAlly === 'bozok';
         const ranged = selectedAlly === 'yaylaci';
         const uClass: UnitClass = mounted ? 'cavalry' : ranged ? 'archer' : 'infantry';
-        const lane = 0.24 + a * 0.26;
+        const lane = allyCountSpawn === 4 ? 0.2 + a * 0.2 : 0.24 + a * 0.26;
         const hp = Math.round((86 + allyUnitPow * 7.4) * paceHpMult);
         list.push({
           id: nextId++,
           side: 'ally',
           unitClass: uClass,
-          tier: 2,
+          tier: effAllyPow >= 200 ? 3 : 2,
           x: ranged ? 0.09 : 0.18,
           y: lane,
           laneY: lane,
-          flankSide: a === 0 ? -1 : 1,
+          flankSide: a < allyCountSpawn / 2 ? -1 : 1,
           hp,
           maxHp: hp,
           atk: Math.round((4.8 + allyUnitPow * 0.42) * (ranged ? rangedWeatherMult * 1.15 : mounted ? cavWeatherMult : 1.0)),
@@ -898,9 +964,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     if (!nextStage) return;
 
     sound.playBattleCry();
-    // Tighter fortress attrition (+12% HP, +1 KP) vs camp (+18% HP, +2 KP) so castle sieges stay grueling!
-    const healRatio = isFortress ? 0.12 : 0.18;
-    const kpBonus = isFortress ? 1 : 2;
+    // Balanced 3-stage siege recovery (+16% HP, +1 KP) vs 2-stage camp (+18% HP, +2 KP)
+    const healRatio = isThreeStageAssault ? 0.16 : 0.18;
+    const kpBonus = isThreeStageAssault ? 1 : 2;
 
     const survivors = fightersRef.current
       .filter((f) => f.side !== 'enemy' && f.hp > 0)
@@ -2594,20 +2660,23 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
 
           {readyAllies.length > 0 && (
             <>
-              <div className="section-label">Müttefik Oba Desteği Çağır (+3 Seçkin Savaşçı)</div>
+              <div className="section-label">Müttefik Oba Desteği Çağır (Seçkin Takviye Birliği)</div>
               <div className="ally-row">
-                {readyAllies.map((tr) => (
-                  <button
-                    key={tr.id}
-                    className={`ally-chip ${selectedAlly === tr.id ? 'active' : ''}`}
-                    onClick={() => {
-                      sound.playClick();
-                      setSelectedAlly(selectedAlly === tr.id ? null : tr.id);
-                    }}
-                  >
-                    {tr.name} (+{tr.allyBonusPower} Güç)
-                  </button>
-                ))}
+                {readyAllies.map((tr) => {
+                  const effAlly = getEffectiveAllyBonusPower(state, tr);
+                  return (
+                    <button
+                      key={tr.id}
+                      className={`ally-chip ${selectedAlly === tr.id ? 'active' : ''}`}
+                      onClick={() => {
+                        sound.playClick();
+                        setSelectedAlly(selectedAlly === tr.id ? null : tr.id);
+                      }}
+                    >
+                      {tr.name} (+{effAlly} Güç)
+                    </button>
+                  );
+                })}
               </div>
             </>
           )}
@@ -2626,7 +2695,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
   if (phase === 'stage_clear') {
     const nextStage = assaultStages[stageIdx + 1];
     const survivors = fightersRef.current.filter((f) => f.side !== 'enemy' && f.hp > 0).length;
-    const healPctText = isFortress ? '+%12 Can & +1 KP' : '+%18 Can & +2 KP';
+    const healPctText = isThreeStageAssault ? '+%16 Can & +1 KP' : '+%18 Can & +2 KP';
     return (
       <div className="modal-backdrop">
         <div className="sheet-card rankup-card">

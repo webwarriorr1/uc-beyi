@@ -289,6 +289,7 @@ export interface MapNode {
   lordTitle?: string;
   enemyPower?: number;
   enemyCount?: number;
+  powerModifier?: number; // Dynamic event/sabotage multiplier (e.g. -12% from enemy caravan raid)
   enemyTitle?: string;
   enemyLeaderName?: string;
   isBoss?: boolean;

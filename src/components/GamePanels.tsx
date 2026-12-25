@@ -32,6 +32,7 @@ import {
   getDailyPassiveIncome,
   getDailyUpkeep,
   getDirlikEffects,
+  getEffectiveAllyBonusPower,
   getEffectiveRecruitCost,
   getForgeCost,
   getMaxForgeLevel,
@@ -3514,7 +3515,7 @@ export const DiplomacySheet: React.FC<{
 
                   <div className={`faction-effect-pill tone-${t.relation >= 60 || t.tradePact ? 'good' : 'neutral'}`}>
                     ⚡ {t.relation >= 60
-                      ? `Müttefik: Savaşta çağrılır (+${t.allyBonusPower} Güç) & Dost Devriye`
+                      ? `Müttefik: Savaşta çağrılır (+${getEffectiveAllyBonusPower(state, t)} Güç) & Dost Devriye`
                       : t.tradePact
                         ? `Anlaşmalı: ${pactShort} • -%18 Pazar (60+ Müttefik)`
                         : `25+ Ticaret (${pactShort}) • 60+ Savaş Desteği`}

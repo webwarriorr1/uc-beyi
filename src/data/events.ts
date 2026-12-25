@@ -6,11 +6,20 @@ import {
   MapNode,
   Quest,
   RoamingEntity,
+  TribeState,
   WorldFaction,
   WorldFactionId,
   WorldNewsEntry,
 } from '../types/game';
-import { BUILDINGS, COMPANIONS, EQUIPMENT_CATALOG, getRankDef, getRankIndex, INITIAL_WORLD_FACTIONS } from './worldData';
+import {
+  BUILDINGS,
+  COMPANIONS,
+  DIFFICULTY_DEFS,
+  EQUIPMENT_CATALOG,
+  getRankDef,
+  getRankIndex,
+  INITIAL_WORLD_FACTIONS,
+} from './worldData';
 
 export interface DirlikEffects {
   tier: 'coskulu' | 'dengeli' | 'huzursuz' | 'bozgun';
@@ -245,6 +254,187 @@ export function computeQuickSquadPower(state: GameState): number {
   return Math.round(total * effectiveGlobalMult * lineDepthFactor);
 }
 
+interface NodeStrengthProfile {
+  base: number;
+  anchor?: number;
+  slope?: number;
+  softCap?: number;
+  ratio?: number;
+  baseCount: number;
+  countSlope: number;
+  maxCount: number;
+  tierLabel: 'Kolay' | 'Orta' | 'Zor' | 'Nihai';
+  isSiege3Stage: boolean;
+}
+
+const NODE_STRENGTH_PROFILES: Record<string, NodeStrengthProfile> = {
+  // 1. Harita — Batı Uç Boyu (Kolay / Başlangıç Bölgesi)
+  kizildere_haydut: {
+    base: 75,
+    anchor: 80,
+    slope: 0.28,
+    softCap: 540,
+    baseCount: 6,
+    countSlope: 0.24,
+    maxCount: 11,
+    tierLabel: 'Kolay',
+    isSiege3Stage: false,
+  },
+  // 2. Harita — İç Bozkır & Kervan Hattı (Orta Bölge)
+  sarpkaya_eskiya: {
+    base: 190,
+    anchor: 160,
+    slope: 0.64,
+    softCap: 1520,
+    baseCount: 9,
+    countSlope: 0.3,
+    maxCount: 16,
+    tierLabel: 'Orta',
+    isSiege3Stage: false,
+  },
+  karadag_maden: {
+    base: 280,
+    anchor: 220,
+    slope: 0.78,
+    softCap: 1850,
+    baseCount: 11,
+    countSlope: 0.3,
+    maxCount: 18,
+    tierLabel: 'Orta',
+    isSiege3Stage: false,
+  },
+  // 3. Harita — Marmara & İznik Sınırı (Zor / Nihai Bölge)
+  iznik_hisar: {
+    base: 520,
+    ratio: 1.08,
+    baseCount: 16,
+    countSlope: 0.2,
+    maxCount: 21,
+    tierLabel: 'Zor',
+    isSiege3Stage: true,
+  },
+  demirkapi_kale: {
+    base: 680,
+    ratio: 1.2,
+    baseCount: 18,
+    countSlope: 0.16,
+    maxCount: 22,
+    tierLabel: 'Zor',
+    isSiege3Stage: true,
+  },
+  mogol_karargah: {
+    base: 900,
+    ratio: 1.34,
+    baseCount: 20,
+    countSlope: 0.14,
+    maxCount: 22,
+    tierLabel: 'Nihai',
+    isSiege3Stage: true,
+  },
+};
+
+/**
+ * Single source of truth for an enemy settlement's live effective Power & Defender Count:
+ * Combines 3-region progression floors (Batı Uç: Kolay -> İç Bozkır: Orta -> Kuzey Sınır: Zor/Nihai)
+ * with smooth player-power scaling, caravan sabotage modifiers, and game difficulty.
+ */
+export function getEffectiveNodeStrength(
+  state: GameState,
+  node: MapNode
+): { power: number; count: number; tierLabel: 'Kolay' | 'Orta' | 'Zor' | 'Nihai'; isSiege3Stage: boolean } {
+  const playerPower = computeQuickSquadPower(state);
+  const activePlayerCount = Math.max(
+    1,
+    state.soldiers.filter((s) => !s.isNonCombatant && (s.isHero || s.woundedDays === 0)).length
+  );
+  const diffMult = DIFFICULTY_DEFS[state.difficulty || 'normal']?.enemyPowerMult || 1.0;
+  const eventMod = Math.max(0.72, Math.min(1.25, node.powerModifier ?? 1.0));
+
+  const prof: NodeStrengthProfile =
+    NODE_STRENGTH_PROFILES[node.id] ||
+    (node.regionId === 'kuzey_sinir'
+      ? {
+          base: Math.max(480, node.enemyPower || 520),
+          ratio: node.type === 'mongol' ? 1.3 : 1.12,
+          baseCount: 16,
+          countSlope: 0.18,
+          maxCount: 22,
+          tierLabel: 'Zor',
+          isSiege3Stage: node.type === 'fortress' || node.type === 'mongol',
+        }
+      : node.regionId === 'ic_bozkir'
+        ? {
+            base: Math.max(180, node.enemyPower || 190),
+            anchor: 160,
+            slope: 0.68,
+            softCap: 1600,
+            baseCount: 9,
+            countSlope: 0.28,
+            maxCount: 17,
+            tierLabel: 'Orta',
+            isSiege3Stage: false,
+          }
+        : {
+            base: Math.max(70, node.enemyPower || 75),
+            anchor: 80,
+            slope: 0.28,
+            softCap: 540,
+            baseCount: 6,
+            countSlope: 0.24,
+            maxCount: 11,
+            tierLabel: 'Kolay',
+            isSiege3Stage: false,
+          });
+
+  let rawPower: number;
+  if (prof.ratio !== undefined) {
+    rawPower = Math.max(prof.base, Math.round(playerPower * prof.ratio));
+  } else {
+    const excess = Math.max(0, playerPower - (prof.anchor ?? 80));
+    let linear = prof.base + excess * (prof.slope ?? 0.35);
+    if (prof.softCap && linear > prof.softCap) {
+      linear = prof.softCap + (linear - prof.softCap) * 0.14;
+    }
+    rawPower = Math.round(linear);
+  }
+
+  const power = Math.max(35, Math.round(rawPower * eventMod * diffMult));
+  const extraCount = Math.max(0, activePlayerCount - 4) * prof.countSlope;
+  const count = Math.max(
+    prof.baseCount,
+    Math.min(prof.maxCount, Math.round(prof.baseCount + extraCount))
+  );
+
+  return {
+    power,
+    count,
+    tierLabel: prof.tierLabel,
+    isSiege3Stage: prof.isSiege3Stage,
+  };
+}
+
+/** Scales allied tribe battle support proportionally with player army power so alliances matter at every rank! */
+export function getEffectiveAllyBonusPower(state: GameState, tribe: TribeState): number {
+  const playerPower = computeQuickSquadPower(state);
+  const traitBonus = state.beylikTraits?.includes('birlik_cagrisi') ? 0.04 : 0;
+  const pct = (tribe.id === 'bozok' ? 0.24 : tribe.id === 'kizilkaya' ? 0.19 : 0.15) + traitBonus;
+  return Math.max(tribe.allyBonusPower, Math.round(playerPower * pct));
+}
+
+/** Cleanly derives enemy soldier headcount for roaming patrols, caravans, and raids from power & player squad size. */
+export function estimateEnemyCount(
+  enemyPower: number,
+  playerPower: number,
+  activePlayerCount: number,
+  isElite = false
+): number {
+  if (enemyPower <= 55) return Math.max(4, Math.min(7, Math.round(enemyPower / 10)));
+  const relRatio = Math.max(0.35, Math.min(1.6, enemyPower / Math.max(50, playerPower)));
+  const scaledBySquad = Math.round(activePlayerCount * Math.pow(relRatio, 0.52) + (isElite ? 1 : 0));
+  const powerFloor = enemyPower >= 900 ? 12 : enemyPower >= 400 ? 9 : enemyPower >= 160 ? 7 : 5;
+  return Math.max(powerFloor, Math.min(20, scaledBySquad));
+}
+
 /** Calculates surrender probability (0.05..0.88) smoothly from player-to-enemy power ratio. */
 export function computeSurrenderChance(
   playerPower: number,
@@ -274,10 +464,11 @@ export function computeIntimidateChance(
 
 export function buildPreBattleParley(state: GameState, node: MapNode): DialogueEvent {
   const leader = node.enemyLeaderName || 'Düşman Komutanı';
-  const enemyPow = node.enemyPower || 45;
-  const toll = Math.max(25, Math.round(enemyPow * 0.65));
+  const nodeStrength = getEffectiveNodeStrength(state, node);
+  const enemyPow = nodeStrength.power;
+  const toll = Math.max(25, Math.round(20 + Math.pow(Math.max(15, enemyPow), 0.7) * 2.2));
   const playerPower = computeQuickSquadPower(state);
-  const canIntimidate = state.nam >= enemyPow * 1.15 && !node.isBoss;
+  const canIntimidate = state.nam >= Math.max(140, Math.round(enemyPow * 0.85)) && !node.isBoss;
   const canOfferSurrender = !node.isBoss && playerPower >= enemyPow * 0.85;
   const surrenderChance = computeSurrenderChance(playerPower, enemyPow, false);
   const intimidateChance = computeIntimidateChance(state.nam, playerPower, enemyPow);
@@ -313,8 +504,8 @@ export function buildPreBattleParley(state: GameState, node: MapNode): DialogueE
   const choices: DialogueChoice[] = [
     {
       id: 'fight',
-      label: 'Kılıçları Çekin! (Meydan Savaşı)',
-      hint: `Senin Gücün: ~${playerPower} • Düşman: ${node.enemyPower}`,
+      label: nodeStrength.isSiege3Stage ? 'Kuşatmayı Başlat! (3 Aşamalı)' : 'Kılıçları Çekin! (Meydan Savaşı)',
+      hint: `Senin Gücün: ~${playerPower} • Düşman: ${enemyPow} (${nodeStrength.tierLabel})`,
       tone: 'bold',
       action: 'start_battle',
     },
@@ -374,20 +565,25 @@ export function buildPreBattleParley(state: GameState, node: MapNode): DialogueE
   const activePlayerCount = state.soldiers.filter(
     (s) => !s.isNonCombatant && (s.isHero || s.woundedDays === 0)
   ).length;
-  const estEnemyCount = node.enemyCount || Math.max(4, Math.min(26, Math.round(enemyPow / 12.5)));
+  const estEnemyCount = nodeStrength.count;
 
   return {
     id: `parley_${node.id}_${state.day}`,
     title: `${node.name} — Karşılaşma`,
     speakerName: leader,
-    speakerRole: node.enemyTitle || 'Düşman Komutanı',
+    speakerRole: `${node.enemyTitle || 'Düşman Komutanı'} • ${nodeStrength.tierLabel}`,
     portrait: 'komutan',
     parleyComparison: {
       playerCount: activePlayerCount,
       playerPower,
       enemyCount: estEnemyCount,
       enemyPower: enemyPow,
-      enemyLabel: node.type === 'fortress' ? 'KALE GARNİZONU' : 'DÜŞMAN BİRLİĞİ',
+      enemyLabel:
+        node.type === 'fortress'
+          ? 'KALE GARNİZONU'
+          : node.type === 'mongol'
+            ? 'NİHAİ ORDUGÂH'
+            : 'YERLEŞKE MUHAFIZLARI',
     },
     text: intro,
     choices,
@@ -1120,18 +1316,23 @@ export function buildRoamingWarbandParley(
 
   const rDef = getRankDef(state.rank);
   const rIdx = getRankIndex(state.rank);
+  const activePlayerCount = Math.max(
+    1,
+    state.soldiers.filter((s) => !s.isNonCombatant && (s.isHero || s.woundedDays === 0)).length
+  );
   const surrenderChance = computeSurrenderChance(playerPower, warbandPower, !!entity.isElite);
-  const surrenderAkce = Math.round(28 + warbandPower * 0.48);
-  const surrenderNam = Math.round(7 + warbandPower * 0.1);
+  const surrenderAkce = Math.round(24 + Math.pow(Math.max(15, warbandPower), 0.68) * 1.9);
+  const surrenderNam = Math.round(5 + Math.pow(Math.max(15, warbandPower), 0.56) * 0.72);
+  const estCount = estimateEnemyCount(warbandPower, playerPower, activePlayerCount, !!entity.isElite);
   const skirmishObj = {
     id: `sk_${entity.id}`,
     name: entity.name,
     leaderName: entity.isElite ? 'Alay Komutanı' : 'Çete Başı',
     terrain: regionTerrain as 'bozkir' | 'orman' | 'dag',
     enemyPower: warbandPower,
-    enemyCount: Math.max(4, Math.min(16, Math.round(warbandPower / 15))),
-    rewardAkce: Math.round((entity.isElite ? 75 : 45) + warbandPower * 0.78),
-    rewardNam: Math.round((entity.isElite ? 22 : 14) + warbandPower * 0.22),
+    enemyCount: estCount,
+    rewardAkce: Math.round((entity.isElite ? 65 : 38) + Math.pow(Math.max(15, warbandPower), 0.72) * 2.5),
+    rewardNam: Math.round((entity.isElite ? 16 : 10) + Math.pow(Math.max(15, warbandPower), 0.6) * 1.0),
     roamingId: entity.id,
     isElite: !!entity.isElite,
   };
@@ -1270,10 +1471,6 @@ export function buildRoamingWarbandParley(
       }
     );
   }
-
-  const activePlayerCount = state.soldiers.filter(
-    (s) => !s.isNonCombatant && (s.isHero || s.woundedDays === 0)
-  ).length;
 
   return {
     id: `roam_war_${entity.id}`,

@@ -34,7 +34,10 @@ import {
   buildPreBattleParley,
   buildQuestCompletionDialogue,
   computeQuickSquadPower,
+  estimateEnemyCount,
   getDirlikEffects,
+  getEffectiveAllyBonusPower,
+  getEffectiveNodeStrength,
   getWorldFactionEffects,
   rollDivanPetition,
   rollTurningPointEvent,
@@ -467,14 +470,44 @@ export function spawnRegionWarbands(
 
     const src = makeElite ? eliteTmpl : tmpl;
     let power = Math.round(src.minP + Math.random() * (src.maxP - src.minP));
-    if (makeElite && playerPower > 0) {
-      // Stronger/matched challengers that actively hunt or test the player!
-      const targetBand = Math.round(playerPower * (1.08 + Math.random() * 0.36));
-      power = Math.max(src.minP, Math.round(power * 0.4 + targetBand * 0.6));
-    } else if (!makeElite && playerPower > 0 && needed % 2 === 0) {
-      // Weaker scout/bandit bands that will flee when the player approaches!
-      const scoutBand = Math.round(playerPower * (0.55 + Math.random() * 0.25));
-      power = Math.max(22, Math.round(power * 0.55 + scoutBand * 0.45));
+    if (playerPower > 0) {
+      // 3-Region Kolay -> Orta -> Zor patrol scaling (always strictly below local strongholds!)
+      const regionTier =
+        regionId === 'bati_uc'
+          ? {
+              normMin: 30,
+              normRatio: 0.2 + Math.random() * 0.12,
+              normCap: 370,
+              eliteMin: 52,
+              eliteRatio: 0.3 + Math.random() * 0.12,
+              eliteCap: 460,
+            }
+          : regionId === 'ic_bozkir'
+            ? {
+                normMin: 82,
+                normRatio: 0.46 + Math.random() * 0.16,
+                normCap: 920,
+                eliteMin: 135,
+                eliteRatio: 0.64 + Math.random() * 0.15,
+                eliteCap: 1180,
+              }
+            : {
+                normMin: 165,
+                normRatio: 0.72 + Math.random() * 0.15,
+                normCap: 99999,
+                eliteMin: 260,
+                eliteRatio: 0.88 + Math.random() * 0.13,
+                eliteCap: 99999,
+              };
+
+      if (makeElite) {
+        const scaled = Math.round(playerPower * regionTier.eliteRatio);
+        power = Math.min(regionTier.eliteCap, Math.max(regionTier.eliteMin, Math.round(power * 0.2 + scaled * 0.8)));
+      } else {
+        const scoutMult = needed % 2 === 0 ? 0.82 : 1.0;
+        const scaled = Math.round(playerPower * regionTier.normRatio * scoutMult);
+        power = Math.min(regionTier.normCap, Math.max(regionTier.normMin, Math.round(power * 0.25 + scaled * 0.75)));
+      }
     }
 
     list.push({
@@ -563,7 +596,17 @@ export function spawnRegionWarbands(
     const otherEnemies = enemyNodes.filter((n) => n.id !== srcEnemy.id);
     const destPool = otherEnemies.length > 0 ? otherEnemies : regionNodes.filter((n) => n.id !== srcEnemy.id);
     const destNode = destPool[Math.floor(Math.random() * destPool.length)];
-    const ecPower = Math.round(ecTmpl.minP + Math.random() * (ecTmpl.maxP - ecTmpl.minP));
+    const rawEcPower = Math.round(ecTmpl.minP + Math.random() * (ecTmpl.maxP - ecTmpl.minP));
+    const ecRegionCfg =
+      regionId === 'bati_uc'
+        ? { ratio: 0.22 + Math.random() * 0.1, cap: 390 }
+        : regionId === 'ic_bozkir'
+          ? { ratio: 0.48 + Math.random() * 0.14, cap: 950 }
+          : { ratio: 0.7 + Math.random() * 0.15, cap: 99999 };
+    const ecPower = Math.min(
+      ecRegionCfg.cap,
+      Math.max(ecTmpl.minP, Math.round(rawEcPower * 0.25 + playerPower * ecRegionCfg.ratio * 0.75))
+    );
     list.push({
       id: `roam_ecar_${regionId}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       kind: 'caravan',
@@ -587,11 +630,15 @@ export function spawnRegionWarbands(
     (Object.keys(tribes) as TribeId[]).forEach((tid) => {
       const tr = tribes[tid];
       if (tr.regionId === regionId && tr.relation >= 60) {
+        const scaledAllyPatrol = Math.max(
+          Math.round(tr.allyBonusPower + rIdx * 14),
+          Math.round(playerPower * (regionId === 'kuzey_sinir' ? 0.68 : regionId === 'ic_bozkir' ? 0.52 : 0.34))
+        );
         desiredAllies.push({
           key: `tribe_${tid}`,
           name: `${tr.name.replace(' Obası', '')} Müttefik Devriyesi`,
           originNodeId: tr.nodeId,
-          power: Math.round(tr.allyBonusPower + rIdx * 14),
+          power: scaledAllyPatrol,
           tribeId: tid,
         });
       }
@@ -830,6 +877,27 @@ export function loadGame(): GameState | null {
     const parsed = JSON.parse(raw) as GameState;
     if (!parsed || !Array.isArray(parsed.nodes) || !parsed.activeRegionId) return null;
     if (!parsed.weather) parsed.weather = rollWeatherForSeason(parsed.season || 'ilkbahar');
+    // Harmonize any pre-v4.7.0 roaming enemy patrols to the new 3-region Kolay -> Orta -> Zor ceilings
+    if (Array.isArray(parsed.roamingEntities) && parsed.roamingEntities.length > 0) {
+      const pPow = computeQuickSquadPower(parsed);
+      parsed.roamingEntities = parsed.roamingEntities.map((re) => {
+        if (re.faction === 'ally' || (re.kind === 'caravan' && re.faction !== 'enemy')) return re;
+        const maxCap =
+          re.regionId === 'bati_uc'
+            ? re.isElite
+              ? 460
+              : 380
+            : re.regionId === 'ic_bozkir'
+              ? re.isElite
+                ? 1180
+                : 940
+              : Math.max(480, Math.round(pPow * (re.isElite ? 1.02 : 0.88)));
+        if (re.power > maxCap) {
+          return { ...re, power: maxCap };
+        }
+        return re;
+      });
+    }
     return parsed;
   } catch {
     return null;
@@ -1787,9 +1855,12 @@ export function advanceDay(state: GameState, phases = 1): GameState {
         const gLv = target.garrisonLevel || 0;
         const gMult = gLv > 0 ? GARRISON_SPECS[gLv - 1].raidMult : 1.0;
         const balabanGovMult = target.governorId === 'balaban' ? 0.72 : 1.0;
-        const rankScale = getRankIndex(next.rank) * 24;
-        const soloMult = soloCoalitionRaid ? 1.2 : 1.0;
-        const rawRaidPower = Math.round(((target.enemyPower || 55) * 0.8 + rankScale) * gMult * balabanGovMult * soloMult);
+        const soloMult = soloCoalitionRaid ? 1.18 : 1.0;
+        const effTargetPow = getEffectiveNodeStrength(next, target).power;
+        const rawRaidPower = Math.max(
+          42,
+          Math.round(effTargetPow * 0.64 * gMult * balabanGovMult * soloMult)
+        );
         const garrisonDefPower = getNodeGarrisonDefensePower(target);
         const stationedCount = (target.garrisonSoldiers || []).length;
 
@@ -2221,7 +2292,8 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
 
   if (choice.action === 'pay_toll' && dialogue.battleNodeId) {
     const node = next.nodes.find((n) => n.id === dialogue.battleNodeId);
-    const toll = Math.max(25, Math.round((node?.enemyPower || 45) * 0.65));
+    const effPow = node ? getEffectiveNodeStrength(next, node).power : 45;
+    const toll = Math.max(25, Math.round(20 + Math.pow(Math.max(15, effPow), 0.7) * 2.2));
     next.akce = Math.max(0, next.akce - toll);
     next.moral = Math.max(10, next.moral - 5);
     next.currentNodeId = next.previousNodeId;
@@ -2348,7 +2420,11 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
             if (targetStronghold) {
               next.nodes = next.nodes.map((n) =>
                 n.id === targetStronghold.id
-                  ? { ...n, enemyPower: Math.max(28, Math.round((n.enemyPower || 60) * 0.88)) }
+                  ? {
+                      ...n,
+                      enemyPower: Math.max(28, Math.round((n.enemyPower || 60) * 0.88)),
+                      powerModifier: Math.max(0.72, Number(((n.powerModifier ?? 1) * 0.88).toFixed(3))),
+                    }
                   : n
               );
               extraNote += `\n🏴 ${targetStronghold.name} ikmal hattı kesildi (-%12 Düşman Gücü)!`;
@@ -2426,7 +2502,8 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
         (next.equipped.armor?.defBonus || 0) * 0.6 +
         next.buildings.demirci * 3 +
         Math.random() * 14;
-      const enemyBossScore = (node.enemyPower || 45) * 0.42 + Math.random() * 12;
+      const effPow = getEffectiveNodeStrength(next, node).power;
+      const enemyBossScore = Math.pow(Math.max(20, effPow), 0.56) * 2.1 + Math.random() * 12;
 
       if (heroScore >= enemyBossScore) {
         next.nodes = next.nodes.map((n) =>
@@ -2615,7 +2692,13 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
       const dn = next.nodes.find((n) => n.id === e.disruptNodeId && n.controlledBy === 'enemy');
       if (dn) {
         next.nodes = next.nodes.map((n) =>
-          n.id === dn.id ? { ...n, enemyPower: Math.max(28, Math.round((n.enemyPower || 60) * 0.88)) } : n
+          n.id === dn.id
+            ? {
+                ...n,
+                enemyPower: Math.max(28, Math.round((n.enemyPower || 60) * 0.88)),
+                powerModifier: Math.max(0.72, Number(((n.powerModifier ?? 1) * 0.88).toFixed(3))),
+              }
+            : n
         );
       }
     }
@@ -2673,7 +2756,11 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
       const mult = Math.max(0.6, 1 - e.weakenEnemyNodes.pct);
       next.nodes = next.nodes.map((n) =>
         idSet.has(n.id) && n.controlledBy === 'enemy'
-          ? { ...n, enemyPower: Math.max(30, Math.round((n.enemyPower || 60) * mult)) }
+          ? {
+              ...n,
+              enemyPower: Math.max(30, Math.round((n.enemyPower || 60) * mult)),
+              powerModifier: Math.max(0.72, Number(((n.powerModifier ?? 1) * mult).toFixed(3))),
+            }
           : n
       );
     }
@@ -3115,9 +3202,9 @@ function computeDynamicBattleRewards(params: {
   };
   const tw = typeWeights[enemyType];
 
-  // 3. Base value driven by actual enemy power & headcount (not flat constants!)
-  const powerBaseAkce = 16 + enemyPower * 0.62 + enemyCount * 2.4;
-  const powerBaseNam = 4 + Math.pow(Math.max(15, enemyPower), 0.78) * 0.48 + enemyCount * 0.45;
+  // 3. Base value driven by actual enemy power & headcount (sublinear taper so high-power late strongholds never inflate economy!)
+  const powerBaseAkce = 16 + Math.pow(Math.max(15, enemyPower), 0.72) * 3.1 + enemyCount * 2.2;
+  const powerBaseNam = 4 + Math.pow(Math.max(15, enemyPower), 0.62) * 1.15 + enemyCount * 0.4;
   const blendedAkce = baseAkceHint ? powerBaseAkce * 0.68 + baseAkceHint * 0.32 : powerBaseAkce;
   const blendedNam = baseNamHint ? powerBaseNam * 0.72 + baseNamHint * 0.28 : powerBaseNam;
 
@@ -3217,7 +3304,10 @@ export function resolveBattleOutcome(
         }
       }
       const dirlikXpMult = getDirlikEffects(next.moral).xpMult;
-      const gainedXp = Math.round((26 + Math.round((node.enemyPower || 45) * 0.16)) * dirlikXpMult);
+      const effNodeStrForXp = getEffectiveNodeStrength(state, node);
+      const gainedXp = Math.round(
+        (24 + Math.round(Math.pow(Math.max(15, effNodeStrForXp.power), 0.58) * 1.45)) * dirlikXpMult
+      );
       survivors.push({
         ...s,
         hp: Math.max(14, newHp),
@@ -3229,8 +3319,9 @@ export function resolveBattleOutcome(
 
     const resultTier = computeBattleResultTier('victory', playerHpRemainingRatio, killedNames.length, stats);
     const rew = node.captureReward || { akce: 80, azik: 10, demir: 3, kereste: 4, nam: 28 };
-    const enemyPow = node.enemyPower || 55;
-    const enemyCnt = node.enemyCount || Math.max(5, Math.round(enemyPow / 12.5));
+    const effNodeStr = getEffectiveNodeStrength(state, node);
+    const enemyPow = effNodeStr.power;
+    const enemyCnt = effNodeStr.count;
     const enemyType: 'bandit' | 'fortress' | 'mongol' | 'boss' = node.isBoss
       ? 'boss'
       : node.type === 'mongol'
@@ -4147,7 +4238,9 @@ export function resolveSkirmishOutcome(
       survivors.push({
         ...s,
         hp: Math.max(16, newHp),
-        xp: s.xp + Math.round((24 + Math.round(sk.enemyPower * 0.14)) * skDirlikXp),
+        xp:
+          s.xp +
+          Math.round((22 + Math.round(Math.pow(Math.max(15, sk.enemyPower), 0.56) * 1.35)) * skDirlikXp),
         kills: s.kills + (Math.random() < 0.55 ? 1 : 0),
       });
     }
@@ -4208,7 +4301,11 @@ export function resolveSkirmishOutcome(
           disruptedStrongholdName = targetStronghold.name;
           next.nodes = next.nodes.map((n) =>
             n.id === targetStronghold.id
-              ? { ...n, enemyPower: Math.max(28, Math.round((n.enemyPower || 60) * 0.88)) }
+              ? {
+                  ...n,
+                  enemyPower: Math.max(28, Math.round((n.enemyPower || 60) * 0.88)),
+                  powerModifier: Math.max(0.72, Number(((n.powerModifier ?? 1) * 0.88).toFixed(3))),
+                }
               : n
           );
           next.logs = addLog(
@@ -4987,7 +5084,7 @@ export function getTacticalGuidance(state: GameState): {
             actionType: 'anatolia',
           };
         }
-        const neededPower = target.enemyPower || 60;
+        const neededPower = getEffectiveNodeStrength(state, target).power;
         const cap = getSquadCap(state);
         if (power < neededPower * 0.88) {
           if (state.soldiers.length < cap && state.akce >= 40) {
@@ -5047,4 +5144,11 @@ export function getTacticalGuidance(state: GameState): {
   };
 }
 
-export { computeQuickSquadPower, getDirlikEffects, getWorldFactionEffects };
+export {
+  computeQuickSquadPower,
+  estimateEnemyCount,
+  getDirlikEffects,
+  getEffectiveAllyBonusPower,
+  getEffectiveNodeStrength,
+  getWorldFactionEffects,
+};
