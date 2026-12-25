@@ -35,11 +35,14 @@ import {
   getEffectiveRecruitCost,
   getForgeCost,
   getMaxForgeLevel,
+  getNodeGarrisonCap,
+  getNodeGarrisonDefensePower,
   getObaStageName,
   getPromotableSoldiersCount,
   getRankedRecruitChance,
   getRecruitCost,
   getRelationLabel,
+  getSettlementRecruitQuota,
   getSquadCap,
   getTotalObaLevel,
   getWorldFactionEffects,
@@ -75,17 +78,49 @@ export const DialogueModal: React.FC<{
   const isDivanScene =
     dlg.sceneKind === 'divan' || dlg.id.startsWith('divan_') || dlg.id.startsWith('tp_');
 
+  if (isDivanScene) {
+    return (
+      <div className="divan-fullscreen-overlay">
+        <DivanSceneCanvas
+          state={state}
+          speakerName={dlg.speakerName}
+          speakerRole={dlg.speakerRole}
+          guestTag={dlg.divanGuestTag}
+          fullscreen
+        />
+        <div className="divan-fullscreen-panel">
+          <div className="dlg-top">
+            <img src={PORTRAIT_PATHS[dlg.portrait]} alt={dlg.speakerName} className="dlg-portrait" />
+            <div className="dlg-meta">
+              <div className="eyebrow">{dlg.title}</div>
+              <h3>{dlg.speakerName}</h3>
+              <span className="dlg-role">{dlg.speakerRole}</span>
+            </div>
+            <span className="sheet-akce-pill" title="Güncel Akçe">🪙 {state.akce}</span>
+          </div>
+          <p className="dlg-text">{dlg.text}</p>
+          <div className="dlg-choices">
+            {dlg.choices.map((c) => (
+              <button
+                key={c.id}
+                disabled={c.disabled}
+                className={`choice-btn tone-${c.tone || 'neutral'}`}
+                onClick={() => onChoice(c)}
+              >
+                <span className="choice-label">{c.label}</span>
+                {c.hint && <span className="choice-hint">{c.hint}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="modal-backdrop">
-      <div className={`sheet-card dialogue-card ${isDivanScene ? 'is-divan-modal' : ''}`}>
-        {isDivanScene ? (
-          <DivanSceneCanvas
-            state={state}
-            speakerName={dlg.speakerName}
-            speakerRole={dlg.speakerRole}
-            guestTag={dlg.divanGuestTag}
-          />
-        ) : dlg.eventVisual ? (
+      <div className="sheet-card dialogue-card">
+        {dlg.eventVisual ? (
           <EventSceneCanvas kind={dlg.eventVisual} caption={dlg.title} />
         ) : null}
 
@@ -122,25 +157,35 @@ export const DivanDecisionModal: React.FC<{
   decision: NonNullable<GameState['lastDivanDecision']>;
   onClose: () => void;
 }> = ({ decision, onClose }) => {
+  const isAdverse = !!decision.isAdverse;
   useEffect(() => {
-    sound.playBuildComplete();
-    const timer = window.setTimeout(() => {
-      sound.playVictory();
-    }, 220);
-    return () => window.clearTimeout(timer);
-  }, [decision.id]);
+    if (isAdverse) {
+      sound.playDefeat();
+    } else {
+      sound.playBuildComplete();
+      const timer = window.setTimeout(() => {
+        sound.playVictory();
+      }, 220);
+      return () => window.clearTimeout(timer);
+    }
+  }, [decision.id, isAdverse]);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="sheet-card divan-decision-card" onClick={(e) => e.stopPropagation()}>
+      <div
+        className={`sheet-card divan-decision-card ${isAdverse ? 'is-adverse' : ''}`}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="wax-seal-wrap">
-          <div className="wax-seal-badge">
-            <span className="wax-seal-icon">📜</span>
+          <div className={`wax-seal-badge ${isAdverse ? 'adverse' : ''}`}>
+            <span className="wax-seal-icon">{isAdverse ? '⚠️' : '📜'}</span>
           </div>
         </div>
 
         <div className="divan-decision-head">
-          <div className="eyebrow">BEY OTAĞI FERMANI MÜHÜRLENDİ</div>
+          <div className="eyebrow">
+            {isAdverse ? 'OTAĞ KARARI ALEYHTE SONUÇLANDI!' : 'BEY OTAĞI FERMANI MÜHÜRLENDİ'}
+          </div>
           <h2>{decision.title}</h2>
           <div className="divan-decision-choice-tag">⚖️ {decision.choiceLabel}</div>
         </div>
@@ -168,7 +213,7 @@ export const DivanDecisionModal: React.FC<{
             onClose();
           }}
         >
-          ⚔️ Ferman Yerine Getirilsin!
+          {isAdverse ? '🛡️ Tedbir Al & Devam Et' : '⚔️ Ferman Yerine Getirilsin!'}
         </button>
       </div>
     </div>
@@ -1284,7 +1329,7 @@ const BuildingArtwork: React.FC<{ id: BuildingId; level: number; underConstructi
   );
 };
 
-/* ---------- 2B. BEY OTAĞI — DİVAN, FERMANLAR & MÜHÜRLER ---------- */
+/* ---------- 2B. BEY OTAĞI — FULLSCREEN DİVAN, FERMANLAR & MÜHÜRLER ---------- */
 export const DivanHallSheet: React.FC<{
   state: GameState;
   onConveneDivan: () => void;
@@ -1299,8 +1344,19 @@ export const DivanHallSheet: React.FC<{
       : null;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="sheet-card tall divan-hall-card" onClick={(e) => e.stopPropagation()}>
+    <div className="divan-fullscreen-overlay">
+      <DivanSceneCanvas
+        state={state}
+        speakerName={pending ? pending.speakerName : state.playerName}
+        speakerRole={pending ? pending.speakerRole : curRankDef.title}
+        guestTag={
+          pending
+            ? pending.divanGuestTag || `📜 ${pending.speakerName} OTAĞDA BEKLİYOR`
+            : `🏛️ ${curRankDef.title.toLocaleUpperCase('tr-TR')} BEY OTAĞI`
+        }
+        fullscreen
+      />
+      <div className="divan-fullscreen-panel divan-hall-fullscreen-panel">
         <div className="sheet-header">
           <div>
             <div className="eyebrow">
@@ -1316,14 +1372,8 @@ export const DivanHallSheet: React.FC<{
 
         <div className="scroll-list">
           {pending ? (
-            <div className="item-card ready-card hero-card divan-hall-preview">
-              <DivanSceneCanvas
-                state={state}
-                speakerName={pending.speakerName}
-                speakerRole={pending.speakerRole}
-                guestTag={pending.divanGuestTag}
-              />
-              <div className="item-head" style={{ marginTop: 10 }}>
+            <div className="item-card ready-card hero-card">
+              <div className="item-head">
                 <div className="item-title">
                   <span className="emoji">{pending.id.startsWith('tp_') ? '✨' : '📜'}</span>
                   <div>
@@ -1336,7 +1386,7 @@ export const DivanHallSheet: React.FC<{
                 </div>
               </div>
               <small style={{ color: '#86efac', fontSize: 11.5, display: 'block', margin: '6px 0 8px' }}>
-                🏛️ Kendi otağında divan toplama prestiji: <strong>+10 Nam, +5 Dirlik</strong> + ferman/mühür kararları!
+                🏛️ Kendi otağında divan toplama prestiji: <strong>+10 Nam, +5 Dirlik</strong> • Kararların risk ve sonuçlarını dikkatle tart!
               </small>
               <button className="btn-primary full" onClick={onConveneDivan}>
                 📜 Divanı Topla & Karar Ver!
@@ -1350,7 +1400,7 @@ export const DivanHallSheet: React.FC<{
                   <div>
                     <strong>Otağ Şu An Sakin</strong>
                     <small>
-                      Yeni elçiler, beylik dönüm noktaları veya büyük kararlar geldiğinde burada otağ divanını toplayabilirsin.
+                      Ocak tütüyor, tuğlar dalgalanıyor. Yeni elçiler veya beylik dönüm noktaları ulaştığında burada divan toplanır.
                     </small>
                   </div>
                 </div>
@@ -1804,6 +1854,8 @@ export const StrongholdManageSheet: React.FC<{
   node: MapNode;
   onUpgradeGarrison: (nodeId: string) => void;
   onAssignGovernor: (nodeId: string, cid: CompanionId | null) => void;
+  onStationSoldier: (nodeId: string, soldierId: string) => void;
+  onWithdrawSoldier: (nodeId: string, soldierId: string) => void;
   onRestHere: (nodeId: string) => void;
   onRecruitHere: (role: SoldierRole) => void;
   onClose: () => void;
@@ -1812,18 +1864,21 @@ export const StrongholdManageSheet: React.FC<{
   node,
   onUpgradeGarrison,
   onAssignGovernor,
+  onStationSoldier,
+  onWithdrawSoldier,
   onRestHere,
   onRecruitHere,
   onClose,
 }) => {
   const [recruitMsg, setRecruitMsg] = useState<string | null>(null);
   const gLv = node.garrisonLevel || 0;
-  const nextG = gLv < GARRISON_SPECS.length ? GARRISON_SPECS[gLv] : null;
+  const gBuild = node.garrisonConstruction || null;
+  const nextG = !gBuild && gLv < GARRISON_SPECS.length ? GARRISON_SPECS[gLv] : null;
   const disc = state.companions?.includes('balaban') ? 0.85 : 1.0;
   const gAkce = nextG ? Math.round(nextG.akce * disc) : 0;
   const gKer = nextG ? Math.max(1, Math.round(nextG.kereste * disc)) : 0;
   const gDem = nextG ? Math.max(1, Math.round(nextG.demir * disc)) : 0;
-  const canUp = !!nextG && state.akce >= gAkce && state.kereste >= gKer && state.demir >= gDem;
+  const canUp = !!nextG && !gBuild && state.akce >= gAkce && state.kereste >= gKer && state.demir >= gDem;
   const curGov = node.governorId ? COMPANIONS[node.governorId] : null;
   const myComps = state.companions || [];
   const cap = getSquadCap(state);
@@ -1831,6 +1886,25 @@ export const StrongholdManageSheet: React.FC<{
   const baseTax = (node.dailyIncome?.akce || 0) + (gLv > 0 ? GARRISON_SPECS[gLv - 1].dailyTax : 0);
   const totalTax = Math.round(baseTax * govTaxMult);
   const localRoles: SoldierRole[] = node.type === 'fortress' ? ['acemi', 'alp', 'kemankes'] : ['acemi', 'alp'];
+  const stationed = node.garrisonSoldiers || [];
+  const garrisonCap = getNodeGarrisonCap(node);
+  const defensePower = getNodeGarrisonDefensePower(node);
+  const recruitQuota = getSettlementRecruitQuota(state, node.id);
+
+  // Regular squad soldiers eligible to be stationed (grouped by role for quick 1-tap garrisoning)
+  const stationableByRole = (['acemi', 'alp', 'kemankes', 'usta_kemankes', 'akinci', 'sipahi', 'bolukbasi'] as SoldierRole[])
+    .map((rid) => {
+      const list = state.soldiers.filter((s) => s.role === rid && !s.isHero && !s.isCompanion && !s.isNonCombatant);
+      return { role: rid, list };
+    })
+    .filter((g) => g.list.length > 0);
+
+  const stationedByRole = (['acemi', 'alp', 'kemankes', 'usta_kemankes', 'akinci', 'sipahi', 'bolukbasi'] as SoldierRole[])
+    .map((rid) => {
+      const list = stationed.filter((s) => s.role === rid);
+      return { role: rid, list };
+    })
+    .filter((g) => g.list.length > 0);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -1863,43 +1937,122 @@ export const StrongholdManageSheet: React.FC<{
             </strong>
           </div>
           <div>
-            <span>Garnizon Gücü</span>
-            <strong>🏰 Sv. {gLv}/3</strong>
+            <span>Savunma Gücü</span>
+            <strong>🛡️ {defensePower} (🏰Sv.{gLv} • {stationed.length}/{garrisonCap} er)</strong>
           </div>
         </div>
 
         <div className="scroll-list">
-          {/* 1. Garrison Fortification */}
+          {/* 1. Garrison Fortification (Multi-day construction!) */}
           <div className="item-card hero-card">
             <div className="item-head">
               <div className="item-title">
-                <BuildingArtwork id="sur" level={gLv} />
+                <BuildingArtwork id="sur" level={gLv} underConstruction={!!gBuild} />
                 <div>
                   <strong>Garnizon & Tahkimat (Sv. {gLv}/3)</strong>
                   <small>
                     {gLv > 0
-                      ? `${GARRISON_SPECS[gLv - 1].title} • +${GARRISON_SPECS[gLv - 1].dailyTax}🪙/gün`
-                      : 'Henüz garnizon tahkimatı kurulmadı'}
+                      ? `${GARRISON_SPECS[gLv - 1].title} • +${GARRISON_SPECS[gLv - 1].dailyTax}🪙/gün • Kapasite ${garrisonCap} er`
+                      : `Henüz tahkimat kurulmadı • Kapasite ${garrisonCap} er`}
                   </small>
                 </div>
               </div>
-              {nextG ? (
+              {gBuild ? (
+                <span className="lv-pill">⏳ {gBuild.daysRemaining}g</span>
+              ) : nextG ? (
                 <button className="btn-sm primary" disabled={!canUp} onClick={() => onUpgradeGarrison(node.id)}>
-                  Yükselt
+                  İnşa ({nextG.buildDays}g)
                 </button>
               ) : (
                 <span className="lv-pill done-text">Azami ✓</span>
               )}
             </div>
-            {nextG && (
+            {gBuild ? (
+              <div className="build-progress-box" style={{ marginTop: 6 }}>
+                <div className="build-prog-row">
+                  <span>🔨 İnşa Ediliyor: <strong>{gBuild.title} (Sv.{gBuild.targetLevel})</strong></span>
+                  <strong className="pos">⏳ {gBuild.daysRemaining}/{gBuild.totalDays} gün kaldı</strong>
+                </div>
+                <div className="bar-track">
+                  <div
+                    className="bar-fill xp"
+                    style={{
+                      width: `${Math.max(12, Math.round(((gBuild.totalDays - gBuild.daysRemaining) / Math.max(1, gBuild.totalDays)) * 100))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            ) : nextG ? (
               <div className="item-foot">
                 <div className="cost-row">
                   <span className={state.akce < gAkce ? 'lack' : ''}>🪙 {gAkce}</span>
                   <span className={state.kereste < gKer ? 'lack' : ''}>🪵 {gKer}</span>
                   <span className={state.demir < gDem ? 'lack' : ''}>⛓️ {gDem}</span>
+                  <span className="days-chip">⏳ {nextG.buildDays}g</span>
                 </div>
-                <small style={{ color: '#fde68a' }}>+{nextG.dailyTax}🪙/gün • Baskın direnci</small>
+                <small style={{ color: '#fde68a' }}>+{nextG.dailyTax}🪙/gün • +3 er yuvası</small>
               </div>
+            ) : null}
+          </div>
+
+          {/* 1B. Station / Withdraw Garrison Soldiers (Real Defense Impact!) */}
+          <div className="item-card">
+            <div className="item-head">
+              <div>
+                <strong>🛡️ Garnizon Birliği ({stationed.length}/{garrisonCap} Asker)</strong>
+                <small>
+                  Buraya bıraktığın askerler yerleşkenin savunma gücünü doğrudan artırır (Şu an: <strong>🛡️ {defensePower}</strong>) ve düşman baskınlarını kırar!
+                </small>
+              </div>
+            </div>
+
+            {stationedByRole.length > 0 ? (
+              <div className="garrison-troop-grid">
+                {stationedByRole.map(({ role, list }) => {
+                  const def = SOLDIER_ROLES[role];
+                  const meta = getUnitTypeMeta(role);
+                  return (
+                    <div key={`st_${role}`} className="garrison-troop-chip stationed">
+                      <span>{meta.icon} <strong>{def.name} ×{list.length}</strong></span>
+                      <button
+                        className="btn-sm secondary"
+                        disabled={state.soldiers.length >= cap}
+                        onClick={() => onWithdrawSoldier(node.id, list[0].id)}
+                      >
+                        {state.soldiers.length >= cap ? 'Bölük Dolu' : '← Geri Al'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <small style={{ color: '#a8a29e', display: 'block', marginTop: 6 }}>
+                Henüz bu yerleşkeye asker bırakılmadı — aşağıdan bölüğünden asker bırakabilirsin.
+              </small>
+            )}
+
+            {stationableByRole.length > 0 && (
+              <>
+                <div className="section-mini-title" style={{ marginTop: 8 }}>Bölüğünden Asker Bırak ({state.soldiers.length}/{cap})</div>
+                <div className="garrison-troop-grid">
+                  {stationableByRole.map(({ role, list }) => {
+                    const def = SOLDIER_ROLES[role];
+                    const meta = getUnitTypeMeta(role);
+                    return (
+                      <div key={`lv_${role}`} className="garrison-troop-chip">
+                        <span>{meta.icon} {def.name} (Sende: {list.length})</span>
+                        <button
+                          className="btn-sm primary"
+                          disabled={stationed.length >= garrisonCap}
+                          onClick={() => onStationSoldier(node.id, list[0].id)}
+                        >
+                          {stationed.length >= garrisonCap ? 'Garnizon Dolu' : 'Bırak →'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
             )}
           </div>
 
@@ -1910,7 +2063,7 @@ export const StrongholdManageSheet: React.FC<{
                 <strong>👑 Yerleşke Valisi</strong>
                 <small>
                   {curGov
-                    ? `${curGov.name} — ${curGov.id === 'yunus' ? '+%35 Vergi Geliri' : curGov.id === 'balaban' ? 'Kale Baskın Savunması' : 'Düzen & Dirlik'}`
+                    ? `${curGov.name} — ${curGov.id === 'yunus' ? '+%35 Vergi Geliri' : curGov.id === 'balaban' ? 'Kale Baskın Savunması (+28 Güç)' : 'Düzen & Dirlik (+12 Güç)'}`
                     : 'Henüz vali atanmadı'}
                 </small>
               </div>
@@ -1945,12 +2098,16 @@ export const StrongholdManageSheet: React.FC<{
             </div>
           </div>
 
-          {/* 4. Local Garrison Recruits */}
+          {/* 4. Local Garrison Recruits (With Settlement Cooldown!) */}
           <div className="item-card">
             <div className="item-head">
               <div>
                 <strong>🛡️ Yerel Gönüllü Topla ({state.soldiers.length}/{cap})</strong>
-                <small>Fethettiğin topraklardan yerel asker toplayabilirsin (En sadık erler kendi obandadır)</small>
+                <small>
+                  {recruitQuota.onCooldown
+                    ? `⏳ Yeni gönüllüler için ${recruitQuota.daysUntilReset} oyun günü bekle`
+                    : `Bu yerleşkede kalan kontenjan: ${recruitQuota.remaining}/${recruitQuota.maxBatch} asker`}
+                </small>
               </div>
             </div>
             {recruitMsg && <div className="res-highlight good feedback-pop" style={{ marginTop: 6 }}>{recruitMsg}</div>}
@@ -1964,14 +2121,16 @@ export const StrongholdManageSheet: React.FC<{
                   <button
                     key={rid}
                     className="btn-sm primary"
-                    disabled={full || locked || state.akce < def.recruitCost}
+                    disabled={full || locked || recruitQuota.onCooldown || state.akce < def.recruitCost}
                     onClick={() => {
                       onRecruitHere(rid);
                       setRecruitMsg(`✓ +1 ${def.name} yerleşkenden birliğe katıldı!`);
                       window.setTimeout(() => setRecruitMsg(null), 2200);
                     }}
                   >
-                    {meta.icon} {def.name} ({def.recruitCost}🪙)
+                    {recruitQuota.onCooldown
+                      ? `⏳ ${recruitQuota.daysUntilReset}g Bekle`
+                      : `${meta.icon} ${def.name} (${def.recruitCost}🪙)`}
                   </button>
                 );
               })}
@@ -2025,6 +2184,28 @@ export const SquadSheet: React.FC<{
   const nextRank = RANKS[rankIdx + 1];
   const myCompanions = state.companions || ['turgut'];
   const promotableCount = getPromotableSoldiersCount(state);
+  const heroIsMounted = curRank.mapMounted || !!state.equipped.mount;
+  const classCounts = state.soldiers.reduce(
+    (acc, s) => {
+      if (s.isNonCombatant) {
+        acc.support += 1;
+        return acc;
+      }
+      if (s.isHero || s.role === 'bey') {
+        if (heroIsMounted) acc.cav += 1;
+        else acc.inf += 1;
+      } else if (s.role === 'kemankes' || s.role === 'usta_kemankes') {
+        acc.arc += 1;
+      } else if (s.role === 'akinci' || s.role === 'sipahi') {
+        acc.cav += 1;
+      } else {
+        acc.inf += 1;
+      }
+      return acc;
+    },
+    { inf: 0, arc: 0, cav: 0, support: 0 }
+  );
+  const freeSlots = Math.max(0, cap - state.soldiers.length);
 
   const handleQuickPromote = (soldierId: string, targetRole: SoldierRole) => {
     const td = SOLDIER_ROLES[targetRole];
@@ -2075,6 +2256,19 @@ export const SquadSheet: React.FC<{
                   : '100%',
               }}
             />
+          </div>
+        </div>
+
+        <div className="squad-class-strip">
+          <div className="scs-counts">
+            <span>⚔️ Piyade: <strong>{classCounts.inf}</strong></span>
+            <span>🏹 Okçu: <strong>{classCounts.arc}</strong></span>
+            <span>🐎 Atlı: <strong>{classCounts.cav}</strong></span>
+            {classCounts.support > 0 && <span>⛺ Destek: <strong>{classCounts.support}</strong></span>}
+          </div>
+          <div className={`scs-cap ${freeSlots === 0 ? 'full' : ''}`}>
+            👥 Sınır: <strong>{state.soldiers.length}/{cap}</strong>
+            <small>{freeSlots > 0 ? ` (${freeSlots} boş)` : ' (Dolu)'}</small>
           </div>
         </div>
 
@@ -2914,6 +3108,7 @@ export const RecruitSheet: React.FC<{
   const isOwnOba = node.id === 'player_oba' || node.type === 'oba';
   const cap = getSquadCap(state);
   const kislaLv = state.buildings.kisla || 0;
+  const recruitQuota = getSettlementRecruitQuota(state, node.id);
 
   // Own Oba offers ALL 7 unit classes (most loyal & harmonious!); other settlements offer limited regional pools
   const recruitableRoles: SoldierRole[] = isOwnOba
@@ -2967,8 +3162,20 @@ export const RecruitSheet: React.FC<{
         <div className="sheet-treasury-strip">
           <span>🪙 Hazinen: <strong>{state.akce} Akçe</strong></span>
           <span>🛡️ Bölük: <strong>{state.soldiers.length}/{cap}</strong></span>
-          <span>🏕️ Kışla: <strong>Sv.{kislaLv}/3</strong></span>
+          <span>
+            {recruitQuota.onCooldown ? (
+              <>⏳ Bekleme: <strong className="neg">{recruitQuota.daysUntilReset}g</strong></>
+            ) : (
+              <>📋 Kontenjan: <strong className="pos">{recruitQuota.remaining}/{recruitQuota.maxBatch}</strong></>
+            )}
+          </span>
         </div>
+
+        {recruitQuota.onCooldown && (
+          <div className="res-highlight warn" style={{ fontSize: 11.5, marginBottom: 4 }}>
+            ⏳ <strong>Asker Kontenjanı Doldu:</strong> Bu yerleşkedeki hazır gönüllüleri topladın. Yeni askerlerin toplanması için <strong>{recruitQuota.daysUntilReset} oyun günü</strong> bekle (veya başka bir yerleşkeye git)!
+          </div>
+        )}
 
         {recruitFeedback && (
           <div key={recruitFeedback.key} className="res-highlight good feedback-pop" style={{ marginBottom: 4 }}>
@@ -3029,20 +3236,22 @@ export const RecruitSheet: React.FC<{
                   </div>
                   <button
                     className="btn-sm primary"
-                    disabled={full || rankLocked || bldLocked || !availableToday || state.akce < cost}
+                    disabled={full || rankLocked || bldLocked || !availableToday || recruitQuota.onCooldown || state.akce < cost}
                     onClick={() => handleRecruitClick(rid)}
                   >
-                    {rankLocked && reqRankDef
-                      ? `🔒 ${reqRankDef.title}`
-                      : bldLocked
-                        ? `${BUILDINGS[def.requiresBuilding!.id].name} gerek`
-                        : !availableToday
-                          ? 'Bugün Yok'
-                          : full
-                            ? 'Dolu'
-                            : lastRecruitedRole === rid
-                              ? '✓ Alındı!'
-                              : `Al ${cost} 🪙`}
+                    {recruitQuota.onCooldown
+                      ? `⏳ ${recruitQuota.daysUntilReset}g Bekle`
+                      : rankLocked && reqRankDef
+                        ? `🔒 ${reqRankDef.title}`
+                        : bldLocked
+                          ? `${BUILDINGS[def.requiresBuilding!.id].name} gerek`
+                          : !availableToday
+                            ? 'Bugün Yok'
+                            : full
+                              ? 'Dolu'
+                              : lastRecruitedRole === rid
+                                ? '✓ Alındı!'
+                                : `Al ${cost} 🪙`}
                   </button>
                 </div>
                 <p className="item-desc">

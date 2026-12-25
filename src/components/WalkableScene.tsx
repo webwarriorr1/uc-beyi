@@ -34,6 +34,7 @@ interface Hotspot {
   id: string;
   x: number;
   label: string;
+  shortLabel?: string;
   actionLabel: string;
   hint?: string;
   action: InteriorAction;
@@ -172,6 +173,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
           id: 'campfire',
           x: 0.09,
           label: 'Demirkan (Kamp)',
+          shortLabel: 'Kamp',
           actionLabel: 'Dinlen & Kamp',
           action: 'open_camp',
           npc: { robeColor: '#7c2d12', trimColor: '#fbbf24' },
@@ -180,6 +182,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
           id: 'divan_otag',
           x: 0.25,
           label: hasDivan ? 'Bey Otağı (📜 Divan!)' : 'Bey Otağı (Divan)',
+          shortLabel: 'Otağ',
           actionLabel: hasDivan ? '📜 Divanı Topla (!)' : '🏛️ Otağ & Fermanlar',
           hint: hasDivan
             ? `📜 ${state.pendingDivan!.speakerName} Bey Otağı’nda seni bekliyor — içeri girip Divanı topla (+10 Nam, +5 Dirlik)!`
@@ -195,10 +198,11 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         {
           id: 'oba_architect',
           x: 0.41,
-          label: needFirstOtag ? 'Oba Mimarı (! İlk Yapı)' : 'Oba Mimarı (İnşa)',
+          label: needFirstOtag ? 'Mimar (! İlk Yapı)' : 'Mimar (İnşa)',
+          shortLabel: 'Mimar',
           actionLabel: needFirstOtag ? '🏗️ İlk Yapıyı Kur (!)' : '🔨 İnşa & Kervan',
           hint: needFirstOtag
-            ? '❗ Ünlem: İlk Bey Otağı yapısını Oba Mimarı’ndan inşa et!'
+            ? '❗ Ünlem: İlk Bey Otağı yapısını Mimar’dan inşa et!'
             : undefined,
           action: 'open_oba',
           npc: {
@@ -212,6 +216,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
           id: 'oba_smithy',
           x: 0.57,
           label: (state.buildings.demirci || 0) > 0 ? `Demirci (Sv.${state.buildings.demirci})` : 'Demirci Ocağı',
+          shortLabel: 'Demirci',
           actionLabel: '⚒️ Demirci & Artı (+) Bas',
           action: 'open_smithy',
           npc: { robeColor: '#7c2d12', trimColor: '#f97316', hasBeard: true },
@@ -219,7 +224,8 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         {
           id: 'forge',
           x: 0.74,
-          label: (state.buildings.kisla || 0) > 0 ? `Oba Kışlası (Sv.${state.buildings.kisla})` : 'Oba Kışlası',
+          label: (state.buildings.kisla || 0) > 0 ? `Kışla (Sv.${state.buildings.kisla})` : 'Kışla (Asker)',
+          shortLabel: 'Kışla',
           actionLabel: '⚔️ Asker Topla (Sadık Er)',
           action: 'open_recruit',
           npc: { robeColor: '#44403c', trimColor: '#d97706', hasSword: true },
@@ -228,6 +234,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
           id: 'bilge',
           x: 0.90,
           label: 'Aksakallı Dede',
+          shortLabel: 'Bilge',
           actionLabel: 'Bilge ile Konuş',
           action: 'talk_bilge',
           npc: { robeColor: '#3f6212', trimColor: '#e7e5e4', hasBeard: true, hasTurban: true, questIcon: bilgeQuestIcon },
@@ -998,7 +1005,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
             }}
           >
             {hs.npc.questIcon && <span className="q-mark">{hs.npc.questIcon}</span>}
-            {hs.label.split(' ')[0]}
+            {hs.shortLabel || hs.label.split(' ')[0]}
           </button>
         ))}
       </div>

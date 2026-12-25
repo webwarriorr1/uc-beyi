@@ -20,6 +20,7 @@ import {
   getDailyUpkeep,
   getDirlikEffects,
   getDistanceTravelDetails,
+  getNodeGarrisonDefensePower,
   getPromotableSoldiersCount,
   getRegionTravelDetails,
   getSquadCap,
@@ -41,6 +42,7 @@ import {
   sellInventoryItem,
   sellTradeGood,
   spawnRegionWarbands,
+  stationSoldierInNode,
   tavernFeast,
   travelToNode,
   travelToRegion,
@@ -49,6 +51,7 @@ import {
   upgradeBuilding,
   upgradeNodeGarrison,
   useConsumable,
+  withdrawSoldierFromNode,
 } from './engine/gameLogic';
 import {
   deleteSlot,
@@ -1363,56 +1366,84 @@ export function App() {
                 onPursuitLost={handlePursuitLost}
               />
 
-              {/* FORTRESS RAID ALERT BANNER */}
-              {state.activeRaid && !activeMarch && (
-                <div className="raid-alert-bar">
-                  <div className="raid-text">
-                    <strong>🚨 SALDIRI: {state.activeRaid.nodeName}</strong>
-                    <small>
-                      {state.activeRaid.daysLeft} gün içinde savunulmazsa yerleşke DÜŞER! (Güç {state.activeRaid.enemyPower})
-                    </small>
+              {/* FORTRESS RAID ALERT BANNER — ON-SITE DEFENSE REQUIRED! */}
+              {state.activeRaid && !activeMarch && (() => {
+                const raid = state.activeRaid!;
+                const raidNode = state.nodes.find((n) => n.id === raid.nodeId);
+                const isAtRaidNode =
+                  !inOpenField &&
+                  state.currentNodeId === raid.nodeId &&
+                  state.activeRegionId === raid.regionId;
+                const garrisonPow = raidNode ? getNodeGarrisonDefensePower(raidNode) : 0;
+                const stationedCnt = raidNode?.garrisonSoldiers?.length || 0;
+                return (
+                  <div className="raid-alert-bar">
+                    <div className="raid-text">
+                      <strong>🚨 SALDIRI: {raid.nodeName}</strong>
+                      <small>
+                        {isAtRaidNode
+                          ? `Yerleşkedesin! ${raid.daysLeft}g kaldı (Düşman ${raid.enemyPower}${stationedCnt > 0 ? ` • Garnizonun ${stationedCnt} er destek verir!` : ''})`
+                          : `${raid.daysLeft}g içinde savunmak için bu yerleşkeye gitmelisin! (Düşman ${raid.enemyPower}${garrisonPow > 0 ? ` • Garnizon ${garrisonPow}` : ''})`}
+                      </small>
+                    </div>
+                    <div className="raid-btns">
+                      {isAtRaidNode ? (
+                        <button
+                          className="btn-sm primary"
+                          onClick={() => {
+                            sound.playHorn();
+                            const effEnemyPow = Math.max(
+                              28,
+                              raid.enemyPower - Math.round(garrisonPow * 0.45)
+                            );
+                            const enemyCount = Math.max(5, Math.min(20, Math.round(effEnemyPow / 10.5)));
+                            if (stationedCnt > 0) {
+                              flashSaveToast(
+                                `🛡️ Yerleşkedeki ${stationedCnt} garnizon askerin düşmanı yıprattı!`,
+                                2800
+                              );
+                            }
+                            setState((s) => ({
+                              ...s,
+                              activeSkirmish: {
+                                id: `raid_def_${raid.nodeId}_${Date.now()}`,
+                                name: `${raid.nodeName} Savunması`,
+                                leaderName: raid.enemyName,
+                                terrain: raidNode?.terrain || 'kale',
+                                enemyPower: effEnemyPow,
+                                enemyCount,
+                                rewardAkce: Math.round(50 + raid.enemyPower * 0.55),
+                                rewardNam: Math.round(18 + raid.enemyPower * 0.14),
+                                raidNodeId: raid.nodeId,
+                              },
+                            }));
+                          }}
+                        >
+                          ⚔️ Savun!
+                        </button>
+                      ) : (
+                        <button
+                          className="btn-sm primary"
+                          onClick={() => {
+                            sound.playClick();
+                            if (raid.regionId === state.activeRegionId) {
+                              setMapView('region');
+                              setSelectedNodeId(raid.nodeId);
+                              flashSaveToast(`🐎 Savunmak için ${raid.nodeName} yerleşkesine yürü!`, 2600);
+                            } else {
+                              setSelectedNodeId(null);
+                              setMapView('anatolia');
+                              flashSaveToast(`🚨 ${raid.nodeName} başka bölgede — Anadolu haritasından oraya geç!`, 3000);
+                            }
+                          }}
+                        >
+                          🐎 Oraya Git
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="raid-btns">
-                    <button
-                      className="btn-sm primary"
-                      onClick={() => {
-                        const raid = state.activeRaid;
-                        if (!raid) return;
-                        sound.playHorn();
-                        const raidNode = state.nodes.find((n) => n.id === raid.nodeId);
-                        const enemyCount = Math.max(6, Math.min(20, Math.round(raid.enemyPower / 10.5)));
-                        setState((s) => ({
-                          ...s,
-                          activeSkirmish: {
-                            id: `raid_def_${raid.nodeId}_${Date.now()}`,
-                            name: `${raid.nodeName} Savunması`,
-                            leaderName: raid.enemyName,
-                            terrain: raidNode?.terrain || 'kale',
-                            enemyPower: raid.enemyPower,
-                            enemyCount,
-                            rewardAkce: Math.round(50 + raid.enemyPower * 0.55),
-                            rewardNam: Math.round(18 + raid.enemyPower * 0.14),
-                            raidNodeId: raid.nodeId,
-                          },
-                        }));
-                      }}
-                    >
-                      ⚔️ Savun!
-                    </button>
-                    <button
-                      className="btn-sm secondary"
-                      disabled={state.akce < 60}
-                      onClick={() => {
-                        sound.playCoin();
-                        setState((s) => resolveRaidByGarrison(s));
-                        flashSaveToast(`🐎 ${state.activeRaid?.nodeName} için acil takviye gönderildi!`, 2600);
-                      }}
-                    >
-                      60🪙
-                    </button>
-                  </div>
-                </div>
-              )}
+                );
+              })()}
 
               {activeMarch && (
                 <div className="march-banner">
@@ -1635,35 +1666,42 @@ export function App() {
                   {/* STRONGHOLD GARRISON & COMPANION GOVERNOR MANAGEMENT */}
                   {selectedNode.controlledBy === 'player' && selectedNode.id !== 'player_oba' && (() => {
                     const gLv = selectedNode.garrisonLevel || 0;
-                    const nextG = gLv < GARRISON_SPECS.length ? GARRISON_SPECS[gLv] : null;
+                    const gBuild = selectedNode.garrisonConstruction || null;
+                    const nextG = !gBuild && gLv < GARRISON_SPECS.length ? GARRISON_SPECS[gLv] : null;
                     const disc = state.companions?.includes('balaban') ? 0.85 : 1.0;
                     const gAkce = nextG ? Math.round(nextG.akce * disc) : 0;
                     const gKer = nextG ? Math.max(1, Math.round(nextG.kereste * disc)) : 0;
                     const gDem = nextG ? Math.max(1, Math.round(nextG.demir * disc)) : 0;
-                    const canUp = !!nextG && state.akce >= gAkce && state.kereste >= gKer && state.demir >= gDem;
+                    const canUp = !!nextG && !gBuild && state.akce >= gAkce && state.kereste >= gKer && state.demir >= gDem;
                     const curGov = selectedNode.governorId ? COMPANIONS[selectedNode.governorId] : null;
                     const myComps = state.companions || [];
+                    const defPow = getNodeGarrisonDefensePower(selectedNode);
+                    const stCount = selectedNode.garrisonSoldiers?.length || 0;
 
                     return (
                       <div className="stronghold-mgmt">
                         <div className="sh-row">
                           <div>
-                            <strong>🏰 Garnizon Sv.{gLv}/3</strong>
+                            <strong>🏰 Garnizon Sv.{gLv}/3 • 🛡️ Güç {defPow}</strong>
                             <small>
-                              {gLv > 0 ? `+${GARRISON_SPECS[gLv - 1].dailyTax}🪙/gün` : 'Henüz kurulmadı'}
-                              {gLv >= 3 ? ' • Baskınları otomatik kırar!' : ''}
+                              {gBuild
+                                ? `🔨 İnşaat: ${gBuild.title} (⏳ ${gBuild.daysRemaining}/${gBuild.totalDays}g kaldı)`
+                                : `${gLv > 0 ? `+${GARRISON_SPECS[gLv - 1].dailyTax}🪙/gün • ` : ''}${stCount} garnizon askeri`}
                             </small>
                           </div>
-                          {nextG ? (
+                          {gBuild ? (
+                            <span className="lv-pill">⏳ {gBuild.daysRemaining}g</span>
+                          ) : nextG ? (
                             <button
                               className="btn-sm primary"
                               disabled={!canUp}
                               onClick={() => {
                                 sound.playBuild();
                                 setState((s) => upgradeNodeGarrison(s, selectedNode.id));
+                                flashSaveToast(`🔨 ${selectedNode.name} garnizon inşaatı başladı (⏳ ${nextG.buildDays} gün)`, 2600);
                               }}
                             >
-                              Sv.{nextG.level} ({gAkce}🪙 {gKer}🪵 {gDem}⛓️)
+                              Sv.{nextG.level} ({gAkce}🪙 {nextG.buildDays}g)
                             </button>
                           ) : (
                             <span className="lv-pill done-text">Azami ✓</span>
@@ -2363,11 +2401,31 @@ export function App() {
               node={managedNode}
               onUpgradeGarrison={(nid) => {
                 sound.playBuild();
+                const curLv = managedNode.garrisonLevel || 0;
+                const sp = GARRISON_SPECS[curLv];
                 setState((s) => upgradeNodeGarrison(s, nid));
+                flashSaveToast(
+                  `🔨 ${managedNode.name} garnizon inşaatı başladı — ⏳ ${sp?.buildDays || 3} oyun günü!`,
+                  2800
+                );
               }}
               onAssignGovernor={(nid, cid) => {
                 sound.playClick();
                 setState((s) => assignNodeGovernor(s, nid, cid));
+                flashSaveToast(
+                  cid ? `👑 ${COMPANIONS[cid].name}, ${managedNode.name} valisi atandı!` : 'Vali görevden alındı.',
+                  2400
+                );
+              }}
+              onStationSoldier={(nid, sid) => {
+                sound.playEquip();
+                setState((s) => stationSoldierInNode(s, nid, sid));
+                flashSaveToast(`🛡️ Asker ${managedNode.name} garnizonuna bırakıldı!`, 2200);
+              }}
+              onWithdrawSoldier={(nid, sid) => {
+                sound.playClick();
+                setState((s) => withdrawSoldierFromNode(s, nid, sid));
+                flashSaveToast(`⚔️ Garnizon askeri bölüğüne geri alındı!`, 2200);
               }}
               onRestHere={(nid) => {
                 setSheet(null);

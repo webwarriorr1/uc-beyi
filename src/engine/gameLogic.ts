@@ -54,6 +54,7 @@ import {
   EquipmentItem,
   GameState,
   LogEntry,
+  MapNode,
   Quest,
   RankId,
   RegionId,
@@ -1508,12 +1509,51 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       }
     }
 
-    // Meaningful Bey Otağı Divan Council Petition (every ~6 days, convened inside Your Oba!)
+    // Tick multi-day Garrison Fortification constructions on player strongholds!
+    let completedGarrisonBuild: { nodeName: string; title: string; level: number } | null = null;
+    next.nodes = next.nodes.map((n) => {
+      if (n.controlledBy !== 'player' || !n.garrisonConstruction) return n;
+      const rem = n.garrisonConstruction.daysRemaining - 1;
+      if (rem <= 0) {
+        completedGarrisonBuild = {
+          nodeName: n.name,
+          title: n.garrisonConstruction.title,
+          level: n.garrisonConstruction.targetLevel,
+        };
+        return {
+          ...n,
+          garrisonLevel: n.garrisonConstruction.targetLevel,
+          garrisonConstruction: null,
+        };
+      }
+      return {
+        ...n,
+        garrisonConstruction: { ...n.garrisonConstruction, daysRemaining: rem },
+      };
+    });
+    if (completedGarrisonBuild) {
+      const done = completedGarrisonBuild as { nodeName: string; title: string; level: number };
+      next.nam += 12;
+      next.lastCompletedBuild = {
+        id: 'sur',
+        name: `${done.nodeName} Garnizonu`,
+        title: done.title,
+        level: done.level,
+        ts: Date.now() + Math.random(),
+      };
+      next.logs = addLog(
+        next,
+        `🏰 GARNİZON İNŞAATI TAMAMLANDI! ${done.nodeName} artık ${done.title} (Sv.${done.level}) ile korunuyor (+12 Nam)!`,
+        'good'
+      );
+    }
+
+    // Meaningful Bey Otağı Divan Council Petition (rarer & weightier: every ~16-22 days!)
     if (
       hasReachedRank(next.rank, 'bolukbasi') &&
       !next.pendingDivan &&
-      next.day - (next.lastDivanDay || 0) >= 6 &&
-      Math.random() < 0.52
+      next.day - (next.lastDivanDay || 0) >= 16 &&
+      Math.random() < 0.24
     ) {
       next.pendingDivan = rollDivanPetition(next);
       next.pendingDivanDeadlineDay = next.day + 10;
@@ -1538,25 +1578,39 @@ export function advanceDay(state: GameState, phases = 1): GameState {
         const raidNode = next.nodes.find((n) => n.id === next.activeRaid!.nodeId);
         if (raidNode && raidNode.id !== 'player_oba' && raidNode.controlledBy === 'player') {
           const gLv = raidNode.garrisonLevel || 0;
-          // Level 2+ garrison has a fighting chance to hold on at heavy cost; undefended / Lv0-1 strongholds FALL!
-          if (gLv >= 2 && Math.random() < 0.55) {
-            const lostAkce = Math.min(next.akce, 45);
+          const garrisonPow = getNodeGarrisonDefensePower(raidNode);
+          const stationed = raidNode.garrisonSoldiers || [];
+          // Stationed troops + Garrison walls genuinely fight to hold the stronghold!
+          const holdRatio = garrisonPow / Math.max(1, next.activeRaid.enemyPower);
+          if (holdRatio >= 0.85 || (gLv >= 2 && holdRatio >= 0.55 && Math.random() < 0.6)) {
+            const lostAkce = Math.min(next.akce, 35);
+            const losses = holdRatio >= 1.25 ? 0 : Math.min(stationed.length, holdRatio >= 0.95 ? 1 : 2);
+            const survivingStationed = stationed.slice(losses);
             next.akce -= lostAkce;
-            next.moral = Math.max(5, next.moral - 6);
+            next.totalFallen += losses;
+            next.moral = Math.max(5, next.moral - (losses > 0 ? 4 : 1));
             next.nodes = next.nodes.map((n) =>
-              n.id === raidNode.id ? { ...n, garrisonLevel: Math.max(0, gLv - 1) } : n
+              n.id === raidNode.id
+                ? {
+                    ...n,
+                    garrisonSoldiers: survivingStationed,
+                    garrisonLevel: holdRatio < 0.95 && gLv > 0 ? gLv - 1 : gLv,
+                  }
+                : n
             );
             next.logs = addLog(
               next,
-              `🛡️ SON ANDA DAYANDI! ${raidNode.name} garnizonu ağır kayıpla baskını kırdı (Garnizon Sv.${gLv - 1}'e düştü, -${lostAkce} Akçe)!`,
-              'warn'
+              `🛡️ GARNİZON DAYANDI! ${raidNode.name} garnizonu (Güç ${garrisonPow}) baskını püskürttü${losses > 0 ? ` (${losses} garnizon askeri şehit, -${lostAkce} Akçe)` : ' (kayıpsız savunma!)'}!`,
+              losses > 0 ? 'warn' : 'good'
             );
             next.activeRaid = null;
           } else {
+            const lostTroops = stationed.length;
+            next.totalFallen += lostTroops;
             next = applySettlementLossToEnemy(
               next,
               raidNode.id,
-              `⚠️ YERLEŞKE KAYBEDİLDİ! ${raidNode.name} zamanında savunulamadığı için düşman eline geçti! (-12 Dirlik, -15 Nam)`
+              `⚠️ YERLEŞKE KAYBEDİLDİ! ${raidNode.name} zamanında savunulamadığı için düşman eline geçti${lostTroops > 0 ? ` (${lostTroops} garnizon askeri kaybedildi)` : ''}! (-12 Dirlik, -15 Nam)`
             );
           }
         } else {
@@ -1576,35 +1630,43 @@ export function advanceDay(state: GameState, phases = 1): GameState {
         const balabanGovMult = target.governorId === 'balaban' ? 0.72 : 1.0;
         const rankScale = getRankIndex(next.rank) * 24;
         const soloMult = soloCoalitionRaid ? 1.2 : 1.0;
-        const raidPower = Math.round(((target.enemyPower || 55) * 0.8 + rankScale) * gMult * balabanGovMult * soloMult);
+        const rawRaidPower = Math.round(((target.enemyPower || 55) * 0.8 + rankScale) * gMult * balabanGovMult * soloMult);
+        const garrisonDefPower = getNodeGarrisonDefensePower(target);
+        const stationedCount = (target.garrisonSoldiers || []).length;
 
-        // Lv 3 Garrison (or Lv 2 + Balaban Governor) automatically repels weak raids!
-        if (gLv >= 3 || (gLv >= 2 && target.governorId === 'balaban')) {
+        // Strong stationed garrison + walls automatically repel weak raids!
+        if (
+          garrisonDefPower >= rawRaidPower * 1.15 ||
+          gLv >= 3 ||
+          (gLv >= 2 && target.governorId === 'balaban')
+        ) {
           next.akce += 35;
           next.nam += 8;
           next.logs = addLog(
             next,
-            `🏰 GARNİZON ZAFERİ! ${target.name} muhafızların düşman baskınını kendiliğinden püskürttü (+35 Akçe, +8 Nam)!`,
+            `🏰 GARNİZON ZAFERİ! ${target.name} savunmacıların (${stationedCount} er • Güç ${garrisonDefPower}) düşman baskınını püskürttü (+35 Akçe, +8 Nam)!`,
             'good'
           );
         } else {
+          // Stationed troops still weaken incoming raiders before the player arrives!
+          const effectiveRaidPower = Math.max(32, rawRaidPower - Math.round(garrisonDefPower * 0.35));
           next.activeRaid = {
             nodeId: target.id,
             nodeName: target.name,
             regionId: target.regionId,
-            enemyPower: Math.max(38, raidPower),
+            enemyPower: effectiveRaidPower,
             enemyName: soloCoalitionRaid
               ? `${target.name} Düşman Koalisyon Baskını`
               : getRankIndex(next.rank) >= 4
                 ? `${target.name} Tekfur Akıncıları`
                 : `${target.name} Baskıncıları`,
-            daysLeft: gLv >= 1 ? 4 : 3,
+            daysLeft: gLv >= 1 || stationedCount >= 2 ? 5 : 4,
           };
           next.logs = addLog(
             next,
             soloCoalitionRaid
-              ? `🚨 KOALİSYON SALDIRISI! Düşman ${target.name} üzerine yürüdü — ${next.activeRaid.daysLeft} gün içinde savunulmazsa yerleşke DÜŞER!`
-              : `🚨 YERLEŞKE SALDIRISI! Düşman ${target.name} üzerine yürüyor — ${next.activeRaid.daysLeft} gün içinde savunulmazsa kaybedilir!`,
+              ? `🚨 KOALİSYON SALDIRISI! Düşman ${target.name} üzerine yürüdü — ${next.activeRaid.daysLeft} gün içinde yerleşkeye gidip savunmalısın!`
+              : `🚨 YERLEŞKE SALDIRISI! Düşman ${target.name} üzerine yürüyor — ${next.activeRaid.daysLeft} gün içinde yerleşkeye gidip savunmazsan düşer!`,
             'warn'
           );
         }
@@ -2167,7 +2229,14 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
   }
 
   if (choice.action === 'event_effect' && choice.effect) {
-    const e = choice.effect;
+    const rawEffect = choice.effect;
+    const riskTriggered =
+      !!rawEffect.riskChance &&
+      !!rawEffect.riskFailEffect &&
+      Math.random() < rawEffect.riskChance;
+    const e: NonNullable<DialogueChoice['effect']> = riskTriggered
+      ? { ...rawEffect.riskFailEffect! }
+      : rawEffect;
     if (e.akce) next.akce = Math.max(0, next.akce + e.akce);
     if (e.azik) next.azik = Math.max(0, next.azik + e.azik);
     if (e.demir) next.demir = Math.max(0, next.demir + e.demir);
@@ -2478,6 +2547,10 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
         });
       }
 
+      const warnCount = fxList.filter((f) => f.tone === 'warn').length;
+      const goodCount = fxList.filter((f) => f.tone === 'good' || f.tone === 'info').length;
+      const isAdverse = riskTriggered || (warnCount > goodCount && !e.activateDecree && !e.grantTrait);
+
       next.lastDivanDecision = {
         id: `dec_${Date.now()}`,
         title: dialogue.title,
@@ -2485,6 +2558,7 @@ export function resolveDialogueChoice(state: GameState, choice: DialogueChoice):
         choiceLabel: choice.label,
         narrative: `${e.logText}${extraEffectNote}`,
         effects: fxList,
+        isAdverse,
       };
     }
   }
@@ -3068,6 +3142,51 @@ export function removeRoamingEntity(state: GameState, entityId: string): GameSta
   };
 }
 
+/** Per-settlement recruit limit & multi-day replenishment cooldown */
+export function getSettlementRecruitQuota(
+  state: GameState,
+  nodeId: string
+): {
+  maxBatch: number;
+  cooldownDays: number;
+  taken: number;
+  remaining: number;
+  daysUntilReset: number;
+  onCooldown: boolean;
+} {
+  const node = state.nodes.find((n) => n.id === nodeId);
+  const isOwnOba = nodeId === 'player_oba' || node?.type === 'oba';
+  const maxBatch = isOwnOba
+    ? 4 + (state.buildings.kisla || 0)
+    : node?.type === 'city' || node?.type === 'tribe'
+      ? 3
+      : 2;
+  const cooldownDays = isOwnOba ? 3 : 4;
+  const rec = state.settlementRecruitState?.[nodeId];
+  if (!rec) {
+    return { maxBatch, cooldownDays, taken: 0, remaining: maxBatch, daysUntilReset: 0, onCooldown: false };
+  }
+  if (rec.cooldownUntilDay > state.day) {
+    return {
+      maxBatch,
+      cooldownDays,
+      taken: maxBatch,
+      remaining: 0,
+      daysUntilReset: rec.cooldownUntilDay - state.day,
+      onCooldown: true,
+    };
+  }
+  const taken = rec.cooldownUntilDay > 0 && state.day >= rec.cooldownUntilDay ? 0 : rec.taken;
+  return {
+    maxBatch,
+    cooldownDays,
+    taken,
+    remaining: Math.max(0, maxBatch - taken),
+    daysUntilReset: 0,
+    onCooldown: false,
+  };
+}
+
 export function recruitSoldier(
   state: GameState,
   role: SoldierRole,
@@ -3081,11 +3200,27 @@ export function recruitSoldier(
     state.nodes.find((n) => n.id === (sourceNodeId || state.insideNodeId || state.currentNodeId)) || null;
   const fromOwnOba = activeNode?.id === 'player_oba' || activeNode?.type === 'oba';
   if (activeNode && !isRankedRecruitAvailableToday(state, activeNode.id, role)) return state;
+
+  // Enforce per-settlement recruitment limit & multi-day replenishment cooldown
+  const quotaNodeId = activeNode?.id || state.currentNodeId;
+  const quota = getSettlementRecruitQuota(state, quotaNodeId);
+  if (quota.onCooldown || quota.remaining <= 0) return state;
+
   const cost = getEffectiveRecruitCost(state, role, fromOwnOba);
   if (state.akce < cost) return state;
   if (def.requiresBuilding && state.buildings[def.requiresBuilding.id] < def.requiresBuilding.level) {
     return state;
   }
+
+  const nextTaken = quota.taken + 1;
+  const hitLimit = nextTaken >= quota.maxBatch;
+  const nextRecruitMap = {
+    ...(state.settlementRecruitState || {}),
+    [quotaNodeId]: {
+      taken: hitLimit ? 0 : nextTaken,
+      cooldownUntilDay: hitLimit ? state.day + quota.cooldownDays : 0,
+    },
+  };
 
   const sol = createSoldier(role, undefined, false, { fromOwnOba });
   const moralBonus = fromOwnOba ? 2 : 0;
@@ -3094,11 +3229,12 @@ export function recruitSoldier(
     akce: state.akce - cost,
     moral: Math.min(100, state.moral + moralBonus),
     soldiers: [...state.soldiers, sol],
+    settlementRecruitState: nextRecruitMap,
     logs: addLog(
       state,
       fromOwnOba
-        ? `⛺ Kendi obandan sadık 1 ${def.name} bölüğüne katıldı (-${cost} Akçe, +2 Dirlik, +10 Can, +2 Saldırı)!`
-        : `1 ${def.name} bölüğüne katıldı (-${cost} Akçe).`,
+        ? `⛺ Kendi obandan sadık 1 ${def.name} bölüğüne katıldı (-${cost} Akçe, +2 Dirlik)${hitLimit ? ` • Yeni gönüllüler ${quota.cooldownDays} gün sonra hazır olacak.` : ''}`
+        : `1 ${def.name} bölüğüne katıldı (-${cost} Akçe)${hitLimit ? ` • Bu yerleşkede yeni asker için ${quota.cooldownDays} gün bekleme başladı.` : ''}`,
       'good'
     ),
   });
@@ -3420,6 +3556,8 @@ export function applySettlementLossToEnemy(
             ...n,
             controlledBy: 'enemy',
             garrisonLevel: 0,
+            garrisonConstruction: null,
+            garrisonSoldiers: [],
             governorId: null,
             enemyPower: restoredPower,
           }
@@ -4146,9 +4284,70 @@ export function buyConsumable(state: GameState, id: ConsumableId, discount = 1):
   };
 }
 
+export function getNodeGarrisonCap(node: MapNode): number {
+  return 4 + (node.garrisonLevel || 0) * 3;
+}
+
+export function getNodeGarrisonDefensePower(node: MapNode): number {
+  const gLv = node.garrisonLevel || 0;
+  const wallPow = gLv === 0 ? 0 : gLv === 1 ? 26 : gLv === 2 ? 62 : 112;
+  const troopsPow = (node.garrisonSoldiers || []).reduce((acc, s) => {
+    const tierMult =
+      s.role === 'acemi' ? 0.78 : s.role === 'alp' || s.role === 'kemankes' ? 1.05 : 1.3;
+    return acc + Math.round((s.atk * 0.9 + s.def * 0.72 + s.maxHp * 0.08) * tierMult);
+  }, 0);
+  const govBonus = node.governorId === 'balaban' ? 28 : node.governorId ? 12 : 0;
+  return wallPow + troopsPow + govBonus;
+}
+
+export function stationSoldierInNode(
+  state: GameState,
+  nodeId: string,
+  soldierId: string
+): GameState {
+  const node = state.nodes.find((n) => n.id === nodeId);
+  if (!node || node.controlledBy !== 'player' || node.id === 'player_oba') return state;
+  const stationed = node.garrisonSoldiers || [];
+  if (stationed.length >= getNodeGarrisonCap(node)) return state;
+  const sol = state.soldiers.find((s) => s.id === soldierId && !s.isHero && !s.isCompanion && !s.isNonCombatant);
+  if (!sol) return state;
+
+  return {
+    ...state,
+    soldiers: state.soldiers.filter((s) => s.id !== soldierId),
+    nodes: state.nodes.map((n) =>
+      n.id === nodeId ? { ...n, garrisonSoldiers: [...stationed, sol] } : n
+    ),
+    logs: addLog(state, `🛡️ 1 ${SOLDIER_ROLES[sol.role].name}, ${node.name} garnizonuna bırakıldı.`, 'info'),
+  };
+}
+
+export function withdrawSoldierFromNode(
+  state: GameState,
+  nodeId: string,
+  soldierId: string
+): GameState {
+  const node = state.nodes.find((n) => n.id === nodeId);
+  if (!node || node.controlledBy !== 'player') return state;
+  if (state.soldiers.length >= getSquadCap(state)) return state;
+  const stationed = node.garrisonSoldiers || [];
+  const sol = stationed.find((s) => s.id === soldierId);
+  if (!sol) return state;
+
+  return {
+    ...state,
+    soldiers: [...state.soldiers, sol],
+    nodes: state.nodes.map((n) =>
+      n.id === nodeId ? { ...n, garrisonSoldiers: stationed.filter((s) => s.id !== soldierId) } : n
+    ),
+    logs: addLog(state, `⚔️ 1 ${SOLDIER_ROLES[sol.role].name}, ${node.name} garnizonundan bölüğüne geri alındı.`, 'info'),
+  };
+}
+
 export function upgradeNodeGarrison(state: GameState, nodeId: string): GameState {
   const node = state.nodes.find((n) => n.id === nodeId);
   if (!node || node.controlledBy !== 'player' || node.id === 'player_oba') return state;
+  if (node.garrisonConstruction) return state; // Already constructing!
   const curLv = node.garrisonLevel || 0;
   if (curLv >= GARRISON_SPECS.length) return state;
   const spec = GARRISON_SPECS[curLv];
@@ -4158,17 +4357,29 @@ export function upgradeNodeGarrison(state: GameState, nodeId: string): GameState
   const demirCost = Math.max(1, Math.round(spec.demir * disc));
   if (state.akce < akceCost || state.kereste < keresteCost || state.demir < demirCost) return state;
 
+  const buildDays = spec.buildDays || (curLv === 0 ? 2 : curLv === 1 ? 4 : 6);
   return syncRankAndQuests({
     ...state,
     akce: state.akce - akceCost,
     kereste: state.kereste - keresteCost,
     demir: state.demir - demirCost,
-    nam: state.nam + 12,
-    nodes: state.nodes.map((n) => (n.id === nodeId ? { ...n, garrisonLevel: curLv + 1 } : n)),
+    nodes: state.nodes.map((n) =>
+      n.id === nodeId
+        ? {
+            ...n,
+            garrisonConstruction: {
+              targetLevel: curLv + 1,
+              title: spec.title,
+              daysRemaining: buildDays,
+              totalDays: buildDays,
+            },
+          }
+        : n
+    ),
     logs: addLog(
       state,
-      `🏰 ${node.name} Garnizonu yükseltildi: ${spec.title} (+${spec.dailyTax} Akçe/gün vergi)!`,
-      'good'
+      `🔨 ${node.name} için ${spec.title} (Sv.${curLv + 1}) garnizon inşaatı başladı — ⏳ ${buildDays} oyun günü sürecek!`,
+      'info'
     ),
   });
 }

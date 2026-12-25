@@ -144,6 +144,7 @@ export interface DivanDecisionSummary {
   choiceLabel: string;
   narrative: string;
   effects: { label: string; tone: 'good' | 'warn' | 'info' }[];
+  isAdverse?: boolean;
 }
 
 export interface WorldFaction {
@@ -305,6 +306,13 @@ export interface MapNode {
     nam: number;
   };
   garrisonLevel?: number; // 0..3 player stronghold garrison fortification
+  garrisonConstruction?: {
+    targetLevel: number;
+    title: string;
+    daysRemaining: number;
+    totalDays: number;
+  } | null;
+  garrisonSoldiers?: Soldier[]; // Player soldiers stationed to defend this conquered stronghold
   governorId?: CompanionId | null; // assigned companion governor
   description: string;
 }
@@ -441,6 +449,20 @@ export interface DialogueChoice {
     weakenEnemyNodes?: { nodeIds: string[]; pct: number };
     spawnTreasureCaravan?: boolean;
     spawnEliteChallenger?: boolean;
+    riskChance?: number; // 0..1 chance that a risky Otağ decision backfires into riskFailEffect!
+    riskFailEffect?: {
+      akce?: number;
+      azik?: number;
+      demir?: number;
+      kereste?: number;
+      moral?: number;
+      nam?: number;
+      allTribesRelationDelta?: number;
+      factionId?: WorldFactionId;
+      factionRelationDelta?: number;
+      damageSquad?: number;
+      logText: string;
+    };
     logText: string;
   };
 }
@@ -595,6 +617,7 @@ export interface GameState {
     train: number;
     bilgeHeal: number;
   };
+  settlementRecruitState?: Record<string, { taken: number; cooldownUntilDay: number }>;
   unlockedTactics?: BattleFormation[];
   pendingDivan?: DialogueEvent | null;
   pendingDivanDeadlineDay?: number | null;

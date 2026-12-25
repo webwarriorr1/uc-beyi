@@ -40,6 +40,7 @@ export const SCENE_ASSETS = {
   regionMap: './assets/bg_region_frontier.jpg',
   obaScene: './assets/scene_oba.jpg',
   cityScene: './assets/scene_sogut.jpg',
+  otagInterior: './assets/scene_otag_interior.jpg',
   battleSteppe: './assets/battle_steppe_clear.jpg',
   battleFortress: './assets/battle_fortress_clear.jpg',
 };
@@ -910,9 +911,9 @@ export const WAR_TACTICS: Record<BattleFormation, WarTacticDef> = {
 export const BOOK_TACTIC_ORDER: BattleFormation[] = ['hilal', 'ates_kiskac', 'demir_kama'];
 
 export const GARRISON_SPECS = [
-  { level: 1, title: 'Gözcü Garnizonu', akce: 95, kereste: 5, demir: 3, dailyTax: 6, raidMult: 0.85 },
-  { level: 2, title: 'Zırhlı Kule Muhafızı', akce: 220, kereste: 10, demir: 7, dailyTax: 13, raidMult: 0.68 },
-  { level: 3, title: 'Aşılmaz Hisar Alayı', akce: 420, kereste: 16, demir: 14, dailyTax: 24, raidMult: 0.45 },
+  { level: 1, title: 'Gözcü Garnizonu', akce: 95, kereste: 5, demir: 3, buildDays: 2, dailyTax: 6, raidMult: 0.85 },
+  { level: 2, title: 'Zırhlı Kule Muhafızı', akce: 220, kereste: 10, demir: 7, buildDays: 4, dailyTax: 13, raidMult: 0.68 },
+  { level: 3, title: 'Aşılmaz Hisar Alayı', akce: 420, kereste: 16, demir: 14, buildDays: 6, dailyTax: 24, raidMult: 0.45 },
 ];
 
 export const EQUIPMENT_QUALITY_META: Record<
