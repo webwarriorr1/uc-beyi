@@ -1699,7 +1699,7 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       next.moral = Math.min(100, next.moral + dailyFactionFx.ahilerDailyDirlik);
     }
 
-    // Expire overdue pending Oba Divan gently if ignored past deadline (gives 10 generous days!)
+    // Expire overdue pending Oba Divan gently if ignored past deadline (resets cooldown cleanly!)
     if (next.pendingDivan && next.pendingDivanDeadlineDay && next.day > next.pendingDivanDeadlineDay) {
       next.logs = addLog(
         next,
@@ -1708,14 +1708,22 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       );
       next.pendingDivan = null;
       next.pendingDivanDeadlineDay = null;
+      next.lastDivanDay = next.day;
     }
 
     // Surprise Turning Points & Mystery Milestones — Summoned to Your Oba's Bey Otağı!
-    if (!next.pendingDivan && !next.activeDialogue && !next.activeBattleNodeId && !next.activeSkirmish) {
+    if (
+      !next.pendingDivan &&
+      !next.activeDialogue &&
+      !next.activeBattleNodeId &&
+      !next.activeSkirmish &&
+      next.day - (next.lastDivanDay || 0) >= 5
+    ) {
       const tp = rollTurningPointEvent(next);
       if (tp) {
         next.pendingDivan = tp.event;
         next.pendingDivanDeadlineDay = next.day + 12;
+        next.lastDivanDay = next.day;
         next.triggeredMilestones = [...(next.triggeredMilestones || []), tp.milestoneId];
         next.logs = addLog(
           next,
@@ -1764,12 +1772,12 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       );
     }
 
-    // Meaningful Bey Otağı Divan Council Petition (balanced cadence: minimum 7 days apart!)
+    // Meaningful Bey Otağı Divan Council Petition (strict minimum 7 full days after last Divan finished!)
     if (
       hasReachedRank(next.rank, 'bolukbasi') &&
       !next.pendingDivan &&
       next.day - (next.lastDivanDay || 0) >= 7 &&
-      Math.random() < 0.32
+      Math.random() < 0.22
     ) {
       next.pendingDivan = rollDivanPetition(next);
       next.pendingDivanDeadlineDay = next.day + 10;
@@ -2911,6 +2919,7 @@ export function conveneObaDivan(state: GameState): GameState {
     activeDialogue: divanEvt,
     pendingDivan: null,
     pendingDivanDeadlineDay: null,
+    lastDivanDay: state.day,
     nam: state.nam + 10,
     moral: Math.min(100, state.moral + 5),
     logs: addLog(

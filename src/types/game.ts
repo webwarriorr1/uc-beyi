@@ -615,6 +615,7 @@ export interface GameState {
   triggeredMilestones?: string[];
   recentRoadEventIds?: string[];
   seenUniqueRoadEventIds?: string[];
+  lastRoadEventDay?: number;
   quests: Quest[];
   companions: CompanionId[];
   caravans: PlayerCaravan[];

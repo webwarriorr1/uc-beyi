@@ -2604,7 +2604,7 @@ class SoundEngine {
   }
 
   playVictory() {
-    if (this.tryPlaySampleSlice('victory', 0.0, 6.2, 0.5, 0, 1.0, 1.02, 0.08, true)) return;
+    if (this.tryPlaySampleSlice('victory', 0.0, 2.2, 0.44, 0, 1.02, 1.04, 0.12)) return;
     const pcm = new Float32Array(Math.floor(1.35 * SR));
     addFrameDrum(pcm, 0, 'kos', 0.46);
     addWarHorn(pcm, 0.04, 220.0, 0.42, 0.38);

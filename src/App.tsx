@@ -525,6 +525,7 @@ export function App() {
       activeDialogue: roadEvt,
       recentRoadEventIds: nextRecent,
       seenUniqueRoadEventIds: nextUnique,
+      lastRoadEventDay: s.day,
     };
   };
 
@@ -1224,7 +1225,7 @@ export function App() {
 
   const handleDialogueChoice = (choice: DialogueChoice) => {
     if ((choice.action === 'claim_quest' || choice.action === 'complete_talk_quest') && choice.questId) {
-      sound.playVictory();
+      sound.playQuestComplete();
       const q = state.quests.find((x) => x.id === choice.questId);
       if (q) {
         flashSaveToast(`🏆 Görev Ödülü: +${q.rewardAkce}🪙 Akçe • +${q.rewardNam}👑 Nam`, 3200);
@@ -1665,7 +1666,7 @@ export function App() {
                   className={`objective-banner ${guidance.actionType === 'claim' ? 'claim-ready' : ''} ${state.pipMode ? 'shifted-for-pip' : ''}`}
                   onClick={() => {
                     if (guidance.actionType === 'claim' && guidance.claimQuestId) {
-                      sound.playVictory();
+                      sound.playQuestComplete();
                       const cq = state.quests.find((x) => x.id === guidance.claimQuestId);
                       if (cq) {
                         flashSaveToast(`🏆 Görev Ödülü: +${cq.rewardAkce}🪙 Akçe • +${cq.rewardNam}👑 Nam`, 3000);

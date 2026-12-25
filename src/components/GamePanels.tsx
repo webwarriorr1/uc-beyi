@@ -2528,14 +2528,25 @@ export const SquadSheet: React.FC<{
                     const locked =
                       !!td.requiresBuilding &&
                       (state.buildings[td.requiresBuilding.id] || 0) < td.requiresBuilding.level;
+                    const currentMeta = getUnitTypeMeta(roleDef.id);
                     const branchBadge =
-                      targetRole === 'bolukbasi'
-                        ? '⚔ Piyade Kalır'
-                        : targetRole === 'akinci' || targetRole === 'sipahi'
-                          ? '🐎 Süvariye Geç (İsteğe Bağlı)'
-                          : targetRole === 'usta_kemankes' || targetRole === 'kemankes'
-                            ? '🏹 Okçu Kalır'
-                            : `${targetMeta.icon} ${targetMeta.label}`;
+                      roleDef.id === 'acemi' && targetRole === 'alp'
+                        ? '⚔ Piyade Yolu (Kalkanlı)'
+                        : roleDef.id === 'acemi' && targetRole === 'kemankes'
+                          ? '🏹 Okçu Yoluna Geç'
+                          : roleDef.id === 'alp' && targetRole === 'bolukbasi'
+                            ? '⚔ Piyade Kalır (Ağır Zırh)'
+                            : roleDef.id === 'alp' && targetRole === 'akinci'
+                              ? '🐎 Hafif Süvariye Geç (İsteğe Bağlı)'
+                              : roleDef.id === 'alp' && targetRole === 'sipahi'
+                                ? '🐎 Ağır Süvariye Geç (İsteğe Bağlı)'
+                                : roleDef.id === 'kemankes' && targetRole === 'usta_kemankes'
+                                  ? '🏹 Okçu Kalır (Elit)'
+                                  : roleDef.id === 'akinci' && targetRole === 'sipahi'
+                                    ? '🐎 Süvari Kalır (Ağır Zırh)'
+                                    : currentMeta.kind === targetMeta.kind
+                                      ? `${targetMeta.icon} ${targetMeta.label} Kalır`
+                                      : `${targetMeta.icon} ${targetMeta.label} Yoluna Geç`;
                     return (
                       <div key={targetRole} className="promo-option-card">
                         <div className="promo-option-info">

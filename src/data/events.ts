@@ -1488,10 +1488,16 @@ export function buildRoamingWarbandParley(
   };
 }
 
-export function rollRoadEvent(state: GameState, guaranteed = false): DialogueEvent | null {
+export function rollRoadEvent(state: GameState, isCrossRegion = false): DialogueEvent | null {
+  const daysSinceLast = state.day - (state.lastRoadEventDay ?? -10);
+  // Enforce a meaningful breathing gap between random road encounters so they stay special & memorable!
+  const minGapDays = isCrossRegion ? 2 : 3;
+  if (daysSinceLast < minGapDays) return null;
+
   const allyCount = Object.values(state.tribes).filter((t) => t.relation >= 60).length;
-  const soloAmbushBump = getRankIndex(state.rank) >= 3 && allyCount === 0 ? 0.1 : 0;
-  if (!guaranteed && Math.random() > 0.42 + soloAmbushBump) return null;
+  const soloAmbushBump = getRankIndex(state.rank) >= 3 && allyCount === 0 ? 0.04 : 0;
+  const triggerChance = isCrossRegion ? 0.36 + soloAmbushBump : 0.16 + soloAmbushBump;
+  if (Math.random() > triggerChance) return null;
 
   const playerPower = computeQuickSquadPower(state);
   const ambushPower = Math.max(32, Math.round(playerPower * (0.78 + Math.random() * 0.24)));
