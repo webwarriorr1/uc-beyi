@@ -720,13 +720,18 @@ const SCENE_MUSIC_URLS: Record<AmbienceScene, string> = {
   battle: './audio/music_battle.mp3',
 };
 
+// Perceived equal-loudness reference gains (at musicVolume = 1.0):
+// Orchestral brass/drum tracks (menu & battle) are mastered much louder than acoustic lute/oud
+// tracks (map, oba, city), so they are attenuated to sit smoothly at the same perceived loudness.
 const SCENE_MUSIC_VOL: Record<AmbienceScene, number> = {
-  menu: 0.27,
-  map: 0.24,
-  oba: 0.22,
-  city: 0.22,
-  battle: 0.29,
+  menu: 0.16,
+  map: 0.25,
+  oba: 0.24,
+  city: 0.27,
+  battle: 0.18,
 };
+
+const AUDIO_VOL_STORAGE_KEY = 'uc_beyi_audio_vol_v1';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -743,8 +748,10 @@ class SoundEngine {
   private duckRestoreTimer: number | null = null;
   private musicToken = 0;
 
-  // Dedicated compressed, warm stereo SFX bus + voice limiter for rich, non-fatiguing battle audio
+  // Dedicated compressed, warm stereo SFX bus + master volume gain nodes
   private sfxBusInput: GainNode | null = null;
+  private sfxMasterGain: GainNode | null = null;
+  private musicMasterGain: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private activeSfxVoices = 0;
   private readonly maxConcurrentSfx = 10;
@@ -763,6 +770,9 @@ class SoundEngine {
   private _muted = false;
   private _musicMuted = false;
   private _sfxMuted = false;
+  private _musicVolume = 0.75; // 0..1 persisted user music volume
+  private _sfxVolume = 0.85;   // 0..1 persisted user SFX volume
+  private volumeListeners = new Set<() => void>();
   private currentPlayingKey: string | null = null;
   // Blended playlist per scene: 0 = Real CC0 MP3, 1..3 = Classic Anatolian Kopuz/Ney/Oud/Mehter tracks!
   // Menu alternates 0 (CC0 Epic) <-> 1 (Classic Anatolian Opening).
@@ -809,12 +819,104 @@ class SoundEngine {
 
   constructor() {
     if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem(AUDIO_VOL_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { music?: number; sfx?: number };
+          if (typeof parsed.music === 'number' && Number.isFinite(parsed.music)) {
+            this._musicVolume = Math.max(0, Math.min(1, parsed.music));
+          }
+          if (typeof parsed.sfx === 'number' && Number.isFinite(parsed.sfx)) {
+            this._sfxVolume = Math.max(0, Math.min(1, parsed.sfx));
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
       const unlock = () => this.unlockAndPlay();
       window.addEventListener('pointerdown', unlock, { passive: true });
       window.addEventListener('click', unlock, { passive: true });
       window.addEventListener('touchstart', unlock, { passive: true });
       window.addEventListener('keydown', unlock, { passive: true });
     }
+  }
+
+  public onVolumeChange(cb: () => void): () => void {
+    this.volumeListeners.add(cb);
+    return () => {
+      this.volumeListeners.delete(cb);
+    };
+  }
+
+  private persistVolumes() {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(
+        AUDIO_VOL_STORAGE_KEY,
+        JSON.stringify({ music: this._musicVolume, sfx: this._sfxVolume })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  public get musicVolume() {
+    return this._musicVolume;
+  }
+
+  public setMusicVolume(val: number) {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(val) ? val : 0.75));
+    if (Math.abs(clamped - this._musicVolume) < 0.001) return;
+    this._musicVolume = clamped;
+    this.persistVolumes();
+
+    // Update WebAudio music master bus immediately (procedural tracks + looping result themes)
+    if (this.ctx && this.musicMasterGain) {
+      const now = this.ctx.currentTime;
+      this.musicMasterGain.gain.cancelScheduledValues(now);
+      this.musicMasterGain.gain.setTargetAtTime(clamped, now, 0.025);
+    }
+
+    // Update active HTMLAudioElement immediately
+    if (this.activeHtmlAudio && this.activeHtmlScene && !this.isMusicSilent) {
+      const existingFade = this.fadeTimers.get(this.activeHtmlAudio);
+      if (existingFade !== undefined) {
+        window.clearInterval(existingFade);
+        this.fadeTimers.delete(this.activeHtmlAudio);
+      }
+      const baseVol = SCENE_MUSIC_VOL[this.activeHtmlScene] ?? 0.22;
+      this.activeHtmlAudio.volume = Math.max(0, Math.min(1, baseVol * clamped));
+    }
+
+    if (clamped <= 0.001) {
+      this.stopMusic(0.15);
+    } else if (!this.isMusicSilent) {
+      const htmlPlaying = !!(this.activeHtmlAudio && !this.activeHtmlAudio.paused);
+      const procPlaying = !!this.activeSource;
+      if (!htmlPlaying && !procPlaying) {
+        this.startSceneTrack(this.scene, this.weather, false);
+      }
+    }
+
+    this.volumeListeners.forEach((fn) => fn());
+  }
+
+  public get sfxVolume() {
+    return this._sfxVolume;
+  }
+
+  public setSfxVolume(val: number) {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(val) ? val : 0.85));
+    if (Math.abs(clamped - this._sfxVolume) < 0.001) return;
+    this._sfxVolume = clamped;
+    this.persistVolumes();
+
+    if (this.ctx && this.sfxMasterGain) {
+      const now = this.ctx.currentTime;
+      this.sfxMasterGain.gain.cancelScheduledValues(now);
+      this.sfxMasterGain.gain.setTargetAtTime(clamped, now, 0.02);
+    }
+    this.volumeListeners.forEach((fn) => fn());
   }
 
   public get muted() {
@@ -826,10 +928,11 @@ class SoundEngine {
     this._muted = val;
     if (val) {
       this.stopMusic(0.2);
+      this.stopResultFanfare(0.2);
       this.stopMarchLoop();
     } else {
       this.ensureContext();
-      if (!this._musicMuted) {
+      if (!this._musicMuted && this._musicVolume > 0.001) {
         this.startSceneTrack(this.scene, this.weather, false);
       }
     }
@@ -844,7 +947,8 @@ class SoundEngine {
     this._musicMuted = val;
     if (val || this._muted) {
       this.stopMusic(0.25);
-    } else {
+      this.stopResultFanfare(0.2);
+    } else if (this._musicVolume > 0.001) {
       this.ensureContext();
       this.startSceneTrack(this.scene, this.weather, false);
     }
@@ -863,11 +967,11 @@ class SoundEngine {
   }
 
   private get isMusicSilent(): boolean {
-    return this._muted || this._musicMuted;
+    return this._muted || this._musicMuted || this._musicVolume <= 0.001;
   }
 
   private get isSfxSilent(): boolean {
-    return this._muted || this._sfxMuted;
+    return this._muted || this._sfxMuted || this._sfxVolume <= 0.001;
   }
 
   private ensureContext(): AudioContext | null {
@@ -920,6 +1024,15 @@ class SoundEngine {
     }
   }
 
+  private getSfxMaster(ctx: AudioContext): GainNode {
+    if (this.sfxMasterGain) return this.sfxMasterGain;
+    const master = ctx.createGain();
+    master.gain.value = this._sfxVolume;
+    master.connect(ctx.destination);
+    this.sfxMasterGain = master;
+    return master;
+  }
+
   private getSfxBus(ctx: AudioContext): AudioNode {
     if (this.sfxBusInput) return this.sfxBusInput;
     const input = ctx.createGain();
@@ -939,7 +1052,7 @@ class SoundEngine {
 
     input.connect(comp);
     comp.connect(airLp);
-    airLp.connect(ctx.destination);
+    airLp.connect(this.getSfxMaster(ctx));
     this.sfxBusInput = input;
     return input;
   }
@@ -1076,7 +1189,7 @@ class SoundEngine {
     volume: number,
     rate = 1.0
   ): boolean {
-    if (this.isSfxSilent) return false;
+    if (this.isMusicSilent) return false;
     const list = this.sampleBank.get(category);
     if (!list || list.length === 0) return false;
     const ctx = this.ensureContext();
@@ -1093,10 +1206,11 @@ class SoundEngine {
     const env = ctx.createGain();
     const now = ctx.currentTime;
     env.gain.setValueAtTime(0.0001, now);
-    env.gain.linearRampToValueAtTime(volume, now + 0.12);
+    env.gain.linearRampToValueAtTime(volume, now + 0.14);
 
+    // Route through Music Master Bus so Victory/Defeat themes stay loudness-balanced & obey Music Volume slider
     src.connect(env);
-    env.connect(this.getSfxBus(ctx));
+    env.connect(this.getMusicBus(ctx));
     src.start(now);
 
     this.activeResultSrc = src;
@@ -1217,6 +1331,25 @@ class SoundEngine {
     const cached = this.loopCache.get(key);
     if (cached) return cached;
     const pcm = renderSceneVariant(scene, variant, weather);
+    // True RMS loudness normalization across all 12 Anatolian loops so quiet Ney and busy Mehter tracks
+    // sit at the exact same comfortable perceived loudness as the studio CC0 MP3 tracks!
+    let sumSq = 0;
+    for (let i = 0; i < pcm.length; i++) sumSq += pcm[i] * pcm[i];
+    const rms = Math.sqrt(sumSq / Math.max(1, pcm.length));
+    if (rms > 0.004) {
+      const targetRms = 0.135;
+      const gain = Math.max(0.55, Math.min(2.15, targetRms / rms));
+      let peak = 0;
+      for (let i = 0; i < pcm.length; i++) {
+        pcm[i] *= gain;
+        const a = Math.abs(pcm[i]);
+        if (a > peak) peak = a;
+      }
+      if (peak > 0.8) {
+        const cap = 0.8 / peak;
+        for (let i = 0; i < pcm.length; i++) pcm[i] *= cap;
+      }
+    }
     const audioBuf = ctx.createBuffer(1, pcm.length, SR);
     audioBuf.getChannelData(0).set(pcm);
     this.loopCache.set(key, audioBuf);
@@ -1257,14 +1390,24 @@ class SoundEngine {
 
   private getMusicBus(ctx: AudioContext): AudioNode {
     if (this.musicBus) return this.musicBus;
-    // Gentle analog warmth low-pass so looped Anatolian instruments never sound brittle
+    // Gentle analog warmth low-pass + live user-controlled music master gain
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.value = 6400;
     lp.Q.value = 0.55;
-    lp.connect(ctx.destination);
+
+    const master = ctx.createGain();
+    master.gain.value = this._musicVolume;
+
+    lp.connect(master);
+    master.connect(ctx.destination);
     this.musicBus = lp;
+    this.musicMasterGain = master;
     return lp;
+  }
+
+  private getProceduralTargetVol(scene: AmbienceScene): number {
+    return scene === 'battle' ? 0.23 : 0.22;
   }
 
   private clearRotateTimer() {
@@ -1391,7 +1534,7 @@ class SoundEngine {
       src.loop = true;
 
       const gain = ctx.createGain();
-      const targetVol = scene === 'battle' ? 0.32 : scene === 'city' ? 0.24 : 0.28;
+      const targetVol = this.getProceduralTargetVol(scene);
       const now = ctx.currentTime;
       gain.gain.setValueAtTime(0.0001, now);
       gain.gain.linearRampToValueAtTime(targetVol, now + 0.85);
@@ -1481,7 +1624,7 @@ class SoundEngine {
         // ignore if metadata not loaded yet
       }
       el.volume = 0.001;
-      const targetVol = SCENE_MUSIC_VOL[scene] ?? 0.24;
+      const targetVol = (SCENE_MUSIC_VOL[scene] ?? 0.22) * this._musicVolume;
       this.activeHtmlAudio = el;
       this.activeHtmlScene = scene;
 
@@ -1542,7 +1685,7 @@ class SoundEngine {
     const g = ctx.createGain();
     g.gain.value = volume;
     src.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.getSfxMaster(ctx));
     src.start();
   }
 
@@ -1551,7 +1694,8 @@ class SoundEngine {
 
     if (this.activeHtmlAudio && this.activeHtmlScene) {
       const el = this.activeHtmlAudio;
-      const baseVol = SCENE_MUSIC_VOL[this.activeHtmlScene] ?? 0.24;
+      const sceneKey = this.activeHtmlScene;
+      const baseVol = (SCENE_MUSIC_VOL[sceneKey] ?? 0.22) * this._musicVolume;
       this.fadeHtmlAudio(el, baseVol * duckRatio, 160, false);
       if (this.duckRestoreTimer !== null) {
         window.clearTimeout(this.duckRestoreTimer);
@@ -1559,7 +1703,8 @@ class SoundEngine {
       this.duckRestoreTimer = window.setTimeout(() => {
         this.duckRestoreTimer = null;
         if (this.activeHtmlAudio === el && !this.isMusicSilent) {
-          this.fadeHtmlAudio(el, baseVol, 850, false);
+          const curVol = (SCENE_MUSIC_VOL[sceneKey] ?? 0.22) * this._musicVolume;
+          this.fadeHtmlAudio(el, curVol, 850, false);
         }
       }, Math.round(holdSec * 1000));
     }
@@ -1567,7 +1712,7 @@ class SoundEngine {
     if (!this.ctx || !this.activeGain) return;
     try {
       const now = this.ctx.currentTime;
-      const baseVol = this.scene === 'battle' ? 0.34 : this.scene === 'city' ? 0.25 : 0.28;
+      const baseVol = this.getProceduralTargetVol(this.scene);
       this.activeGain.gain.cancelScheduledValues(now);
       this.activeGain.gain.setValueAtTime(Math.max(0.01, this.activeGain.gain.value), now);
       this.activeGain.gain.linearRampToValueAtTime(baseVol * duckRatio, now + 0.14);
@@ -1631,7 +1776,7 @@ class SoundEngine {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxMaster(ctx));
 
     src.start(now);
     src.stop(now + durSec + 0.02);
@@ -2501,14 +2646,14 @@ class SoundEngine {
 
   /** Prominent, authentic medieval brass/orchestral Victory & choir/bell Defeat themes (loop smoothly until player continues!) */
   playBattleResult(tier: BattleResultTier) {
-    if (this.isSfxSilent) return;
+    if (this._muted) return;
 
     if (tier === 'mutlak_zafer') {
       // Full looping Medieval Brass Fanfare + War Drums + Lute + Army Victory Roar!
-      if (this.tryPlayLoopingResultTheme('victory', 0.56, 1.0)) {
+      if (this.tryPlayLoopingResultTheme('victory', 0.42, 1.0)) {
         window.setTimeout(() => {
           if (!this.isSfxSilent) {
-            this.tryPlaySampleSlice('crowdRoar', 0.8, 2.2, 0.28, 0, 0.96, 1.02, 0.25);
+            this.tryPlaySampleSlice('crowdRoar', 0.8, 2.2, 0.26, 0, 0.96, 1.02, 0.25);
           }
         }, 550);
         return;
@@ -2524,7 +2669,7 @@ class SoundEngine {
     }
 
     if (tier === 'zafer') {
-      if (this.tryPlayLoopingResultTheme('victory', 0.52, 1.0)) {
+      if (this.tryPlayLoopingResultTheme('victory', 0.38, 1.0)) {
         return;
       }
       const pcm = new Float32Array(Math.floor(2.05 * SR));
@@ -2537,7 +2682,7 @@ class SoundEngine {
     }
 
     if (tier === 'pirus_zaferi') {
-      if (this.tryPlayLoopingResultTheme('victory', 0.44, 0.94)) {
+      if (this.tryPlayLoopingResultTheme('victory', 0.34, 0.94)) {
         return;
       }
       const pcm = new Float32Array(Math.floor(2.15 * SR));
@@ -2572,7 +2717,7 @@ class SoundEngine {
     }
 
     if (tier === 'kilpayi_maglubiyet') {
-      if (this.tryPlayLoopingResultTheme('defeat', 0.48, 1.0)) return;
+      if (this.tryPlayLoopingResultTheme('defeat', 0.36, 1.0)) return;
       const pcm = new Float32Array(Math.floor(2.15 * SR));
       addFrameDrum(pcm, 0.0, 'kos', 0.52);
       addWarHorn(pcm, 0.04, 220.0, 0.54, 0.44);
@@ -2583,7 +2728,7 @@ class SoundEngine {
     }
 
     if (tier === 'agir_yenilgi') {
-      if (this.tryPlayLoopingResultTheme('defeat', 0.54, 0.95)) return;
+      if (this.tryPlayLoopingResultTheme('defeat', 0.4, 0.95)) return;
       const pcm = new Float32Array(Math.floor(2.65 * SR));
       addFrameDrum(pcm, 0.0, 'kos', 0.66);
       addWarHorn(pcm, 0.04, 146.83, 0.68, 0.48);
@@ -2594,7 +2739,7 @@ class SoundEngine {
     }
 
     // Standard Defeat ('maglubiyet')
-    if (this.tryPlayLoopingResultTheme('defeat', 0.5, 1.0)) return;
+    if (this.tryPlayLoopingResultTheme('defeat', 0.38, 1.0)) return;
     const pcm = new Float32Array(Math.floor(2.25 * SR));
     addFrameDrum(pcm, 0.0, 'kos', 0.58);
     addWarHorn(pcm, 0.04, 174.61, 0.58, 0.46);

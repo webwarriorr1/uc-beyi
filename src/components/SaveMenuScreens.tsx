@@ -29,6 +29,7 @@ import {
   Upload,
   Music,
   Swords,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { AkceIcon, SwordIcon } from './MedievalIcons';
 
@@ -68,10 +69,20 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
   const [importText, setImportText] = useState('');
   const [backupMsg, setBackupMsg] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
   const [autoplayBlocked, setAutoplayBlocked] = useState(sound.autoplayBlocked);
+  const [mixerOpen, setMixerOpen] = useState(false);
+  const [musicVolPct, setMusicVolPct] = useState(() => Math.round(sound.musicVolume * 100));
+  const [sfxVolPct, setSfxVolPct] = useState(() => Math.round(sound.sfxVolume * 100));
 
   useEffect(() => {
     setAutoplayBlocked(sound.autoplayBlocked);
     return sound.onAutoplayChange(() => setAutoplayBlocked(sound.autoplayBlocked));
+  }, []);
+
+  useEffect(() => {
+    return sound.onVolumeChange(() => {
+      setMusicVolPct(Math.round(sound.musicVolume * 100));
+      setSfxVolPct(Math.round(sound.sfxVolume * 100));
+    });
   }, []);
 
   const lastSlot = lastSlotId ? slots[lastSlotId] : null;
@@ -142,12 +153,82 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
             </button>
           )}
           <button
+            type="button"
+            className={`icon-pill menu-mixer-btn ${mixerOpen ? 'active' : ''}`}
+            title="Ses Seviyesi Ayarları"
+            onClick={() => {
+              sound.playClick();
+              setMixerOpen((v) => !v);
+            }}
+          >
+            <SlidersHorizontal size={15} />
+          </button>
+          <button
             className={`icon-pill menu-sound-btn ${muted ? 'muted' : ''}`}
             title={muted ? 'Sesi Aç' : 'Sessiz'}
             onClick={onToggleMute}
           >
             {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
           </button>
+          {mixerOpen && (
+            <div className="menu-audio-popover" onClick={(e) => e.stopPropagation()}>
+              <div className="menu-audio-popover-head">
+                <span>🎵 Ses Seviyeleri</span>
+                <button
+                  type="button"
+                  className="icon-btn-xs"
+                  onClick={() => setMixerOpen(false)}
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="audio-slider-row">
+                <div className="audio-slider-label">
+                  <span><Music size={13} /> Müzik</span>
+                  <strong>{muted ? '0%' : `${musicVolPct}%`}</strong>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={muted ? 0 : musicVolPct}
+                  className="audio-range"
+                  style={{ '--pct': `${muted ? 0 : musicVolPct}%` } as React.CSSProperties}
+                  onChange={(e) => {
+                    const nextPct = Number(e.target.value);
+                    if (muted && nextPct > 0) onToggleMute();
+                    sound.setMusicVolume(nextPct / 100);
+                    setMusicVolPct(nextPct);
+                  }}
+                />
+              </div>
+              <div className="audio-slider-row">
+                <div className="audio-slider-label">
+                  <span><Swords size={13} /> Efekt</span>
+                  <strong>{muted ? '0%' : `${sfxVolPct}%`}</strong>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={muted ? 0 : sfxVolPct}
+                  className="audio-range"
+                  style={{ '--pct': `${muted ? 0 : sfxVolPct}%` } as React.CSSProperties}
+                  onChange={(e) => {
+                    const nextPct = Number(e.target.value);
+                    if (muted && nextPct > 0) onToggleMute();
+                    sound.setSfxVolume(nextPct / 100);
+                    setSfxVolPct(nextPct);
+                  }}
+                  onPointerUp={() => {
+                    if (!muted && sound.sfxVolume > 0.02) sound.playClick();
+                  }}
+                />
+              </div>
+            </div>
+          )}
           <div className="menu-hero">
             <div className="title-badge">13. YÜZYIL ANADOLU SINIR BOYU</div>
             <h1 className="title-logo">UÇ BEYİ</h1>
@@ -478,10 +559,19 @@ export const InGameMenuModal: React.FC<InGameMenuModalProps> = ({
   const [importText, setImportText] = useState('');
   const [backupMsg, setBackupMsg] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
   const [autoplayBlocked, setAutoplayBlocked] = useState(sound.autoplayBlocked);
+  const [musicVolPct, setMusicVolPct] = useState(() => Math.round(sound.musicVolume * 100));
+  const [sfxVolPct, setSfxVolPct] = useState(() => Math.round(sound.sfxVolume * 100));
 
   useEffect(() => {
     setAutoplayBlocked(sound.autoplayBlocked);
     return sound.onAutoplayChange(() => setAutoplayBlocked(sound.autoplayBlocked));
+  }, []);
+
+  useEffect(() => {
+    return sound.onVolumeChange(() => {
+      setMusicVolPct(Math.round(sound.musicVolume * 100));
+      setSfxVolPct(Math.round(sound.sfxVolume * 100));
+    });
   }, []);
 
   const triggerSave = (slotId: SaveSlotId) => {
@@ -622,6 +712,59 @@ export const InGameMenuModal: React.FC<InGameMenuModalProps> = ({
             <Swords size={15} />
             <span>Efekt: {!muted && !sfxMuted ? 'Açık' : 'Kapalı'}</span>
           </button>
+        </div>
+
+        {/* Real-Time Music & SFX Volume Sliders */}
+        <div className="audio-mixer-card">
+          <div className="audio-slider-row">
+            <div className="audio-slider-label">
+              <span><Music size={13} /> Müzik Sesi</span>
+              <strong>{muted || musicMuted ? '0%' : `${musicVolPct}%`}</strong>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={muted || musicMuted ? 0 : musicVolPct}
+              className="audio-range"
+              style={{ '--pct': `${muted || musicMuted ? 0 : musicVolPct}%` } as React.CSSProperties}
+              onChange={(e) => {
+                const nextPct = Number(e.target.value);
+                if ((muted || musicMuted) && nextPct > 0) {
+                  onToggleMusicMute();
+                }
+                sound.setMusicVolume(nextPct / 100);
+                setMusicVolPct(nextPct);
+              }}
+            />
+          </div>
+          <div className="audio-slider-row">
+            <div className="audio-slider-label">
+              <span><Swords size={13} /> Efekt Sesi</span>
+              <strong>{muted || sfxMuted ? '0%' : `${sfxVolPct}%`}</strong>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={muted || sfxMuted ? 0 : sfxVolPct}
+              className="audio-range"
+              style={{ '--pct': `${muted || sfxMuted ? 0 : sfxVolPct}%` } as React.CSSProperties}
+              onChange={(e) => {
+                const nextPct = Number(e.target.value);
+                if ((muted || sfxMuted) && nextPct > 0) {
+                  onToggleSfxMute();
+                }
+                sound.setSfxVolume(nextPct / 100);
+                setSfxVolPct(nextPct);
+              }}
+              onPointerUp={() => {
+                if (!muted && !sfxMuted && sound.sfxVolume > 0.02) sound.playClick();
+              }}
+            />
+          </div>
         </div>
 
         <div className="menu-toggles-row">

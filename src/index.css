@@ -4762,6 +4762,132 @@ button:disabled {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
 
+/* VOLUME SLIDERS & MAIN MENU AUDIO MIXER */
+.menu-mixer-btn {
+  position: absolute;
+  top: 14px;
+  right: 58px;
+  z-index: 6;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(48, 36, 26, 0.92) 0%, rgba(24, 18, 13, 0.94) 100%);
+  border: 1.5px solid rgba(212, 175, 114, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 232, 178, 0.25), 0 6px 16px rgba(0, 0, 0, 0.55);
+  color: #fde68a;
+}
+
+.menu-mixer-btn.active {
+  border-color: #f5b942;
+  background: linear-gradient(180deg, rgba(92, 62, 26, 0.95) 0%, rgba(42, 28, 14, 0.96) 100%);
+}
+
+.menu-audio-popover {
+  position: absolute;
+  top: 58px;
+  right: 14px;
+  z-index: 12;
+  width: 230px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(32, 24, 18, 0.97) 0%, rgba(19, 14, 10, 0.98) 100%);
+  border: 1.5px solid rgba(212, 175, 114, 0.6);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 232, 178, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: fadeBackdrop 0.16s ease both;
+}
+
+.menu-audio-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fde68a;
+  letter-spacing: 0.02em;
+}
+
+.audio-mixer-card {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(24, 18, 14, 0.72);
+  border: 1px solid rgba(212, 175, 114, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.audio-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.audio-slider-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: #e7dcc8;
+}
+
+.audio-slider-label span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.audio-slider-label strong {
+  font-size: 11px;
+  color: #fbbf24;
+  min-width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.audio-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+  background: linear-gradient(
+    90deg,
+    #d97706 0%,
+    #f5b942 var(--pct, 75%),
+    rgba(255, 240, 210, 0.16) var(--pct, 75%),
+    rgba(255, 240, 210, 0.16) 100%
+  );
+  border: 1px solid rgba(212, 175, 114, 0.26);
+}
+
+.audio-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fef08a 0%, #f59e0b 65%, #92400e 100%);
+  border: 2px solid #231811;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(254, 240, 138, 0.45);
+  cursor: pointer;
+}
+
+.audio-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fef08a 0%, #f59e0b 65%, #92400e 100%);
+  border: 2px solid #231811;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(254, 240, 138, 0.45);
+  cursor: pointer;
+}
+
 @keyframes battleReportSlide {
   0% {
     opacity: 0;
