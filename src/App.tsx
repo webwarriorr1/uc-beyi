@@ -2995,6 +2995,14 @@ export function App() {
           <BattleArena
             state={state}
             node={activeBattleNode}
+            onUseConsumable={(cid) => {
+              if (cid === 'boru') sound.playHorn();
+              else if (cid === 'bileme') sound.playEquip();
+              else sound.playCamp();
+              const res = useConsumable(state, cid);
+              setState(res.state);
+              return res.message;
+            }}
             onFinish={handleBattleFinish}
           />
         )}
@@ -3002,6 +3010,14 @@ export function App() {
           <BattleArena
             state={state}
             skirmish={state.activeSkirmish}
+            onUseConsumable={(cid) => {
+              if (cid === 'boru') sound.playHorn();
+              else if (cid === 'bileme') sound.playEquip();
+              else sound.playCamp();
+              const res = useConsumable(state, cid);
+              setState(res.state);
+              return res.message;
+            }}
             onFinish={handleSkirmishFinish}
           />
         )}

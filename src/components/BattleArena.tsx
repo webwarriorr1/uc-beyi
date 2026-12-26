@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BattleCombatStats, BattleFormation, GameState, MapNode, SkirmishTarget, TribeId } from '../types/game';
+import { BattleCombatStats, BattleFormation, ConsumableId, GameState, MapNode, SkirmishTarget, TribeId } from '../types/game';
 import {
   computeQuickSquadPower,
   getAlliancePressureInfo,
@@ -9,11 +9,13 @@ import {
 } from '../engine/gameLogic';
 import {
   BATTLEFIELD_ASSETS,
+  CONSUMABLES,
   DIFFICULTY_DEFS,
   getEnemyFactionVisuals,
   getRankDef,
   hasReachedRank,
   pickBattlefieldBackground,
+  SOLDIER_ROLES,
   TIME_INFO,
   WAR_TACTICS,
   WEATHER_INFO,
@@ -27,6 +29,7 @@ interface BattleArenaProps {
   state: GameState;
   node?: MapNode | null;
   skirmish?: SkirmishTarget | null;
+  onUseConsumable?: (id: ConsumableId) => string;
   onFinish: (
     outcome: 'victory' | 'defeat' | 'retreat',
     allyTribeId: TribeId | null,
@@ -58,6 +61,10 @@ interface AssaultStage {
 interface Fighter {
   id: number;
   soldierId?: string;
+  displayName?: string;
+  roleTitle?: string;
+  damageDealt?: number;
+  kills?: number;
   side: 'player' | 'ally' | 'enemy';
   unitClass: UnitClass;
   tier: 1 | 2 | 3; // 1: Acemi/recruit, 2: Seasoned Alp/Kemankeş, 3: Elite Sipahi/Akıncı/Bölükbaşı/Hero
@@ -116,7 +123,8 @@ const ENEMY_PHASE_LABEL: Record<EnemyPhase, { label: string; icon: string; tone:
   kanat: { label: 'Kanat Kuşatması', icon: '🐎', tone: 'danger' },
 };
 
-export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish, onFinish }) => {
+export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish, onUseConsumable, onFinish }) => {
+  const [prepKitFeedback, setPrepKitFeedback] = useState<string | null>(null);
   const targetName = node?.name || skirmish?.name || 'Meydan Muharebesi';
   const targetTerrain = node?.terrain || skirmish?.terrain || 'bozkir';
   const nodeStrength = node ? getEffectiveNodeStrength(state, node) : null;
@@ -426,12 +434,21 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
 
     const fallenSoldierIds: string[] = [];
     const soldierHpRatios: Record<string, number> = {};
+    let bestMvp: Fighter | null = null;
+    let bestMvpScore = 0;
     for (const f of fighters) {
       if (f.side === 'player' && f.soldierId) {
         const ratio = Math.max(0, Math.min(1, f.hp / Math.max(1, f.maxHp)));
         soldierHpRatios[f.soldierId] = ratio;
         if (f.hp <= 0) {
           fallenSoldierIds.push(f.soldierId);
+        }
+        const dmgDone = Math.round(f.damageDealt || 0);
+        const kCount = f.kills || 0;
+        const mvpScore = kCount * 110 + dmgDone + (f.tier >= 3 ? 18 : f.tier === 2 ? 8 : 0);
+        if (mvpScore > bestMvpScore && (kCount > 0 || dmgDone >= 25)) {
+          bestMvpScore = mvpScore;
+          bestMvp = f;
         }
       }
     }
@@ -456,6 +473,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       totalStages: totalStagesRef.current,
       fallenSoldierIds,
       soldierHpRatios,
+      mvpUnit: bestMvp
+        ? {
+            name: bestMvp.displayName || bestMvp.roleTitle || 'Kıdemli Alp',
+            roleTitle: bestMvp.roleTitle || 'Alp',
+            tier: bestMvp.tier,
+            kills: bestMvp.kills || 0,
+            damageDealt: Math.round(bestMvp.damageDealt || 0),
+          }
+        : undefined,
     };
   };
 
@@ -746,6 +772,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       list.push({
         id: nextId++,
         soldierId: soldier.id,
+        displayName: soldier.isHero || soldier.isCompanion ? soldier.name : SOLDIER_ROLES[soldier.role].name,
+        roleTitle: SOLDIER_ROLES[soldier.role].name,
+        damageDealt: 0,
+        kills: 0,
         side: 'player',
         unitClass: 'infantry',
         tier,
@@ -759,7 +789,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         ranged: false,
         mounted: false,
         isHero: !!soldier.isHero,
-        color: soldier.isHero ? heroRankDef.primaryColor : soldier.isCompanion ? '#0f766e' : '#b91c1c',
+        color: soldier.isHero
+          ? heroRankDef.primaryColor
+          : soldier.isCompanion
+            ? '#0f766e'
+            : tier === 1
+              ? '#8c5332'
+              : tier === 2
+                ? '#b91c1c'
+                : '#7f1d1d',
         cooldown: Math.random() * 0.55,
         walkPhase: Math.random() * 6,
         attackSwing: 0,
@@ -777,6 +815,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       list.push({
         id: nextId++,
         soldierId: soldier.id,
+        displayName: soldier.isHero || soldier.isCompanion ? soldier.name : SOLDIER_ROLES[soldier.role].name,
+        roleTitle: SOLDIER_ROLES[soldier.role].name,
+        damageDealt: 0,
+        kills: 0,
         side: 'player',
         unitClass: 'archer',
         tier,
@@ -790,7 +832,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         ranged: true,
         mounted: false,
         isHero: false,
-        color: soldier.isCompanion ? '#0f766e' : '#d97706',
+        color: soldier.isCompanion ? '#0f766e' : tier >= 3 ? '#b45309' : '#d97706',
         cooldown: Math.random() * 0.65,
         walkPhase: Math.random() * 6,
         attackSwing: 0,
@@ -816,6 +858,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       list.push({
         id: nextId++,
         soldierId: soldier.id,
+        displayName: soldier.isHero || soldier.isCompanion ? soldier.name : SOLDIER_ROLES[soldier.role].name,
+        roleTitle: SOLDIER_ROLES[soldier.role].name,
+        damageDealt: 0,
+        kills: 0,
         side: 'player',
         unitClass: 'cavalry',
         tier,
@@ -829,7 +875,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         ranged: false,
         mounted: true,
         isHero: !!soldier.isHero,
-        color: soldier.isHero ? heroRankDef.primaryColor : soldier.isCompanion ? '#0f766e' : '#991b1b',
+        color: soldier.isHero
+          ? heroRankDef.primaryColor
+          : soldier.isCompanion
+            ? '#0f766e'
+            : tier >= 3
+              ? '#7c2d12'
+              : '#991b1b',
         cooldown: Math.random() * 0.5,
         walkPhase: Math.random() * 6,
         attackSwing: 0,
@@ -1945,8 +1997,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             const wasTargetAlive = target.hp > 0;
             target.hp = Math.max(0, target.hp - dmg);
             target.hitFlash = wasBlocked ? 0.28 : 0.55;
+            if (f.side === 'player') {
+              f.damageDealt = (f.damageDealt || 0) + dmg;
+            }
             // Award Commander Points (KP) when felling an enemy — scaled by enemy tier/leader AND player's command rank!
             if (wasTargetAlive && target.hp <= 0 && target.side === 'enemy' && f.side !== 'enemy') {
+              if (f.side === 'player') {
+                f.kills = (f.kills || 0) + 1;
+              }
               const rankIdxForKp = Math.max(0, heroRankDef.tier - 1);
               const tierBaseKp = target.tier === 3 ? 0.72 : target.tier === 2 ? 0.48 : 0.28;
               const leaderBonusKp = target.isHero ? 0.45 : 0;
@@ -2376,7 +2434,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       for (const f of sorted) {
         const fx = f.x * w;
         const fy = groundTop + f.y * groundH;
-        const scale = (0.76 + f.y * 0.34) * (f.isHero ? 1.14 : 0.96);
+        const tierVisualScale = f.isHero ? 1.18 : f.side === 'player' ? (f.tier === 3 ? 1.07 : f.tier === 2 ? 0.99 : 0.9) : 0.96;
+        const scale = (0.76 + f.y * 0.34) * tierVisualScale;
+
+        // Subtle golden veteran ground aura under promoted Tier 3 elites (Bölükbaşı / Sipahi / Usta Kemankeş)
+        if (f.side === 'player' && f.tier >= 3 && !f.isHero) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.ellipse(fx, fy + 2 * scale, (f.mounted ? 17 : 10.5) * scale, (f.mounted ? 5 : 3.6) * scale, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
 
         ctx.fillStyle = state.timeOfDay === 'gece' ? 'rgba(0, 0, 0, 0.52)' : 'rgba(18, 12, 6, 0.38)';
         ctx.beginPath();
@@ -2429,7 +2499,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           isHero: f.isHero,
           isEnemy: f.side === 'enemy',
           primaryColor: f.color,
-          trimColor: f.side === 'enemy' ? enemyFaction.trim : '#fbbf24',
+          trimColor:
+            f.side === 'enemy'
+              ? enemyFaction.trim
+              : f.tier === 1
+                ? '#b48a5a'
+                : f.tier >= 3
+                  ? '#fde047'
+                  : '#fbbf24',
           walkPhase: f.walkPhase,
           attackSwing: f.attackSwing,
           hitFlash: f.hitFlash,
@@ -2439,12 +2516,33 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         });
         if (needsRimLight) ctx.restore();
 
-        const bw = f.isHero ? 26 : 18;
+        const bw = f.isHero ? 26 : f.side === 'player' && f.tier >= 3 ? 21 : 18;
         const hpR = f.hp / f.maxHp;
+        const barTopY = fy - (f.mounted ? 42 : 34) * scale;
         ctx.fillStyle = 'rgba(0,0,0,0.65)';
-        ctx.fillRect(fx - bw / 2, fy - (f.mounted ? 42 : 34) * scale, bw, 3.2);
+        ctx.fillRect(fx - bw / 2, barTopY, bw, 3.2);
         ctx.fillStyle = f.side === 'enemy' ? '#ef4444' : f.side === 'ally' ? '#34d399' : '#4ade80';
-        ctx.fillRect(fx - bw / 2, fy - (f.mounted ? 42 : 34) * scale, bw * hpR, 3.2);
+        ctx.fillRect(fx - bw / 2, barTopY, bw * hpR, 3.2);
+
+        // Crisp Rank Insignia pips above promoted player units so Tier II & Tier III veterans stand out!
+        if (f.side === 'player' && !f.isHero && f.tier >= 2) {
+          ctx.fillStyle = f.tier >= 3 ? '#fde047' : '#e2e8f0';
+          if (f.tier >= 3) {
+            // Gold veteran diamond crest
+            ctx.beginPath();
+            ctx.moveTo(fx, barTopY - 6.5);
+            ctx.lineTo(fx + 3.2, barTopY - 3.5);
+            ctx.lineTo(fx, barTopY - 0.8);
+            ctx.lineTo(fx - 3.2, barTopY - 3.5);
+            ctx.closePath();
+            ctx.fill();
+          } else {
+            // Silver chevron dot for Tier II
+            ctx.beginPath();
+            ctx.arc(fx, barTopY - 3.2, 1.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
       }
 
       for (const p of projectilesRef.current) {
@@ -2592,13 +2690,70 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             </div>
           </div>
 
-          {(state.battleBuffs?.atkBoost || (state.battleBuffs?.startKpBonus || 0) > 0) && (
+          {(state.battleBuffs?.atkBoost ||
+            (state.battleBuffs?.startKpBonus || 0) > 0 ||
+            state.battleBuffs?.merhemProtected) && (
             <div className="res-highlight good" style={{ fontSize: 11 }}>
               ✨ Aktif Savaş Hazırlığı:
               {state.battleBuffs?.atkBoost ? ' 🪨 +%25 Hasar' : ''}
+              {state.battleBuffs?.merhemProtected ? ' 🌿 -%18 Şehit Riski' : ''}
               {(state.battleBuffs?.startKpBonus || 0) > 0 ? ` 📯 +${state.battleBuffs.startKpBonus} Başlangıç KP` : ''}
             </div>
           )}
+
+          {/* ONE-TAP PRE-BATTLE CONSUMABLE KIT (SAVAŞ ÇANTASI) */}
+          {onUseConsumable && (() => {
+            const kitItems: Array<{
+              id: ConsumableId;
+              shortFx: string;
+              alreadyActive?: boolean;
+            }> = [
+              { id: 'bileme', shortFx: '+%25 Hasar', alreadyActive: !!state.battleBuffs?.atkBoost },
+              { id: 'merhem', shortFx: '+35 Can • -%18 Şehit', alreadyActive: !!state.battleBuffs?.merhemProtected },
+              { id: 'boru', shortFx: '+4 Başlangıç KP', alreadyActive: (state.battleBuffs?.startKpBonus || 0) >= 8 },
+              { id: 'kimiz', shortFx: '+22 Dirlik', alreadyActive: state.moral >= 98 },
+            ];
+            const totalOwned = kitItems.reduce((sum, it) => sum + (state.consumables?.[it.id] || 0), 0);
+            return (
+              <div className="prep-kit-box">
+                <div className="prep-kit-head">
+                  <strong>🎒 Savaş Çantası (Tek Tıkla Hazırlan)</strong>
+                  <small>{totalOwned > 0 ? `${totalOwned} malzeme hazır` : 'Pazardan edinebilirsin'}</small>
+                </div>
+                <div className="prep-kit-grid">
+                  {kitItems.map((it) => {
+                    const def = CONSUMABLES[it.id];
+                    const count = state.consumables?.[it.id] || 0;
+                    const disabled = count <= 0 || !!it.alreadyActive;
+                    return (
+                      <button
+                        key={it.id}
+                        type="button"
+                        disabled={disabled}
+                        className={`prep-kit-btn ${it.alreadyActive ? 'is-active' : count > 0 ? 'has-stock' : 'empty'}`}
+                        onClick={() => {
+                          const msg = onUseConsumable(it.id);
+                          if (msg) {
+                            setPrepKitFeedback(msg);
+                            window.setTimeout(() => {
+                              setPrepKitFeedback((cur) => (cur === msg ? null : cur));
+                            }, 2800);
+                          }
+                        }}
+                      >
+                        <div className="pk-top">
+                          <span>{def.icon} {def.name.split(' ')[0]}</span>
+                          <em className="pk-count">{it.alreadyActive ? '✓ Aktif' : `x${count}`}</em>
+                        </div>
+                        <small>{it.shortFx}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+                {prepKitFeedback && <div className="prep-kit-toast">{prepKitFeedback}</div>}
+              </div>
+            );
+          })()}
 
           <div className="climate-battle-note">
             <strong>{weatherDef.icon} {weatherDef.name} • {timeDef.icon} {timeDef.name}:</strong> {weatherDef.battleTip}

@@ -440,6 +440,18 @@ export const BattleResultModal: React.FC<{
                   <span> • 🛡️ {st.damageMitigated} Hasar Engellendi</span>
                 ) : null}
               </div>
+              {st.mvpUnit && (
+                <div className="chronicle-mvp-tag">
+                  🏅 Muharebenin Yıldızı: <strong>{st.mvpUnit.name}</strong>
+                  <span className="mvp-tier-chip">
+                    {st.mvpUnit.tier >= 3 ? 'Kademe III' : st.mvpUnit.tier === 2 ? 'Kademe II' : 'Kademe I'}
+                  </span>
+                  <small>
+                    {st.mvpUnit.kills > 0 ? `${st.mvpUnit.kills} düşman devirdi • ` : ''}
+                    {st.mvpUnit.damageDealt} hasar
+                  </small>
+                </div>
+              )}
             </div>
           )}
 
@@ -2795,6 +2807,13 @@ export const SquadSheet: React.FC<{
                                     : currentMeta.kind === targetMeta.kind
                                       ? `${targetMeta.icon} ${targetMeta.label} Kalır`
                                       : `${targetMeta.icon} ${targetMeta.label} Yoluna Geç`;
+                    const dAtk = td.atk - roleDef.atk;
+                    const dDef = td.def - roleDef.def;
+                    const dHp = td.maxHp - roleDef.maxHp;
+                    const targetTierLabel =
+                      targetRole === 'bolukbasi' || targetRole === 'sipahi' || targetRole === 'usta_kemankes'
+                        ? '◆ Kademe III • Altın Sorguç & Ağır Zırh'
+                        : '◇ Kademe II • Demir Tolga & Kalkan';
                     return (
                       <div key={targetRole} className="promo-option-card">
                         <div className="promo-option-info">
@@ -2802,10 +2821,22 @@ export const SquadSheet: React.FC<{
                             <strong>{td.name}</strong>
                             <span className="promo-branch-tag">{branchBadge}</span>
                           </div>
+                          <span className="promo-tier-pill">{targetTierLabel}</span>
                           <small className="promo-role-hint">{td.roleHint}</small>
-                          <small className="promo-stats-mini">
-                            {targetMeta.icon} {td.atk} Saldırı • 🛡 {td.def} Zırh • ❤️ {td.maxHp} Can
-                          </small>
+                          <div className="promo-delta-row">
+                            <span>
+                              {targetMeta.icon} {roleDef.atk}→<strong>{td.atk}</strong>
+                              {dAtk > 0 ? <em className="pos"> (+{dAtk})</em> : ''}
+                            </span>
+                            <span>
+                              🛡 {roleDef.def}→<strong>{td.def}</strong>
+                              {dDef > 0 ? <em className="pos"> (+{dDef})</em> : ''}
+                            </span>
+                            <span>
+                              ❤️ {roleDef.maxHp}→<strong>{td.maxHp}</strong>
+                              {dHp > 0 ? <em className="pos"> (+{dHp})</em> : ''}
+                            </span>
+                          </div>
                         </div>
                         <button
                           className="btn-sm primary"

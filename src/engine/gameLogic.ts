@@ -757,7 +757,7 @@ export function createInitialState(difficulty: DifficultyId = 'normal'): GameSta
     equipped: { weapon: starterSword ? { ...starterSword, upgradeLevel: 0 } : null, armor: null, helmet: starterHelm ? { ...starterHelm, upgradeLevel: 0 } : null, mount: null },
     inventory: [],
     consumables: { ...EMPTY_CONSUMABLES, merhem: 2, bileme: 1, kimiz: 1, sandik: 1 },
-    battleBuffs: { atkBoost: false, startKpBonus: 0 },
+    battleBuffs: { atkBoost: false, startKpBonus: 0, merhemProtected: false },
     activeBookReading: null,
     lastCompletedBook: null,
 
@@ -3428,7 +3428,7 @@ export function resolveBattleOutcome(
   let next: GameState = {
     ...state,
     activeBattleNodeId: null,
-    battleBuffs: { atkBoost: false, startKpBonus: 0 },
+    battleBuffs: { atkBoost: false, startKpBonus: 0, merhemProtected: false },
   };
 
   let allyHelped: string | undefined;
@@ -3457,7 +3457,8 @@ export function resolveBattleOutcome(
 
   const deathReduction =
     (next.buildings.sifahane === 1 ? 0.06 : next.buildings.sifahane === 2 ? 0.12 : next.buildings.sifahane >= 3 ? 0.18 : 0) +
-    (next.companions?.includes('lokman') ? 0.1 : 0);
+    (next.companions?.includes('lokman') ? 0.1 : 0) +
+    (state.battleBuffs?.merhemProtected ? 0.18 : 0);
 
   if (outcome === 'victory') {
     next.battlesWon += 1;
@@ -4359,7 +4360,7 @@ export function resolveSkirmishOutcome(
   let next: GameState = {
     ...state,
     activeSkirmish: null,
-    battleBuffs: { atkBoost: false, startKpBonus: 0 },
+    battleBuffs: { atkBoost: false, startKpBonus: 0, merhemProtected: false },
   };
 
   let allyHelped: string | undefined;
@@ -4391,7 +4392,8 @@ export function resolveSkirmishOutcome(
 
   const deathReduction =
     (next.buildings.sifahane === 1 ? 0.06 : next.buildings.sifahane === 2 ? 0.12 : next.buildings.sifahane >= 3 ? 0.18 : 0) +
-    (next.companions?.includes('lokman') ? 0.1 : 0);
+    (next.companions?.includes('lokman') ? 0.1 : 0) +
+    (state.battleBuffs?.merhemProtected ? 0.18 : 0);
 
   let resultTier: BattleResultTier = outcome === 'retreat' ? 'taktik_ricat' : outcome === 'victory' ? 'zafer' : 'maglubiyet';
 
@@ -4832,17 +4834,23 @@ export function useConsumable(state: GameState, id: ConsumableId): { state: Game
   const nextCons = { ...curCons, [id]: curCons[id] - 1 };
 
   if (id === 'merhem') {
+    const curBuffs = state.battleBuffs || { atkBoost: false, startKpBonus: 0 };
     const next: GameState = {
       ...state,
       consumables: nextCons,
+      battleBuffs: { ...curBuffs, merhemProtected: true },
       soldiers: state.soldiers.map((s) => ({
         ...s,
         hp: Math.min(s.maxHp, s.hp + 35),
         woundedDays: Math.max(0, s.woundedDays - 2),
       })),
-      logs: addLog(state, '🌿 Şifa Merhemi sürüldü — tüm askerler +35 Can iyileşti!', 'good'),
+      logs: addLog(
+        state,
+        '🌿 Şifa Merhemi sürüldü — tüm askerler +35 Can iyileşti ve sonraki savaşta şehit riski -%18 azaldı!',
+        'good'
+      ),
     };
-    return { state: next, message: '🌿 Tüm askerler +35 Can iyileşti!' };
+    return { state: next, message: '🌿 +35 Can iyileşti & sonraki savaşta -%18 şehit riski!' };
   }
 
   if (id === 'bileme') {

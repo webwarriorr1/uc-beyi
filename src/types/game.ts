@@ -529,6 +529,13 @@ export interface BattleCombatStats {
   totalStages?: number;
   fallenSoldierIds?: string[];
   soldierHpRatios?: Record<string, number>;
+  mvpUnit?: {
+    name: string;
+    roleTitle: string;
+    tier: 1 | 2 | 3;
+    kills: number;
+    damageDealt: number;
+  };
 }
 
 export interface BattleResultSummary {
@@ -595,6 +602,7 @@ export interface GameState {
   battleBuffs: {
     atkBoost: boolean;
     startKpBonus: number;
+    merhemProtected?: boolean;
   };
 
   // 2-Layer Map & Location
