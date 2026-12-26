@@ -1,5 +1,366 @@
 // Crafted multi-part medieval Anatolian character & warrior renderer for Battle Arena and Walkable Scenes
-// Replaces generic circles/emojis with articulated riders, footmen, archers, banners, weapons, and NPCs!
+// Supports full Hero equipment visuals (weapon, armor, helmet, mount, rank regalia),
+// per-tier multi-variant soldier outfits (zero clone armies!), and future cosmetic visual profiles.
+
+export type ArmorVisualStyle = 'leather' | 'scale' | 'chainmail' | 'royal_plate';
+export type HelmetVisualStyle =
+  | 'felt_cap'
+  | 'hood'
+  | 'fur_bork'
+  | 'iron_cap'
+  | 'steel_tolga'
+  | 'royal_tolga'
+  | 'enemy_helm';
+export type WeaponVisualStyle =
+  | 'short_sword'
+  | 'iron_pala'
+  | 'steel_yatagan'
+  | 'royal_shamshir'
+  | 'bow_basic'
+  | 'bow_elite';
+export type MountVisualStyle =
+  | 'steppe_chestnut'
+  | 'bay_stallion'
+  | 'dapple_grey'
+  | 'dark_warhorse'
+  | 'armored_steed'
+  | 'white_kuheylan';
+export type ShieldVisualStyle =
+  | 'none'
+  | 'wood_buckler'
+  | 'iron_round'
+  | 'gilded_kalkan'
+  | 'royal_kalkan';
+
+export interface WarriorVisualProfile {
+  armorStyle: ArmorVisualStyle;
+  helmetStyle: HelmetVisualStyle;
+  weaponStyle: WeaponVisualStyle;
+  mountStyle: MountVisualStyle;
+  shieldStyle: ShieldVisualStyle;
+  tunicColor: string;
+  cloakColor: string | null; // null = no cape (Tier 1 militia)
+  trimColor: string;
+  plumeColor?: string | null;
+  shieldColor: string;
+  hasPauldrons?: boolean;
+  hasQuiver?: boolean;
+  hasTugBanner?: boolean;
+}
+
+export interface EquippedVisualInput {
+  weapon?: { id: string } | null;
+  armor?: { id: string } | null;
+  helmet?: { id: string } | null;
+  mount?: { id: string } | null;
+}
+
+/** Deterministic small integer hash so each soldier keeps a consistent personal outfit across frames */
+export function hashVariantSeed(key: string | number): number {
+  const str = String(key);
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+/** Builds the Hero Bey's exact visual profile from equipped gear + rank tier (foundation for future cosmetics!) */
+export function buildHeroVisualProfile(
+  equipped: EquippedVisualInput | undefined,
+  rankTier: number,
+  rankPrimaryColor: string,
+  rankTrimColor: string
+): WarriorVisualProfile {
+  const wId = equipped?.weapon?.id || '';
+  const aId = equipped?.armor?.id || '';
+  const hId = equipped?.helmet?.id || '';
+  const mId = equipped?.mount?.id || '';
+
+  const weaponStyle: WeaponVisualStyle =
+    wId === 'selcuklu_semsiri'
+      ? 'royal_shamshir'
+      : wId === 'celik_yatagan'
+        ? 'steel_yatagan'
+        : wId === 'demir_pala'
+          ? 'iron_pala'
+          : rankTier >= 4
+            ? 'steel_yatagan'
+            : 'short_sword';
+
+  const armorStyle: ArmorVisualStyle =
+    aId === 'bey_kugusu'
+      ? 'royal_plate'
+      : aId === 'orme_zincir'
+        ? 'chainmail'
+        : aId === 'pul_zirh'
+          ? 'scale'
+          : aId === 'deri_zırh'
+            ? 'leather'
+            : rankTier >= 5
+              ? 'royal_plate'
+              : rankTier >= 3
+                ? 'chainmail'
+                : rankTier >= 2
+                  ? 'scale'
+                  : 'leather';
+
+  const helmetStyle: HelmetVisualStyle =
+    hId === 'bey_tolgasi'
+      ? 'royal_tolga'
+      : hId === 'celik_tolga'
+        ? 'steel_tolga'
+        : hId === 'demir_migfer'
+          ? 'iron_cap'
+          : hId === 'kurt_bork'
+            ? 'fur_bork'
+            : rankTier >= 5
+              ? 'royal_tolga'
+              : rankTier >= 3
+                ? 'steel_tolga'
+                : rankTier >= 2
+                  ? 'fur_bork'
+                  : 'felt_cap';
+
+  const mountStyle: MountVisualStyle =
+    mId === 'rahvan_kulliyat'
+      ? 'white_kuheylan'
+      : mId === 'bozkir_kulliyat'
+        ? 'armored_steed'
+        : mId === 'savas_aygiri'
+          ? 'dark_warhorse'
+          : rankTier >= 5
+            ? 'armored_steed'
+            : 'steppe_chestnut';
+
+  const shieldStyle: ShieldVisualStyle =
+    armorStyle === 'royal_plate' || rankTier >= 5
+      ? 'royal_kalkan'
+      : armorStyle === 'chainmail' || rankTier >= 3
+        ? 'gilded_kalkan'
+        : armorStyle === 'scale' || rankTier >= 2
+          ? 'iron_round'
+          : 'wood_buckler';
+
+  const tunicColor =
+    armorStyle === 'royal_plate'
+      ? rankTier >= 6
+        ? '#0f5c5c'
+        : '#7f1d1d'
+      : armorStyle === 'chainmail'
+        ? '#8f2420'
+        : armorStyle === 'scale'
+          ? '#7c2d12'
+          : rankPrimaryColor;
+
+  const cloakColor =
+    armorStyle === 'royal_plate' || rankTier >= 4
+      ? '#991b1b'
+      : armorStyle === 'chainmail' || rankTier >= 2
+        ? '#5b1916'
+        : '#3b281c';
+
+  const plumeColor =
+    helmetStyle === 'royal_tolga'
+      ? rankTier >= 6
+        ? '#fef08a'
+        : '#f8fafc'
+      : helmetStyle === 'steel_tolga' && rankTier >= 4
+        ? '#dc2626'
+        : null;
+
+  return {
+    armorStyle,
+    helmetStyle,
+    weaponStyle,
+    mountStyle,
+    shieldStyle,
+    tunicColor,
+    cloakColor,
+    trimColor: armorStyle === 'royal_plate' || helmetStyle === 'royal_tolga' ? '#fde047' : rankTrimColor,
+    plumeColor,
+    shieldColor: armorStyle === 'royal_plate' ? '#7f1d1d' : '#6c2b14',
+    hasPauldrons: armorStyle === 'chainmail' || armorStyle === 'royal_plate' || rankTier >= 3,
+    hasQuiver: false,
+    hasTugBanner: rankTier >= 4,
+  };
+}
+
+/** Resolves a grounded, multi-variant historical kit per tier so squads look diverse & authentic */
+function resolveSoldierVisualProfile(opts: WarriorDrawOpts): WarriorVisualProfile {
+  if (opts.visualProfile) return opts.visualProfile;
+
+  const seed = Math.abs(Math.floor(opts.variantSeed ?? 0));
+  const v = seed % 4;
+  const tier = opts.unitTier ?? (opts.isHero ? 3 : 2);
+
+  // Enemy varied historical warbands
+  if (opts.isEnemy) {
+    const enemyCoats = ['#44352f', '#362e2a', '#2b2928', '#52382b'];
+    const enemyTunics = [opts.primaryColor, '#5a201b', '#3f342d', '#4c1d24'];
+    const enemyMounts: MountVisualStyle[] = ['dark_warhorse', 'bay_stallion', 'steppe_chestnut', 'armored_steed'];
+    const isEliteEnemy = tier >= 3;
+    return {
+      armorStyle: isEliteEnemy ? 'chainmail' : tier === 2 ? 'scale' : 'leather',
+      helmetStyle: isEliteEnemy ? 'steel_tolga' : v === 2 ? 'fur_bork' : 'enemy_helm',
+      weaponStyle: opts.ranged
+        ? isEliteEnemy
+          ? 'bow_elite'
+          : 'bow_basic'
+        : isEliteEnemy
+          ? 'steel_yatagan'
+          : v % 2 === 0
+            ? 'iron_pala'
+            : 'short_sword',
+      mountStyle: isEliteEnemy ? 'armored_steed' : enemyMounts[v],
+      shieldStyle: opts.ranged
+        ? 'none'
+        : isEliteEnemy
+          ? 'gilded_kalkan'
+          : tier === 2
+            ? 'iron_round'
+            : 'wood_buckler',
+      tunicColor: enemyTunics[v],
+      cloakColor: tier >= 2 ? enemyCoats[v] : null,
+      trimColor: opts.trimColor || '#d6b47c',
+      plumeColor: isEliteEnemy ? '#991b1b' : null,
+      shieldColor: v % 2 === 0 ? '#451a03' : '#33241c',
+      hasPauldrons: isEliteEnemy,
+      hasQuiver: !!opts.ranged,
+      hasTugBanner: !!opts.hasBanner,
+    };
+  }
+
+  // Combatant Companions (distinct emerald-gold elite presence!)
+  if (opts.isCompanion) {
+    return {
+      armorStyle: 'chainmail',
+      helmetStyle: opts.ranged ? 'fur_bork' : 'steel_tolga',
+      weaponStyle: opts.ranged ? 'bow_elite' : 'steel_yatagan',
+      mountStyle: 'bay_stallion',
+      shieldStyle: opts.ranged ? 'none' : 'gilded_kalkan',
+      tunicColor: '#0f5c5c',
+      cloakColor: '#134e4a',
+      trimColor: '#fde047',
+      plumeColor: opts.ranged ? null : '#fbbf24',
+      shieldColor: '#115e59',
+      hasPauldrons: true,
+      hasQuiver: !!opts.ranged,
+      hasTugBanner: false,
+    };
+  }
+
+  // TIER 1 — ACEMİ (4 humble frontier militia variants: felt caps, hoods, no cape, wood bucklers)
+  if (tier === 1) {
+    const tunics = ['#7c4a2a', '#5c533c', '#8b4628', '#5e5045'];
+    const helmets: HelmetVisualStyle[] = ['felt_cap', 'hood', 'felt_cap', 'fur_bork'];
+    const shields = ['#784b26', '#6b4222', '#5c3c20', '#80522c'];
+    return {
+      armorStyle: 'leather',
+      helmetStyle: helmets[v],
+      weaponStyle: opts.ranged ? 'bow_basic' : 'short_sword',
+      mountStyle: v % 2 === 0 ? 'steppe_chestnut' : 'bay_stallion',
+      shieldStyle: opts.ranged ? 'none' : 'wood_buckler',
+      tunicColor: tunics[v],
+      cloakColor: null,
+      trimColor: '#b58d58',
+      plumeColor: null,
+      shieldColor: shields[v],
+      hasPauldrons: false,
+      hasQuiver: !!opts.ranged,
+      hasTugBanner: false,
+    };
+  }
+
+  // TIER 2 — ALP / KEMANKEŞ / AKINCI (4 distinct seasoned Anatolian warrior variants!)
+  if (tier === 2) {
+    if (opts.ranged) {
+      const arcTunics = ['#a65e18', '#2e523a', '#8c3b20', '#704d24'];
+      const arcCloaks = ['#593214', '#1d3625', '#4c1e12', '#3d2a16'];
+      const arcHelms: HelmetVisualStyle[] = ['fur_bork', 'hood', 'iron_cap', 'fur_bork'];
+      return {
+        armorStyle: v % 2 === 0 ? 'scale' : 'leather',
+        helmetStyle: arcHelms[v],
+        weaponStyle: 'bow_basic',
+        mountStyle: 'steppe_chestnut',
+        shieldStyle: 'none',
+        tunicColor: arcTunics[v],
+        cloakColor: arcCloaks[v],
+        trimColor: '#e5b85c',
+        plumeColor: null,
+        shieldColor: '#6b3f1d',
+        hasPauldrons: false,
+        hasQuiver: true,
+        hasTugBanner: false,
+      };
+    }
+
+    const warTunics = ['#9f2222', '#87331a', '#781f29', '#234c52'];
+    const warCloaks = ['#4a1212', '#3f1e14', '#381218', '#162f33'];
+    const warHelms: HelmetVisualStyle[] = ['steel_tolga', 'iron_cap', 'fur_bork', 'steel_tolga'];
+    const warMounts: MountVisualStyle[] = ['steppe_chestnut', 'bay_stallion', 'dapple_grey', 'dark_warhorse'];
+    const shieldCols = ['#7c2d12', '#642416', '#5c3c1e', '#1e4247'];
+    return {
+      armorStyle: v === 2 ? 'chainmail' : 'scale',
+      helmetStyle: warHelms[v],
+      weaponStyle: v % 2 === 0 ? 'iron_pala' : 'steel_yatagan',
+      mountStyle: warMounts[v],
+      shieldStyle: 'iron_round',
+      tunicColor: warTunics[v],
+      cloakColor: warCloaks[v],
+      trimColor: '#eab308',
+      plumeColor: null,
+      shieldColor: shieldCols[v],
+      hasPauldrons: v === 0 || v === 2,
+      hasQuiver: false,
+      hasTugBanner: false,
+    };
+  }
+
+  // TIER 3 — BÖLÜKBAŞI / USTA KEMANKEŞ / SİPAHİ (4 heavy elite veteran variants: pauldrons, plumes, gilded shields, barded steeds!)
+  if (opts.ranged) {
+    const eliteArcTunics = ['#92400e', '#1f4d36', '#7c241b', '#6b4218'];
+    const eliteArcCloaks = ['#451a03', '#123022', '#3f110d', '#36210c'];
+    const eliteArcHelms: HelmetVisualStyle[] = ['steel_tolga', 'fur_bork', 'steel_tolga', 'iron_cap'];
+    return {
+      armorStyle: 'chainmail',
+      helmetStyle: eliteArcHelms[v],
+      weaponStyle: 'bow_elite',
+      mountStyle: 'armored_steed',
+      shieldStyle: 'none',
+      tunicColor: eliteArcTunics[v],
+      cloakColor: eliteArcCloaks[v],
+      trimColor: '#fde047',
+      plumeColor: v % 2 === 0 ? '#dc2626' : '#fef08a',
+      shieldColor: '#78350f',
+      hasPauldrons: true,
+      hasQuiver: true,
+      hasTugBanner: false,
+    };
+  }
+
+  const eliteTunics = ['#7f1d1d', '#5c1824', '#1e3a52', '#6e2816'];
+  const eliteCloaks = ['#450a0a', '#300b14', '#102233', '#3b150b'];
+  const elitePlumes = ['#ef4444', '#f8fafc', '#fbbf24', '#dc2626'];
+  const eliteMounts: MountVisualStyle[] = ['armored_steed', 'armored_steed', 'white_kuheylan', 'dark_warhorse'];
+  const eliteShields = ['#7f1d1d', '#591c25', '#1d3557', '#6c2412'];
+  return {
+    armorStyle: v === 0 || v === 2 ? 'royal_plate' : 'chainmail',
+    helmetStyle: v === 1 ? 'steel_tolga' : 'royal_tolga',
+    weaponStyle: v === 0 ? 'royal_shamshir' : 'steel_yatagan',
+    mountStyle: eliteMounts[v],
+    shieldStyle: 'gilded_kalkan',
+    tunicColor: eliteTunics[v],
+    cloakColor: eliteCloaks[v],
+    trimColor: '#fde047',
+    plumeColor: elitePlumes[v],
+    shieldColor: eliteShields[v],
+    hasPauldrons: true,
+    hasQuiver: false,
+    hasTugBanner: false,
+  };
+}
 
 export interface WarriorDrawOpts {
   x: number;
@@ -9,7 +370,11 @@ export interface WarriorDrawOpts {
   mounted?: boolean;
   ranged?: boolean;
   isHero?: boolean;
+  isCompanion?: boolean;
   isEnemy?: boolean;
+  unitTier?: 1 | 2 | 3;
+  variantSeed?: number;
+  visualProfile?: WarriorVisualProfile;
   primaryColor: string;
   trimColor?: string;
   walkPhase: number;
@@ -31,8 +396,6 @@ export function drawAnimatedWarrior(ctx: CanvasRenderingContext2D, opts: Warrior
     ranged,
     isHero,
     isEnemy,
-    primaryColor,
-    trimColor = '#fbbf24',
     walkPhase,
     bannerPhase,
     attackSwing,
@@ -42,44 +405,61 @@ export function drawAnimatedWarrior(ctx: CanvasRenderingContext2D, opts: Warrior
     guardAura,
   } = opts;
 
+  const vp = resolveSoldierVisualProfile(opts);
+  const flash = hitFlash > 0.05;
+
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(facing * scale, scale);
 
   const isMoving = Math.abs(walkPhase) > 0.0001;
-  const bob = isMoving ? Math.abs(Math.sin(walkPhase)) * (mounted ? 2.5 : 1.8) : 0;
+  const bob = isMoving ? Math.abs(Math.sin(walkPhase)) * (mounted ? 2.4 : 1.7) : 0;
   const stride = isMoving ? Math.sin(walkPhase) : 0;
   const windT = bannerPhase !== undefined ? bannerPhase : walkPhase;
 
-  // Soft ground shadow
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+  // Soft grounded contact shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
   ctx.beginPath();
-  ctx.ellipse(0, 2, mounted ? 19 : 11, mounted ? 5.5 : 3.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 2, mounted ? 19.5 : 11, mounted ? 5.6 : 3.6, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  const bodyFill = hitFlash > 0.05 ? '#ffffff' : primaryColor;
-  const cloakFill = hitFlash > 0.05 ? '#fff7ed' : isEnemy ? '#450a0a' : isHero ? '#991b1b' : '#292524';
-  const skinFill = hitFlash > 0.05 ? '#ffffff' : '#e6be98';
-  const steelFill = hitFlash > 0.05 ? '#ffffff' : '#cbd5e1';
-  const darkIron = '#334155';
+  const bodyFill = flash ? '#ffffff' : vp.tunicColor;
+  const trimFill = flash ? '#fff7ed' : vp.trimColor;
+  const skinFill = flash ? '#ffffff' : '#deb48a';
+  const steelLight = flash ? '#ffffff' : '#e2e8f0';
+  const steelMid = flash ? '#ffffff' : '#94a3b8';
+  const steelDark = '#334155';
 
   let riderOffsetY = 0;
 
+  /* ==================== 1. MOUNTED WARHORSE & BARDING ==================== */
   if (mounted) {
-    riderOffsetY = -14 - bob * 0.8;
-    const horseCoat = isHero ? '#7c2d12' : isEnemy ? '#3b3532' : '#784828';
-    const horseDark = isHero ? '#431407' : '#26211e';
+    riderOffsetY = -14.5 - bob * 0.8;
+    const mountPalettes: Record<
+      MountVisualStyle,
+      { coat: string; dark: string; highlight: string; barded: boolean; gilded: boolean }
+    > = {
+      steppe_chestnut: { coat: '#8a4f2b', dark: '#4d2914', highlight: '#ad6d44', barded: false, gilded: false },
+      bay_stallion: { coat: '#6e3119', dark: '#38160a', highlight: '#914628', barded: false, gilded: false },
+      dapple_grey: { coat: '#94989e', dark: '#52565c', highlight: '#c5c9cf', barded: false, gilded: false },
+      dark_warhorse: { coat: '#3c2c26', dark: '#1f1613', highlight: '#5c463d', barded: false, gilded: false },
+      armored_steed: { coat: '#4c382c', dark: '#241a14', highlight: '#6c5242', barded: true, gilded: false },
+      white_kuheylan: { coat: '#ece7dc', dark: '#a89f8f', highlight: '#ffffff', barded: true, gilded: true },
+    };
+    const mp = mountPalettes[vp.mountStyle] || mountPalettes.steppe_chestnut;
+    const horseCoat = flash ? '#ffffff' : mp.coat;
+    const horseDark = flash ? '#e2e8f0' : mp.dark;
 
-    // Flowing tail
+    // Flowing horse tail
     ctx.strokeStyle = horseDark;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.1;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(-14, -14 - bob * 0.5);
-    ctx.quadraticCurveTo(-22, -10, -21 + Math.sin(walkPhase * 1.4) * 3, -3);
+    ctx.quadraticCurveTo(-22.5, -10.5, -21 + Math.sin(windT * 1.4) * 3, -2.5);
     ctx.stroke();
 
-    // Articulated 4 legs (completely stationary when standing still!)
+    // Far legs
     ctx.strokeStyle = horseDark;
     ctx.lineWidth = 2.8;
     const drawLeg = (ox: number, phaseOffset: number) => {
@@ -87,220 +467,593 @@ export function drawAnimatedWarrior(ctx: CanvasRenderingContext2D, opts: Warrior
       ctx.beginPath();
       ctx.moveTo(ox, -11 - bob * 0.4);
       ctx.lineTo(ox + ang * 0.55, -5);
-      ctx.lineTo(ox + ang, 1);
+      ctx.lineTo(ox + ang, 1.2);
       ctx.stroke();
     };
     drawLeg(-10, 0.4);
     drawLeg(9, Math.PI + 0.4);
 
-    // Horse torso
-    ctx.fillStyle = hitFlash > 0.05 ? '#ffffff' : horseCoat;
+    // Muscular horse torso with warm top highlight
+    const hGrad = ctx.createLinearGradient(0, -20 - bob * 0.5, 0, -6 - bob * 0.5);
+    hGrad.addColorStop(0, flash ? '#ffffff' : mp.highlight);
+    hGrad.addColorStop(0.55, horseCoat);
+    hGrad.addColorStop(1, horseDark);
+    ctx.fillStyle = hGrad;
     ctx.beginPath();
-    ctx.ellipse(0, -13 - bob * 0.5, 14.5, 6.8, -0.05, 0, Math.PI * 2);
+    ctx.ellipse(0, -13 - bob * 0.5, 15, 7, -0.04, 0, Math.PI * 2);
     ctx.fill();
 
-    // Saddle cloth
-    ctx.fillStyle = bodyFill;
-    ctx.fillRect(-6, -19 - bob * 0.5, 12, 7);
-    ctx.fillStyle = trimColor;
-    ctx.fillRect(-6, -13.5 - bob * 0.5, 12, 1.5);
+    // Armored caparison / woven saddlecloth
+    if (mp.barded) {
+      // Draped embroidered caparison over flanks & chest
+      ctx.fillStyle = flash ? '#ffffff' : vp.tunicColor;
+      ctx.beginPath();
+      ctx.moveTo(-13.5, -16 - bob * 0.5);
+      ctx.lineTo(12.5, -16.5 - bob * 0.5);
+      ctx.lineTo(13.5, -9 - bob * 0.5);
+      ctx.quadraticCurveTo(0, -6.5 - bob * 0.5, -14, -9.5 - bob * 0.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = mp.gilded ? '#fde047' : trimFill;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
 
-    // Front legs
+      // Steel lamellar chest barding plate
+      ctx.fillStyle = mp.gilded ? '#e5c158' : steelMid;
+      ctx.beginPath();
+      ctx.ellipse(11, -13.5 - bob * 0.5, 4.2, 4.8, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = steelDark;
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = bodyFill;
+      ctx.fillRect(-6.5, -19.5 - bob * 0.5, 13, 7.2);
+      ctx.fillStyle = trimFill;
+      ctx.fillRect(-6.5, -13.6 - bob * 0.5, 13, 1.6);
+    }
+
+    // Near legs
     ctx.strokeStyle = horseCoat;
     drawLeg(-7, Math.PI);
     drawLeg(11, 0);
 
     // Horse neck & head
-    ctx.fillStyle = hitFlash > 0.05 ? '#ffffff' : horseCoat;
+    ctx.fillStyle = horseCoat;
     ctx.beginPath();
     ctx.moveTo(8, -16 - bob * 0.5);
-    ctx.lineTo(15, -26 - bob * 0.6);
-    ctx.lineTo(22, -23 - bob * 0.5);
-    ctx.lineTo(19, -19 - bob * 0.5);
+    ctx.lineTo(15, -26.5 - bob * 0.6);
+    ctx.lineTo(22.5, -23.2 - bob * 0.5);
+    ctx.lineTo(19.5, -19 - bob * 0.5);
     ctx.lineTo(12, -11 - bob * 0.5);
     ctx.closePath();
     ctx.fill();
 
-    // Horse mane & bridle
+    // Steel/Gold Chamfron horse-head armor for armored steeds & white küheylan!
+    if (mp.barded) {
+      ctx.fillStyle = mp.gilded ? '#f5c249' : steelLight;
+      ctx.beginPath();
+      ctx.moveTo(15.2, -26.3 - bob * 0.6);
+      ctx.lineTo(22.2, -23.3 - bob * 0.5);
+      ctx.lineTo(20.6, -21.2 - bob * 0.5);
+      ctx.lineTo(14.5, -24.2 - bob * 0.6);
+      ctx.closePath();
+      ctx.fill();
+      // Small crimson neck tassel
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.arc(15.2, -15.5 - bob * 0.5, 1.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Horse mane & reins
     ctx.strokeStyle = horseDark;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.1;
     ctx.beginPath();
     ctx.moveTo(8, -18 - bob * 0.5);
     ctx.lineTo(14.5, -26.5 - bob * 0.6);
     ctx.stroke();
   } else {
-    // Foot warrior legs (articulated boots)
-    ctx.strokeStyle = '#292524';
-    ctx.lineWidth = 3.2;
+    // Articulated boots & leg greaves (iron greaves for Tier 3 / royal_plate)
+    ctx.strokeStyle = vp.armorStyle === 'royal_plate' ? '#475569' : '#29211b';
+    ctx.lineWidth = 3.3;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(-2, -10 - bob);
-    ctx.lineTo(-3 - stride * 5, 1);
-    ctx.moveTo(2, -10 - bob);
-    ctx.lineTo(3 + stride * 5, 1);
+    ctx.moveTo(-2.2, -10 - bob);
+    ctx.lineTo(-3.2 - stride * 5, 1);
+    ctx.moveTo(2.2, -10 - bob);
+    ctx.lineTo(3.2 + stride * 5, 1);
     ctx.stroke();
   }
 
-  // Flowing Cloak behind warrior
-  ctx.fillStyle = cloakFill;
-  ctx.beginPath();
-  ctx.moveTo(-3, -22 + riderOffsetY - bob);
-  ctx.quadraticCurveTo(
-    -13 - Math.abs(stride) * 3,
-    -14 + riderOffsetY,
-    -11 - Math.sin(walkPhase) * 2,
-    -4 + riderOffsetY
-  );
-  ctx.lineTo(-1, -8 + riderOffsetY);
-  ctx.closePath();
-  ctx.fill();
+  /* ==================== 2. FLOWING WAR CLOAK & QUIVER ==================== */
+  if (vp.cloakColor) {
+    const isGrandCloak = vp.armorStyle === 'royal_plate' || isHero;
+    ctx.fillStyle = flash ? '#fff7ed' : vp.cloakColor;
+    ctx.beginPath();
+    ctx.moveTo(-3.5, -22.5 + riderOffsetY - bob);
+    ctx.quadraticCurveTo(
+      (isGrandCloak ? -16 : -12.5) - Math.abs(stride) * 3.5,
+      -13.5 + riderOffsetY,
+      (isGrandCloak ? -14 : -10.5) - Math.sin(windT * 1.6) * 2.2,
+      (isGrandCloak ? -2.5 : -5.5) + riderOffsetY
+    );
+    ctx.lineTo(-1, -8 + riderOffsetY);
+    ctx.closePath();
+    ctx.fill();
+    if (isGrandCloak) {
+      ctx.strokeStyle = trimFill;
+      ctx.lineWidth = 1.05;
+      ctx.stroke();
+    }
+  }
 
-  // Optional Tall Sancak / Crescent Banner for Hero & Leaders
+  // Back arrow quiver for archers (feathered arrows visibly peeking over shoulder!)
+  if (vp.hasQuiver) {
+    ctx.save();
+    ctx.translate(-5.8, -19 + riderOffsetY - bob);
+    ctx.rotate(-0.28);
+    ctx.fillStyle = vp.weaponStyle === 'bow_elite' ? '#78350f' : '#5c3a21';
+    ctx.fillRect(-2, -6, 4, 11);
+    ctx.strokeStyle = trimFill;
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(-2, -6, 4, 11);
+    // Arrow fletchings sticking out
+    ctx.strokeStyle = vp.weaponStyle === 'bow_elite' ? '#fde047' : '#e7e5e4';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-1, -6);
+    ctx.lineTo(-2, -9.5);
+    ctx.moveTo(1, -6);
+    ctx.lineTo(1.5, -10);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /* ==================== 3. TALL SANCAK BANNER & TUĞ ==================== */
   if (hasBanner) {
     ctx.strokeStyle = '#78350f';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.1;
     ctx.beginPath();
     ctx.moveTo(-5, -8 + riderOffsetY);
-    ctx.lineTo(-7, -46 + riderOffsetY);
+    ctx.lineTo(-7, -48 + riderOffsetY);
     ctx.stroke();
+    // Gold crescent pole finial
+    ctx.fillStyle = trimFill;
+    ctx.beginPath();
+    ctx.arc(-7, -49.2 + riderOffsetY, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Horsehair Tuğ tassel for high-rank Beys!
+    if (vp.hasTugBanner) {
+      ctx.fillStyle = '#e7e5e4';
+      ctx.beginPath();
+      ctx.moveTo(-7, -46.5 + riderOffsetY);
+      ctx.lineTo(-10.5, -39 + riderOffsetY);
+      ctx.lineTo(-5.5, -39.5 + riderOffsetY);
+      ctx.closePath();
+      ctx.fill();
+    }
 
     const wave = Math.sin(windT * 1.8) * 2.8;
-    ctx.fillStyle = isEnemy ? '#7f1d1d' : '#dc2626';
+    ctx.fillStyle = isEnemy ? '#7f1d1d' : '#b91c1c';
     ctx.beginPath();
-    ctx.moveTo(-7, -46 + riderOffsetY);
-    ctx.lineTo(-24, -42 + riderOffsetY + wave);
-    ctx.lineTo(-20, -36 + riderOffsetY + wave * 0.5);
+    ctx.moveTo(-7, -46.5 + riderOffsetY);
+    ctx.lineTo(-26, -42.5 + riderOffsetY + wave);
+    ctx.lineTo(-21.5, -36.5 + riderOffsetY + wave * 0.55);
     ctx.lineTo(-7, -34 + riderOffsetY);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = trimColor;
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = trimFill;
+    ctx.lineWidth = 1.1;
     ctx.stroke();
+    // Subtle gold crescent emblem on player banner
+    if (!isEnemy) {
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(-14.5, -40.2 + riderOffsetY + wave * 0.4, 2.5, 0.5, Math.PI * 1.7);
+      ctx.stroke();
+    }
   }
 
-  // Warrior Torso (Kaftan / Lamellar Armor)
+  /* ==================== 4. LAYERED TORSO & ARMOR DETAILS ==================== */
+  const torsoY = -23.5 + riderOffsetY - bob;
+  const torsoGrad = ctx.createLinearGradient(-6, torsoY, 6, torsoY + 14);
+  torsoGrad.addColorStop(0, bodyFill);
+  torsoGrad.addColorStop(1, flash ? '#ffffff' : 'rgba(15, 10, 8, 0.35)');
   ctx.fillStyle = bodyFill;
   ctx.beginPath();
-  ctx.roundRect(-5.5, -23 + riderOffsetY - bob, 11, 14, 3);
+  ctx.roundRect(-5.8, torsoY, 11.6, 14.5, 3);
   ctx.fill();
 
-  // Belt & Chest Trim
-  ctx.fillStyle = trimColor;
-  ctx.fillRect(-5.5, -14 + riderOffsetY - bob, 11, 2.2);
-
-  // Head
-  ctx.fillStyle = skinFill;
-  ctx.beginPath();
-  ctx.arc(0.5, -27 + riderOffsetY - bob, 4.3, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Helmet / Turkmen Fur Börk
-  if (isHero) {
-    // Fur-trimmed Anatolian steel helmet with plume
-    ctx.fillStyle = '#451a03';
-    ctx.fillRect(-4.8, -30.5 + riderOffsetY - bob, 10.6, 3);
-    ctx.fillStyle = steelFill;
+  // Armor-specific surface craft
+  if (vp.armorStyle === 'leather') {
+    // Diagonal leather chest strap & bronze clasp
+    ctx.strokeStyle = '#3b2414';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(-4, -30 + riderOffsetY - bob);
-    ctx.lineTo(0.5, -36.5 + riderOffsetY - bob);
-    ctx.lineTo(5, -30 + riderOffsetY - bob);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = trimColor;
-    ctx.lineWidth = 1.2;
+    ctx.moveTo(-4.8, torsoY + 1);
+    ctx.lineTo(4.8, torsoY + 11.5);
     ctx.stroke();
-  } else {
-    ctx.fillStyle = isEnemy ? darkIron : '#94a3b8';
+  } else if (vp.armorStyle === 'scale') {
+    // Iron lamellar scale bands across cuirass
+    ctx.fillStyle = flash ? '#ffffff' : '#64748b';
+    ctx.fillRect(-4.6, torsoY + 2, 9.2, 7.2);
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.65)';
+    ctx.lineWidth = 0.85;
     ctx.beginPath();
-    ctx.moveTo(-4.2, -28.5 + riderOffsetY - bob);
-    ctx.quadraticCurveTo(0.5, -35.5 + riderOffsetY - bob, 5.2, -28.5 + riderOffsetY - bob);
-    ctx.closePath();
+    ctx.moveTo(-4.6, torsoY + 4.4);
+    ctx.lineTo(4.6, torsoY + 4.4);
+    ctx.moveTo(-4.6, torsoY + 6.8);
+    ctx.lineTo(4.6, torsoY + 6.8);
+    ctx.stroke();
+  } else if (vp.armorStyle === 'chainmail') {
+    // Gleaming mail chestplate + dark steel trim
+    const mailGrad = ctx.createLinearGradient(-5, torsoY + 1, 5, torsoY + 10);
+    mailGrad.addColorStop(0, '#94a3b8');
+    mailGrad.addColorStop(0.5, '#cbd5e1');
+    mailGrad.addColorStop(1, '#475569');
+    ctx.fillStyle = flash ? '#ffffff' : mailGrad;
+    ctx.beginPath();
+    ctx.roundRect(-4.8, torsoY + 1.5, 9.6, 8.6, 2);
+    ctx.fill();
+    ctx.strokeStyle = trimFill;
+    ctx.lineWidth = 0.95;
+    ctx.stroke();
+  } else if (vp.armorStyle === 'royal_plate') {
+    // Seljuk "Çahar-Ayna" burnished mirror-plate + gold filigree border!
+    const plateGrad = ctx.createLinearGradient(-5, torsoY + 1, 5, torsoY + 11);
+    plateGrad.addColorStop(0, '#475569');
+    plateGrad.addColorStop(0.45, '#e2e8f0');
+    plateGrad.addColorStop(1, '#334155');
+    ctx.fillStyle = flash ? '#ffffff' : plateGrad;
+    ctx.beginPath();
+    ctx.roundRect(-5.2, torsoY + 1.2, 10.4, 9.2, 2.2);
+    ctx.fill();
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+    // Central circular mirror-boss medallion
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(0.4, torsoY + 5.6, 2.2, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Weapon & Shield arm
-  const swingAngle = attackSwing > 0 ? Math.sin(attackSwing * Math.PI) * 1.45 : 0;
+  // Curved steel/gold shoulder pauldrons (Tier 3 veterans & armored Hero)
+  if (vp.hasPauldrons) {
+    ctx.fillStyle = vp.armorStyle === 'royal_plate' ? '#64748b' : steelMid;
+    ctx.strokeStyle = trimFill;
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.ellipse(-5.4, torsoY + 2.5, 3.1, 2.6, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(5.4, torsoY + 2.5, 3.1, 2.6, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Belt & Waist Sash
+  ctx.fillStyle = trimFill;
+  ctx.fillRect(-5.8, torsoY + 9.6, 11.6, 2.3);
+  ctx.fillStyle = 'rgba(0,0,0,0.32)';
+  ctx.fillRect(-5.8, torsoY + 11.3, 11.6, 0.9);
+
+  /* ==================== 5. HEAD & HISTORICAL HEADGEAR ==================== */
+  const headY = -27.5 + riderOffsetY - bob;
+  // Mail aventail / neckguard for armored helmets
+  if (
+    vp.helmetStyle === 'steel_tolga' ||
+    vp.helmetStyle === 'royal_tolga' ||
+    vp.helmetStyle === 'iron_cap'
+  ) {
+    ctx.fillStyle = '#475569';
+    ctx.beginPath();
+    ctx.ellipse(0.3, headY + 2.2, 5.2, 3.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Face
+  ctx.fillStyle = skinFill;
+  ctx.beginPath();
+  ctx.arc(0.5, headY, 4.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Flowing helmet plume (drawn behind/top of tolga)
+  if (vp.plumeColor) {
+    const plumeWave = Math.sin(windT * 2.4) * 2.2;
+    ctx.strokeStyle = flash ? '#ffffff' : vp.plumeColor;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0.4, headY - 9.2);
+    ctx.quadraticCurveTo(-5.5, headY - 12.5 + plumeWave * 0.4, -9.5, headY - 6.5 + plumeWave);
+    ctx.stroke();
+  }
+
+  if (vp.helmetStyle === 'felt_cap') {
+    // Humble frontier felt cap (Tier 1 Acemi)
+    ctx.fillStyle = '#6b4f35';
+    ctx.beginPath();
+    ctx.arc(0.4, headY - 1.4, 4.7, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#422c1b';
+    ctx.fillRect(-4.5, headY - 2.2, 9.8, 1.8);
+  } else if (vp.helmetStyle === 'hood') {
+    // Wrapped Anatolian wool başlık / archer hood
+    ctx.fillStyle = bodyFill;
+    ctx.beginPath();
+    ctx.arc(0.2, headY - 0.8, 5.1, Math.PI * 0.88, Math.PI * 2.08);
+    ctx.lineTo(-4.8, headY + 3.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = trimFill;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(-4.6, headY - 1.5);
+    ctx.lineTo(5.0, headY - 1.5);
+    ctx.stroke();
+  } else if (vp.helmetStyle === 'fur_bork') {
+    // Plush dark wolf-fur Turkmen Börk with crown & bronze brooch
+    ctx.fillStyle = isHero ? '#7f1d1d' : '#5c281b';
+    ctx.beginPath();
+    ctx.moveTo(-4.2, headY - 2);
+    ctx.quadraticCurveTo(0.5, headY - 9.2, 5.2, headY - 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#332014';
+    ctx.beginPath();
+    ctx.roundRect(-5.3, headY - 3.6, 11.6, 3.2, 1.6);
+    ctx.fill();
+    ctx.fillStyle = trimFill;
+    ctx.beginPath();
+    ctx.arc(1.2, headY - 2.1, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (vp.helmetStyle === 'iron_cap') {
+    // Riveted iron bowl helmet
+    ctx.fillStyle = steelMid;
+    ctx.beginPath();
+    ctx.arc(0.5, headY - 1.2, 4.9, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = steelDark;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+  } else if (vp.helmetStyle === 'steel_tolga') {
+    // Tall pointed Anatolian steel tolga with nasal bar
+    const hGrad = ctx.createLinearGradient(-4, headY - 9, 5, headY - 1);
+    hGrad.addColorStop(0, '#64748b');
+    hGrad.addColorStop(0.5, steelLight);
+    hGrad.addColorStop(1, '#475569');
+    ctx.fillStyle = hGrad;
+    ctx.beginPath();
+    ctx.moveTo(-4.8, headY - 1.5);
+    ctx.quadraticCurveTo(0.5, headY - 11, 5.6, headY - 1.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = trimFill;
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+    // Nasal guard
+    ctx.strokeStyle = steelLight;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(2.4, headY - 2);
+    ctx.lineTo(2.4, headY + 1.4);
+    ctx.stroke();
+  } else if (vp.helmetStyle === 'royal_tolga') {
+    // Gold-inlaid Bey / Veteran Ceremonial Tolga with gilded brow band & finial spike!
+    const rGrad = ctx.createLinearGradient(-5, headY - 11, 5, headY - 1);
+    rGrad.addColorStop(0, '#64748b');
+    rGrad.addColorStop(0.45, '#f8fafc');
+    rGrad.addColorStop(1, '#475569');
+    ctx.fillStyle = rGrad;
+    ctx.beginPath();
+    ctx.moveTo(-5.0, headY - 1.6);
+    ctx.quadraticCurveTo(0.5, headY - 12.2, 5.8, headY - 1.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+    // Gold brow band
+    ctx.fillStyle = '#f5c249';
+    ctx.fillRect(-5.1, headY - 3.2, 11, 2.0);
+    // Gold finial spike
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(0.4, headY - 10.5);
+    ctx.lineTo(0.4, headY - 14.2);
+    ctx.stroke();
+  } else {
+    // Dark iron enemy helmet
+    ctx.fillStyle = steelDark;
+    ctx.beginPath();
+    ctx.moveTo(-4.5, headY - 1.5);
+    ctx.quadraticCurveTo(0.5, headY - 9, 5.5, headY - 1.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = trimFill;
+    ctx.lineWidth = 0.85;
+    ctx.stroke();
+  }
+
+  /* ==================== 6. EQUIPPED WEAPON & SHIELD ==================== */
+  const swingAngle = attackSwing > 0 ? Math.sin(attackSwing * Math.PI) * 1.48 : 0;
 
   if (ranged) {
-    // Drawn Turkish composite reflex bow
+    const isEliteBow = vp.weaponStyle === 'bow_elite';
     ctx.save();
-    ctx.translate(6, -19 + riderOffsetY - bob);
-    ctx.strokeStyle = '#92400e';
-    ctx.lineWidth = 2.2;
+    ctx.translate(6.2, -19 + riderOffsetY - bob);
+    // Composite Turkish reflex bow
+    ctx.strokeStyle = isEliteBow ? '#d97706' : '#854d0e';
+    ctx.lineWidth = isEliteBow ? 2.5 : 2.1;
     ctx.beginPath();
-    ctx.arc(0, 0, 9, -Math.PI * 0.42, Math.PI * 0.42);
+    ctx.arc(0, 0, isEliteBow ? 9.8 : 8.8, -Math.PI * 0.43, Math.PI * 0.43);
     ctx.stroke();
+    if (isEliteBow) {
+      // Gold bow tips
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(2.2, -9.2, 1.5, 0, Math.PI * 2);
+      ctx.arc(2.2, 9.2, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
     // Bowstring
     ctx.strokeStyle = '#e7e5e4';
     ctx.lineWidth = 0.9;
     ctx.beginPath();
-    ctx.moveTo(2, -8.5);
-    ctx.lineTo(-3 - attackSwing * 3, 0);
-    ctx.lineTo(2, 8.5);
+    ctx.moveTo(2, -8.8);
+    ctx.lineTo(-3.2 - attackSwing * 3.2, 0);
+    ctx.lineTo(2, 8.8);
     ctx.stroke();
     ctx.restore();
   } else {
-    // Curved Anatolian Yatağan / Kilij Sword
+    // Melee weapon tailored to equipped sword / tier!
     ctx.save();
-    ctx.translate(4, -18 + riderOffsetY - bob);
+    ctx.translate(4.2, -18 + riderOffsetY - bob);
     ctx.rotate(-0.55 + swingAngle);
-    ctx.strokeStyle = steelFill;
-    ctx.lineWidth = 2.5;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(9, -6, 15, -12);
-    ctx.stroke();
-    // Hilt
-    ctx.strokeStyle = trimColor;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(-2, -1);
-    ctx.lineTo(2, 2);
-    ctx.stroke();
-    // Slash arc flash during strike!
-    if (attackSwing > 0.25 && attackSwing < 0.85) {
-      ctx.strokeStyle = 'rgba(255, 245, 190, 0.78)';
-      ctx.lineWidth = 2.2;
+
+    if (vp.weaponStyle === 'short_sword') {
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2.1;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(4, -2, 16, -1.2, 0.35);
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(7, -4.5, 12, -9);
+      ctx.stroke();
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.moveTo(-1.8, -1);
+      ctx.lineTo(1.8, 1.8);
+      ctx.stroke();
+    } else if (vp.weaponStyle === 'iron_pala') {
+      // Broad curved iron Anatolian Pala
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 3.0;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(9, -5.5, 14.8, -11.5);
+      ctx.stroke();
+      ctx.strokeStyle = '#d97706';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-2.2, -1.2);
+      ctx.lineTo(2.2, 2.2);
+      ctx.stroke();
+    } else if (vp.weaponStyle === 'steel_yatagan') {
+      // Gleaming bright curved steel Yatağan
+      ctx.strokeStyle = '#f1f5f9';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(10, -6.5, 16.5, -13);
+      ctx.stroke();
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(-2.4, -1.2);
+      ctx.lineTo(2.4, 2.2);
+      ctx.stroke();
+    } else {
+      // Royal Seljuk Shamshir (long curved gleaming blade with gold hilt & fuller!)
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3.0;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(11.5, -7.2, 18.8, -14.8);
+      ctx.stroke();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(1.5, -0.8);
+      ctx.quadraticCurveTo(7.5, -4.4, 12.2, -8.8);
+      ctx.stroke();
+      // Ornate gold crossguard & pommel
+      ctx.strokeStyle = '#f5c249';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-2.8, -1.6);
+      ctx.lineTo(2.8, 2.6);
+      ctx.stroke();
+    }
+
+    // Distinct slash arc flash during strike (gold-white for Royal Shamshir!)
+    if (attackSwing > 0.25 && attackSwing < 0.85) {
+      const isRoyal = vp.weaponStyle === 'royal_shamshir';
+      ctx.strokeStyle = isRoyal ? 'rgba(253, 224, 71, 0.9)' : 'rgba(255, 245, 200, 0.78)';
+      ctx.lineWidth = isRoyal ? 2.9 : 2.1;
+      ctx.beginPath();
+      ctx.arc(4, -2, isRoyal ? 19 : 16, -1.25, 0.35);
       ctx.stroke();
     }
     ctx.restore();
 
-    // Round embossed steel shield (Kalkan) — raised larger and braced forward in Shield Wall!
-    if (shieldWall) {
-      // Defensive bracing aura behind shield
-      ctx.save();
-      ctx.strokeStyle = isEnemy ? 'rgba(248, 113, 113, 0.55)' : 'rgba(96, 165, 250, 0.78)';
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.arc(9.5, -17 + riderOffsetY - bob, 10.5, -Math.PI * 0.48, Math.PI * 0.48);
-      ctx.stroke();
-      ctx.restore();
+    // Shield (Kalkan) — visually scales from humble wood buckler to gilded/royal kalkan!
+    if (vp.shieldStyle !== 'none') {
+      const rx = shieldWall
+        ? vp.shieldStyle === 'wood_buckler'
+          ? 4.4
+          : 5.6
+        : vp.shieldStyle === 'wood_buckler'
+          ? 3.4
+          : vp.shieldStyle === 'royal_kalkan' || vp.shieldStyle === 'gilded_kalkan'
+            ? 4.8
+            : 4.1;
+      const ry = shieldWall
+        ? vp.shieldStyle === 'wood_buckler'
+          ? 7.0
+          : 9.0
+        : vp.shieldStyle === 'wood_buckler'
+          ? 5.0
+          : vp.shieldStyle === 'royal_kalkan' || vp.shieldStyle === 'gilded_kalkan'
+            ? 7.2
+            : 6.1;
+      const sx = shieldWall ? 9.4 : 5.6;
+      const sy = (shieldWall ? -17 : -15) + riderOffsetY - bob;
 
-      ctx.fillStyle = isEnemy ? '#571c0a' : '#92400e';
+      if (shieldWall) {
+        ctx.save();
+        ctx.strokeStyle = isEnemy ? 'rgba(248, 113, 113, 0.55)' : 'rgba(96, 165, 250, 0.8)';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(sx + 0.4, sy, ry + 2.2, -Math.PI * 0.48, Math.PI * 0.48);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = vp.shieldColor;
       ctx.beginPath();
-      ctx.ellipse(9.2, -17 + riderOffsetY - bob, 5.4, 8.6, 0.04, 0, Math.PI * 2);
+      ctx.ellipse(sx, sy, rx, ry, shieldWall ? 0.04 : 0.1, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = isEnemy ? '#fca5a5' : '#fde047';
-      ctx.lineWidth = 1.9;
+
+      ctx.strokeStyle =
+        vp.shieldStyle === 'wood_buckler'
+          ? '#a16207'
+          : vp.shieldStyle === 'royal_kalkan' || vp.shieldStyle === 'gilded_kalkan'
+            ? '#fde047'
+            : '#cbd5e1';
+      ctx.lineWidth = vp.shieldStyle === 'royal_kalkan' ? 2.0 : 1.5;
       ctx.stroke();
-      ctx.fillStyle = steelFill;
+
+      // Inner shield boss
+      ctx.fillStyle =
+        vp.shieldStyle === 'royal_kalkan'
+          ? '#fde047'
+          : vp.shieldStyle === 'wood_buckler'
+            ? '#94a3b8'
+            : steelLight;
       ctx.beginPath();
-      ctx.arc(10.2, -17 + riderOffsetY - bob, 2.5, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.fillStyle = isEnemy ? '#451a03' : '#78350f';
-      ctx.beginPath();
-      ctx.ellipse(5.5, -15 + riderOffsetY - bob, 4.2, 6.2, 0.1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = trimColor;
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-      ctx.fillStyle = steelFill;
-      ctx.beginPath();
-      ctx.arc(6.2, -15 + riderOffsetY - bob, 1.8, 0, Math.PI * 2);
+      ctx.arc(sx + 0.8, sy, vp.shieldStyle === 'wood_buckler' ? 1.4 : 2.1, 0, Math.PI * 2);
       ctx.fill();
     }
   }

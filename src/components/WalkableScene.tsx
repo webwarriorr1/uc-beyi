@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CompanionId, GameState, MapNode } from '../types/game';
 import { COMPANIONS, getRankDef, SCENE_ASSETS, SETTLEMENT_SCENE_ASSETS } from '../data/worldData';
 import {
+  buildHeroVisualProfile,
   drawAnimatedWarrior,
   drawCivilian,
   drawConstructionVignette,
@@ -106,6 +107,8 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
   const footDustRef = useRef<{ x: number; y: number; life: number; size: number }[]>([]);
   const rankRef = useRef(state.rank);
   rankRef.current = state.rank;
+  const equippedRef = useRef(state.equipped);
+  equippedRef.current = state.equipped;
 
   const [nearHotspot, setNearHotspot] = useState<Hotspot | null>(null);
 
@@ -893,6 +896,12 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
 
       // Player Character + Rank-Evolved Armor, Banner & Bodyguard Retinue!
       const pRank = getRankDef(rankRef.current);
+      const heroVisual = buildHeroVisualProfile(
+        equippedRef.current,
+        pRank.tier,
+        pRank.primaryColor,
+        pRank.trimColor
+      );
       const pxWorld = playerXRef.current * worldW;
       if (pRank.tier >= 3) {
         drawAnimatedWarrior(ctx, {
@@ -904,6 +913,8 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
           ranged: false,
           isHero: false,
           isEnemy: false,
+          unitTier: 3,
+          variantSeed: 2,
           primaryColor: pRank.tier >= 6 ? '#0d9488' : '#7c2d12',
           trimColor: pRank.trimColor,
           walkPhase: walkPhaseRef.current + 1.2,
@@ -926,6 +937,7 @@ export const WalkableScene: React.FC<WalkableSceneProps> = ({
         ranged: false,
         isHero: true,
         isEnemy: false,
+        visualProfile: heroVisual,
         primaryColor: pRank.primaryColor,
         trimColor: pRank.trimColor,
         walkPhase: walkPhaseRef.current,

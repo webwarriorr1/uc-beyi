@@ -22,7 +22,7 @@ import {
   WEATHER_INFO,
 } from '../data/worldData';
 import { getWarlordByNodeId } from '../data/warlords';
-import { drawAnimatedWarrior } from '../engine/warriorRenderer';
+import { buildHeroVisualProfile, drawAnimatedWarrior, hashVariantSeed } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
 import { sound } from '../engine/sound';
 import { Pause, Play, Shield, Swords, Flag, Wind, Flame, ShieldCheck } from 'lucide-react';
@@ -67,6 +67,8 @@ interface Fighter {
   roleTitle?: string;
   damageDealt?: number;
   kills?: number;
+  isCompanion?: boolean;
+  variantSeed?: number;
   side: 'player' | 'ally' | 'enemy';
   unitClass: UnitClass;
   tier: 1 | 2 | 3; // 1: Acemi/recruit, 2: Seasoned Alp/Kemankeş, 3: Elite Sipahi/Akıncı/Bölükbaşı/Hero
@@ -779,6 +781,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         roleTitle: SOLDIER_ROLES[soldier.role].name,
         damageDealt: 0,
         kills: 0,
+        isCompanion: !!soldier.isCompanion,
+        variantSeed: hashVariantSeed(soldier.id) + i,
         side: 'player',
         unitClass: 'infantry',
         tier,
@@ -823,6 +827,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         roleTitle: SOLDIER_ROLES[soldier.role].name,
         damageDealt: 0,
         kills: 0,
+        isCompanion: !!soldier.isCompanion,
+        variantSeed: hashVariantSeed(soldier.id) + i,
         side: 'player',
         unitClass: 'archer',
         tier,
@@ -867,6 +873,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         roleTitle: SOLDIER_ROLES[soldier.role].name,
         damageDealt: 0,
         kills: 0,
+        isCompanion: !!soldier.isCompanion,
+        variantSeed: hashVariantSeed(soldier.id) + i,
         side: 'player',
         unitClass: 'cavalry',
         tier,
@@ -2435,18 +2443,42 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         ctx.restore();
       }
 
+      const heroVisualProfile = buildHeroVisualProfile(
+        state.equipped,
+        heroRankDef.tier,
+        heroRankDef.primaryColor,
+        heroRankDef.trimColor
+      );
       const sorted = [...fightersRef.current].filter((f) => f.hp > 0).sort((a, b) => a.y - b.y);
       for (const f of sorted) {
         const fx = f.x * w;
         const fy = groundTop + f.y * groundH;
-        const tierVisualScale = f.isHero ? 1.18 : f.side === 'player' ? (f.tier === 3 ? 1.07 : f.tier === 2 ? 0.99 : 0.9) : 0.96;
+        const tierVisualScale = f.isHero ? 1.24 : f.side === 'player' ? (f.tier === 3 ? 1.08 : f.tier === 2 ? 0.99 : 0.89) : 0.96;
         const scale = (0.76 + f.y * 0.34) * tierVisualScale;
 
-        // Subtle golden veteran ground aura under promoted Tier 3 elites (Bölükbaşı / Sipahi / Usta Kemankeş)
-        if (f.side === 'player' && f.tier >= 3 && !f.isHero) {
+        // Unmistakable golden royal command halo under the Player Bey (instant visibility in big battles!)
+        if (f.isHero) {
+          const heroPulse = 0.78 + Math.sin(now * 0.0055) * 0.22;
+          ctx.save();
+          const hg = ctx.createRadialGradient(fx, fy + 2 * scale, 2, fx, fy + 2 * scale, (f.mounted ? 26 : 18) * scale);
+          hg.addColorStop(0, `rgba(253, 224, 71, ${0.34 * heroPulse})`);
+          hg.addColorStop(0.65, `rgba(245, 158, 11, ${0.14 * heroPulse})`);
+          hg.addColorStop(1, 'rgba(245, 158, 11, 0)');
+          ctx.fillStyle = hg;
+          ctx.beginPath();
+          ctx.ellipse(fx, fy + 2 * scale, (f.mounted ? 26 : 18) * scale, (f.mounted ? 8.2 : 6.0) * scale, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = `rgba(253, 224, 71, ${0.82 * heroPulse})`;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.ellipse(fx, fy + 2 * scale, (f.mounted ? 21 : 13.5) * scale, (f.mounted ? 6.4 : 4.4) * scale, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        } else if (f.side === 'player' && f.tier >= 3) {
+          // Subtle golden veteran ground aura under promoted Tier 3 elites (Bölükbaşı / Sipahi / Usta Kemankeş)
           ctx.save();
           ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
-          ctx.lineWidth = 1.4;
+          ctx.lineWidth = 1.35;
           ctx.beginPath();
           ctx.ellipse(fx, fy + 2 * scale, (f.mounted ? 17 : 10.5) * scale, (f.mounted ? 5 : 3.6) * scale, 0, 0, Math.PI * 2);
           ctx.stroke();
@@ -2502,7 +2534,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           mounted: f.mounted,
           ranged: f.ranged,
           isHero: f.isHero,
+          isCompanion: f.isCompanion,
           isEnemy: f.side === 'enemy',
+          unitTier: f.tier,
+          variantSeed: f.variantSeed ?? f.id,
+          visualProfile: f.isHero ? heroVisualProfile : undefined,
           primaryColor: f.color,
           trimColor:
             f.side === 'enemy'
@@ -2513,6 +2549,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
                   ? '#fde047'
                   : '#fbbf24',
           walkPhase: f.walkPhase,
+          bannerPhase: now * 0.0024,
           attackSwing: f.attackSwing,
           hitFlash: f.hitFlash,
           hasBanner: f.hasBanner,
@@ -2521,19 +2558,42 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         });
         if (needsRimLight) ctx.restore();
 
-        const bw = f.isHero ? 26 : f.side === 'player' && f.tier >= 3 ? 21 : 18;
+        const bw = f.isHero ? 30 : f.side === 'player' && f.tier >= 3 ? 21 : 18;
         const hpR = f.hp / f.maxHp;
-        const barTopY = fy - (f.mounted ? 42 : 34) * scale;
-        ctx.fillStyle = 'rgba(0,0,0,0.65)';
-        ctx.fillRect(fx - bw / 2, barTopY, bw, 3.2);
-        ctx.fillStyle = f.side === 'enemy' ? '#ef4444' : f.side === 'ally' ? '#34d399' : '#4ade80';
-        ctx.fillRect(fx - bw / 2, barTopY, bw * hpR, 3.2);
+        const barTopY = fy - (f.mounted ? 45 : 37) * scale;
+        ctx.fillStyle = 'rgba(0,0,0,0.72)';
+        ctx.fillRect(fx - bw / 2, barTopY, bw, f.isHero ? 4.2 : 3.2);
+        ctx.fillStyle = f.isHero
+          ? '#fbbf24'
+          : f.side === 'enemy'
+            ? '#ef4444'
+            : f.isCompanion
+              ? '#2dd4bf'
+              : f.side === 'ally'
+                ? '#34d399'
+                : '#4ade80';
+        ctx.fillRect(fx - bw / 2, barTopY, bw * hpR, f.isHero ? 4.2 : 3.2);
 
-        // Crisp Rank Insignia pips above promoted player units so Tier II & Tier III veterans stand out!
-        if (f.side === 'player' && !f.isHero && f.tier >= 2) {
+        if (f.isHero) {
+          // Gold-framed Hero HP bar + crisp crown marker so the player ALWAYS spots themselves instantly!
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(fx - bw / 2 - 0.5, barTopY - 0.5, bw + 1, 5.2);
+          ctx.font = '800 9px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = 'rgba(12, 8, 5, 0.82)';
+          ctx.beginPath();
+          ctx.roundRect(fx - 17, barTopY - 14, 34, 12, 999);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(253, 224, 71, 0.78)';
+          ctx.lineWidth = 0.9;
+          ctx.stroke();
+          ctx.fillStyle = '#fde047';
+          ctx.fillText('👑 SEN', fx, barTopY - 5);
+        } else if (f.side === 'player' && f.tier >= 2) {
+          // Crisp Rank Insignia pips above promoted player units so Tier II & Tier III veterans stand out!
           ctx.fillStyle = f.tier >= 3 ? '#fde047' : '#e2e8f0';
           if (f.tier >= 3) {
-            // Gold veteran diamond crest
             ctx.beginPath();
             ctx.moveTo(fx, barTopY - 6.5);
             ctx.lineTo(fx + 3.2, barTopY - 3.5);
@@ -2542,7 +2602,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             ctx.closePath();
             ctx.fill();
           } else {
-            // Silver chevron dot for Tier II
             ctx.beginPath();
             ctx.arc(fx, barTopY - 3.2, 1.8, 0, Math.PI * 2);
             ctx.fill();
