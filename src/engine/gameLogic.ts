@@ -3933,18 +3933,138 @@ export function sellTradeGood(state: GameState, goodId: TradeGoodId, price: numb
   });
 }
 
+export interface LivingSupplyQuote {
+  price: number;
+  baseLocalPrice: number;
+  surgePct: number;
+  bulkSteps: number;
+  localDiffPct: number; // negative = cheaper than average, positive = pricier
+}
+
+/** Returns each settlement's living economic character (cheaper local surplus vs scarcer imports) */
+export function getSettlementEconomyProfile(
+  state: GameState,
+  node: MapNode
+): {
+  label: string;
+  azikMult: number;
+  keresteMult: number;
+  demirMult: number;
+} {
+  let label = 'Dengeli Sınır Pazarı';
+  let azikMult = 1.0;
+  let keresteMult = 1.0;
+  let demirMult = 1.0;
+
+  if (node.id === 'yaylaci_oba' || node.id === 'player_oba') {
+    label = '🌾 Yayla & Orman Bolluğu: Azık ve Kereste ucuz, Demir kıt';
+    azikMult = 0.85;
+    keresteMult = 0.86;
+    demirMult = 1.18;
+  } else if (node.id === 'kizilkaya_oba' || node.id === 'karadag_maden') {
+    label = '⛏️ Maden Yakını: Demir çok avantajlı, Azık normal';
+    azikMult = 1.05;
+    keresteMult = 1.04;
+    demirMult = 0.78;
+  } else if (node.id === 'bozok_oba') {
+    label = '🐎 Bozkır Obası: Azık uygun, maden ürünleri biraz pahalı';
+    azikMult = 0.92;
+    keresteMult = 1.08;
+    demirMult = 1.1;
+  } else if (node.type === 'city') {
+    label = '🏛️ Büyük Şehir Çarşısı: Demir/Kereste bol, yoğun nüfusla Azık pahalı';
+    azikMult = 1.14;
+    keresteMult = 0.96;
+    demirMult = 0.95;
+  } else if (node.type === 'caravanserai') {
+    label = '🐪 Kervansaray: Yol ikmal primi (Azık pahalı, ticaret malları canlı)';
+    azikMult = 1.2;
+    keresteMult = 1.06;
+    demirMult = 1.06;
+  } else {
+    label = '🏰 Sınır Kalesi İkmali: Demir uygun, erzak taşımacılığı pahalı';
+    azikMult = 1.16;
+    keresteMult = 1.02;
+    demirMult = 0.92;
+  }
+
+  // Seasonal & raid market pulses
+  if (state.season === 'kis') {
+    azikMult *= 1.18;
+    label += ' • ❄️ Kış Kıtlığı (Azık +%18)';
+  } else if (state.season === 'sonbahar') {
+    azikMult *= 0.92;
+  }
+
+  if (state.activeRaid?.nodeId === node.id) {
+    azikMult *= 1.25;
+    keresteMult *= 1.2;
+    demirMult *= 1.2;
+    label = '🚨 Baskın Tehdidi: Pazar panikte — tüm malzemeler +%20-25!';
+  }
+
+  return { label, azikMult, keresteMult, demirMult };
+}
+
+/** Computes live supply price combining settlement economy, season, discounts, and bulk-buy stock surge */
+export function getLivingSupplyQuote(
+  state: GameState,
+  node: MapNode,
+  kind: 'azik' | 'kereste' | 'demir',
+  discount: number
+): LivingSupplyQuote {
+  const baseTable = { azik: 26, kereste: 34, demir: 42 };
+  const profile = getSettlementEconomyProfile(state, node);
+  const localMult =
+    kind === 'azik' ? profile.azikMult : kind === 'kereste' ? profile.keresteMult : profile.demirMult;
+
+  const entry = state.marketDemand?.[node.id];
+  const elapsedDays = entry ? Math.max(0, state.day - entry.day) : 0;
+  const rawSteps = entry?.[kind] || 0;
+  // Market restocks naturally by 1 tier per passing game day
+  const bulkSteps = Math.max(0, rawSteps - elapsedDays);
+  const surgeMult =
+    bulkSteps <= 0 ? 1.0 : bulkSteps === 1 ? 1.22 : bulkSteps === 2 ? 1.48 : 1.78 + (bulkSteps - 3) * 0.2;
+
+  const baseLocalPrice = Math.max(10, Math.round(baseTable[kind] * localMult * discount));
+  const price = Math.max(10, Math.round(baseLocalPrice * surgeMult));
+  const surgePct = Math.round((surgeMult - 1) * 100);
+  const localDiffPct = Math.round((localMult - 1) * 100);
+
+  return { price, baseLocalPrice, surgePct, bulkSteps, localDiffPct };
+}
+
 export function buySupply(
   state: GameState,
   kind: 'azik' | 'demir' | 'kereste',
   amount: number,
-  cost: number
+  cost: number,
+  nodeId?: string
 ): GameState {
   if (state.akce < cost) return state;
+  let nextMarketDemand = state.marketDemand;
+  if (nodeId) {
+    const prev = state.marketDemand?.[nodeId];
+    const elapsed = prev ? Math.max(0, state.day - prev.day) : 0;
+    const cooledAzik = Math.max(0, (prev?.azik || 0) - elapsed);
+    const cooledKer = Math.max(0, (prev?.kereste || 0) - elapsed);
+    const cooledDem = Math.max(0, (prev?.demir || 0) - elapsed);
+    nextMarketDemand = {
+      ...(state.marketDemand || {}),
+      [nodeId]: {
+        day: state.day,
+        azik: cooledAzik + (kind === 'azik' ? 1 : 0),
+        kereste: cooledKer + (kind === 'kereste' ? 1 : 0),
+        demir: cooledDem + (kind === 'demir' ? 1 : 0),
+      },
+    };
+  }
   return syncRankAndQuests({
     ...state,
     akce: state.akce - cost,
     [kind]: state[kind] + amount,
-    logs: addLog(state, `+${amount} ${kind === 'azik' ? 'Azık' : kind === 'demir' ? 'Demir' : 'Kereste'} alındı.`, 'info'),
+    marketDemand: nextMarketDemand,
+    logs: addLog(state, `+${amount} ${kind === 'azik' ? 'Azık' : kind === 'demir' ? 'Demir' : 'Kereste'} alındı (-${cost} Akçe).`, 'info'),
   });
 }
 

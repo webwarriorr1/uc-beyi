@@ -681,6 +681,10 @@ export interface GameState {
     string,
     { nodeName: string; day: number; prices: Partial<Record<TradeGoodId, number>> }
   >;
+  marketDemand?: Record<
+    string,
+    { day: number; azik?: number; kereste?: number; demir?: number }
+  >;
   tutorialDismissed?: boolean;
   tutorialStep?: number;
   muted: boolean;

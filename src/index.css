@@ -5612,3 +5612,42 @@ button:disabled {
   color: #e7dcc8;
   margin-top: 2px;
 }
+
+/* ================= PAKET C: YAŞAYAN PAZAR & TOPLU ALIM DENGESİ ================= */
+.market-economy-bar {
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(34, 25, 17, 0.82);
+  border: 1px solid rgba(212, 175, 114, 0.34);
+  font-size: 11px;
+  color: #fde68a;
+  line-height: 1.35;
+}
+
+.supply-price-tag {
+  display: inline-block;
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 9.4px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+}
+
+.supply-price-tag.cheap {
+  background: rgba(20, 83, 45, 0.55);
+  border: 1px solid rgba(74, 222, 128, 0.48);
+  color: #86efac;
+}
+
+.supply-price-tag.pricey {
+  background: rgba(120, 53, 15, 0.48);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.supply-price-tag.surge {
+  background: rgba(153, 27, 27, 0.52);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}

@@ -36,6 +36,7 @@ import {
   getEffectiveNodeStrength,
   getEffectiveRecruitCost,
   getForgeCost,
+  getLivingSupplyQuote,
   getMaxForgeLevel,
   getNodeGarrisonCap,
   getNodeGarrisonDefensePower,
@@ -45,6 +46,7 @@ import {
   getRankedRecruitChance,
   getRecruitCost,
   getRelationLabel,
+  getSettlementEconomyProfile,
   getSettlementRecruitQuota,
   getSquadCap,
   getTotalObaLevel,
@@ -3131,46 +3133,70 @@ export const MarketSheet: React.FC<{
 
         {tab === 'trade' && (
           <div key="trade" className="scroll-list tab-pane-anim">
-            <div className="section-label">Temel İhtiyaçlar</div>
+            <div className="market-economy-bar">
+              📊 {getSettlementEconomyProfile(state, node).label}
+            </div>
+            <div className="section-label">Temel İhtiyaçlar (Toplu Alımda Stok Daralır)</div>
             <div className="supply-row">
               {(() => {
-                const pAzik = Math.round(26 * discount);
-                const pKer = Math.round(34 * discount);
-                const pDem = Math.round(42 * discount);
+                const qAzik = getLivingSupplyQuote(state, node, 'azik', discount);
+                const qKer = getLivingSupplyQuote(state, node, 'kereste', discount);
+                const qDem = getLivingSupplyQuote(state, node, 'demir', discount);
+                const renderTag = (q: typeof qAzik) => {
+                  if (q.surgePct > 0) {
+                    return <em className="supply-price-tag surge">+{q.surgePct}% Stok</em>;
+                  }
+                  if (q.localDiffPct <= -8) {
+                    return <em className="supply-price-tag cheap">Ucuz {q.localDiffPct}%</em>;
+                  }
+                  if (q.localDiffPct >= 12) {
+                    return <em className="supply-price-tag pricey">+{q.localDiffPct}%</em>;
+                  }
+                  return null;
+                };
                 return (
                   <>
                     <button
                       className="supply-btn"
-                      disabled={state.akce < pAzik}
+                      disabled={state.akce < qAzik.price}
                       onClick={() => {
-                        onBuySupply('azik', 10, pAzik);
-                        pushFeedback(`✓ +10 Azık satın alındı (-${pAzik}🪙)`);
+                        onBuySupply('azik', 10, qAzik.price);
+                        pushFeedback(
+                          `✓ +10 Azık alındı (-${qAzik.price}🪙)${qAzik.bulkSteps >= 1 ? ' • Pazar stoku daralıyor' : ''}`
+                        );
                       }}
                     >
                       <span>🍞 +10 Azık</span>
-                      <strong>{pAzik} 🪙</strong>
+                      <strong>{qAzik.price} 🪙</strong>
+                      {renderTag(qAzik)}
                     </button>
                     <button
                       className="supply-btn"
-                      disabled={state.akce < pKer}
+                      disabled={state.akce < qKer.price}
                       onClick={() => {
-                        onBuySupply('kereste', 5, pKer);
-                        pushFeedback(`✓ +5 Kereste satın alındı (-${pKer}🪙)`);
+                        onBuySupply('kereste', 5, qKer.price);
+                        pushFeedback(
+                          `✓ +5 Kereste alındı (-${qKer.price}🪙)${qKer.bulkSteps >= 1 ? ' • Pazar stoku daralıyor' : ''}`
+                        );
                       }}
                     >
                       <span>🪵 +5 Kereste</span>
-                      <strong>{pKer} 🪙</strong>
+                      <strong>{qKer.price} 🪙</strong>
+                      {renderTag(qKer)}
                     </button>
                     <button
                       className="supply-btn"
-                      disabled={state.akce < pDem}
+                      disabled={state.akce < qDem.price}
                       onClick={() => {
-                        onBuySupply('demir', 4, pDem);
-                        pushFeedback(`✓ +4 Demir satın alındı (-${pDem}🪙)`);
+                        onBuySupply('demir', 4, qDem.price);
+                        pushFeedback(
+                          `✓ +4 Demir alındı (-${qDem.price}🪙)${qDem.bulkSteps >= 1 ? ' • Pazar stoku daralıyor' : ''}`
+                        );
                       }}
                     >
                       <span>⛓️ +4 Demir</span>
-                      <strong>{pDem} 🪙</strong>
+                      <strong>{qDem.price} 🪙</strong>
+                      {renderTag(qDem)}
                     </button>
                   </>
                 );

@@ -2857,7 +2857,8 @@ export function App() {
             onBuySupply={(k, amt, cost) => {
               sound.playCoin();
               const label = k === 'azik' ? '🍞 Azık' : k === 'kereste' ? '🪵 Kereste' : '⛓️ Demir';
-              setState((s) => buySupply(s, k, amt, cost));
+              const marketNodeId = (insideNode || currentNode).id;
+              setState((s) => buySupply(s, k, amt, cost, marketNodeId));
               flashSaveToast(`🪙 +${amt} ${label} satın alındı (-${cost} Akçe)`, 2400);
             }}
             onBuyGood={(id: TradeGoodId, price: number) => {
