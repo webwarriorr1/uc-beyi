@@ -48,6 +48,7 @@ import {
   getRelationLabel,
   getSettlementEconomyProfile,
   getSettlementRecruitQuota,
+  getSoldierEffectiveUpkeep,
   getSquadCap,
   getTotalObaLevel,
   getWorldFactionEffects,
@@ -2939,8 +2940,9 @@ export const SquadSheet: React.FC<{
                     const avgDef = Math.round(members.reduce((a, b) => a + b.def, 0) / count);
                     const totalHp = members.reduce((a, b) => a + b.hp, 0);
                     const totalMaxHp = members.reduce((a, b) => a + b.maxHp, 0);
-                    const totalUpkeep = members.reduce((a, b) => a + b.upkeepAkce, 0);
+                    const totalUpkeep = members.reduce((a, b) => a + getSoldierEffectiveUpkeep(b), 0);
                     const loyalCount = members.filter((m) => m.fromOwnOba).length;
+                    const mercCount = count - loyalCount;
                     const woundedCount = members.filter((m) => m.woundedDays > 0).length;
                     const readyMembers =
                       roleDef.promotesTo.length > 0
@@ -2961,12 +2963,18 @@ export const SquadSheet: React.FC<{
                               <span className="squad-count-badge">×{count}</span>
                               {loyalCount > 0 && (
                                 <span className="loyal-tag">
-                                  ⛺ {loyalCount === count ? 'Sadık' : `${loyalCount} Sadık`}
+                                  ⛺ {loyalCount === count ? 'Yurt Alpi' : `${loyalCount} Yurt Alpi`}
+                                </span>
+                              )}
+                              {mercCount > 0 && (
+                                <span className="merc-tag">
+                                  🪙 {mercCount === count ? 'Paralı' : `${mercCount} Paralı`}
                                 </span>
                               )}
                             </strong>
                             <small>
                               {unitMeta.label} • Toplam Ulufe: {totalUpkeep} Akçe/gün
+                              {loyalCount > 0 ? ' • ⛺ -%25 Ulufe & Firar Etmez' : ' • +%20 Paralı Ulufe'}
                             </small>
                           </div>
                           <div className="stat-chips">
@@ -3620,14 +3628,14 @@ export const RecruitSheet: React.FC<{
           <div className={`info-note ${recruitFeedback ? 'cap-pulse' : ''}`}>
             {isOwnOba ? (
               <div className="oba-recruit-bonus">
-                ⛺ <strong>KENDİ OBANIN KIŞLASI (Sv.{kislaLv}/3):</strong> Tüm birlik türleri • <strong>-%15 Maliyet</strong> • <strong>+10 Can, +2 Saldırı, +1 Zırh & +2 Dirlik</strong>
+                ⛺ <strong>YURT ALPİ OCAĞI (Kışla Sv.{kislaLv}/3):</strong> Tüm birlik türleri • <strong>-%15 Alım</strong> • <strong>-%25 Günlük Ulufe</strong> • <strong>+10 Can/+2 ATK</strong> • <strong>Düşük Dirlik’te Firar Etmez & +%8 Savaş Direnci!</strong>
                 <div style={{ marginTop: 3, opacity: 0.92 }}>
                   🏕️ Rütbeli asker hazır bulunma şansı: Orta sınıf <strong>%{getRankedRecruitChance(state, 'alp', true)}</strong> • Elit sınıf <strong>%{getRankedRecruitChance(state, 'sipahi', true)}</strong> (Kışla yükseldikçe artar!)
                 </div>
               </div>
             ) : (
               <div className="other-recruit-note">
-                Yöresel gönüllü listesi ({recruitableRoles.length} tür). Rütbeli asker çıkma şansı Oba Kışlası seviyenle (Sv.{kislaLv}) artar; en sadık erler <strong>kendi obandan</strong> toplanır.
+                🪙 <strong>Paralı / Yöresel Gönüllüler ({recruitableRoles.length} tür):</strong> Alım <strong>+%12</strong>, günlük ulufe <strong>+%20</strong> daha pahalıdır ve Dirlik çökerse firar edebilirler. En ucuz, sadık ve dirençli <strong>Yurt Alpleri</strong> kendi obandan toplanır!
               </div>
             )}
           </div>

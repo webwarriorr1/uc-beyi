@@ -766,6 +766,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     infGroup.forEach((entry, i) => {
       const { soldier, unitPower, tier } = entry;
       const lane = infGroup.length === 1 ? 0.5 : 0.2 + (i / (infGroup.length - 1)) * 0.6;
+      const loyalAtkMult = soldier.fromOwnOba ? 1.08 : 1.0;
       const tierHpScale = tier === 1 ? 0.82 : tier === 2 ? 1.0 : 1.18;
       const maxHp = Math.round(
         (82 + unitPower * 7.6 + (soldier.isHero ? eqDef * 2.5 : 0)) * tierHpScale * formInfHp * paceHpMult
@@ -787,7 +788,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         flankSide: i < infGroup.length / 2 ? -1 : 1,
         hp: startHp,
         maxHp,
-        atk: Math.round((4.2 + unitPower * 0.39) * formInfAtk),
+        atk: Math.round((4.2 + unitPower * 0.39) * formInfAtk * loyalAtkMult),
         ranged: false,
         mounted: false,
         isHero: !!soldier.isHero,
@@ -812,6 +813,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     arcGroup.forEach((entry, i) => {
       const { soldier, unitPower, tier } = entry;
       const lane = arcGroup.length === 1 ? 0.5 : 0.22 + (i / (arcGroup.length - 1)) * 0.56;
+      const loyalAtkMult = soldier.fromOwnOba ? 1.08 : 1.0;
       const maxHp = Math.round((64 + unitPower * 5.6) * paceHpMult);
       const startHp = Math.max(Math.round(maxHp * 0.35), Math.round(maxHp * (soldier.hp / Math.max(1, soldier.maxHp))));
       list.push({
@@ -830,7 +832,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         flankSide: i < arcGroup.length / 2 ? -1 : 1,
         hp: startHp,
         maxHp,
-        atk: Math.round((5.8 + unitPower * 0.49) * rangedWeatherMult * formArcAtk),
+        atk: Math.round((5.8 + unitPower * 0.49) * rangedWeatherMult * formArcAtk * loyalAtkMult),
         ranged: true,
         mounted: false,
         isHero: false,
@@ -853,6 +855,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           : flankSide === -1
             ? 0.14 + Math.floor(i / 2) * 0.08
             : 0.84 - Math.floor(i / 2) * 0.08;
+      const loyalAtkMult = soldier.fromOwnOba ? 1.08 : 1.0;
       const maxHp = Math.round(
         (96 + unitPower * 8.0 + (soldier.isHero ? eqDef * 3 : 0)) * formCavHp * paceHpMult
       );
@@ -873,7 +876,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         flankSide,
         hp: startHp,
         maxHp,
-        atk: Math.round((5.0 + unitPower * 0.43) * cavWeatherMult * formCavAtk),
+        atk: Math.round((5.0 + unitPower * 0.43) * cavWeatherMult * formCavAtk * loyalAtkMult),
         ranged: false,
         mounted: true,
         isHero: !!soldier.isHero,

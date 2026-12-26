@@ -5651,3 +5651,17 @@ button:disabled {
   border: 1px solid rgba(248, 113, 113, 0.55);
   color: #fecaca;
 }
+
+/* ================= PAKET D: YURT ALPİ vs PARALI ER ETİKETİ ================= */
+.merc-tag {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.8px;
+  font-weight: 700;
+  background: rgba(120, 53, 15, 0.42);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  color: #fde68a;
+  vertical-align: middle;
+}

@@ -164,7 +164,17 @@ export function ensureCompanionsInSoldiers(state: GameState): GameState {
 
 export function getRecruitCost(role: SoldierRole, fromOwnOba = false): number {
   const base = SOLDIER_ROLES[role].recruitCost;
-  return fromOwnOba ? Math.max(15, Math.round(base * 0.85)) : base;
+  return fromOwnOba
+    ? Math.max(15, Math.round(base * 0.85))
+    : Math.max(18, Math.round(base * 1.12));
+}
+
+/** Effective daily Akçe upkeep: Yurt Alpleri (fromOwnOba) cost -25% less; outside mercenaries cost +20% more */
+export function getSoldierEffectiveUpkeep(s: Soldier): number {
+  if (s.isHero || s.isCompanion || s.upkeepAkce <= 0) return 0;
+  return s.fromOwnOba
+    ? Math.max(1, Math.round(s.upkeepAkce * 0.75))
+    : Math.max(2, Math.round(s.upkeepAkce * 1.2));
 }
 
 /** Recruit cost factoring in active Beylik Decrees (Seferberlik / Halk Adaleti) & permanent Traits (Adalet Ocağı)! */
@@ -1092,7 +1102,7 @@ export function isRankedRecruitAvailableToday(
 }
 
 export function getDailyUpkeep(state: GameState): { akce: number; azik: number; kereste: number } {
-  const akce = state.soldiers.reduce((acc, s) => acc + s.upkeepAkce, 0);
+  const akce = state.soldiers.reduce((acc, s) => acc + getSoldierEffectiveUpkeep(s), 0);
   const seasonMult = SEASON_INFO[state.season].foodMult;
   const weatherMult = WEATHER_INFO[state.weather || 'acik'].foodMult;
   const ahirDiscount = state.buildings.ahir >= 3 ? 0.65 : state.buildings.ahir === 2 ? 0.8 : 1.0;
@@ -1621,17 +1631,21 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       next.moral = Math.min(100, next.moral + 3);
     }
 
-    // Critical low Dirlik (< 30) causes real desertion risk among regular troops!
-    if (dirlikDayFx.desertionChance > 0 && Math.random() < dirlikDayFx.desertionChance) {
-      const deserterIdx = next.soldiers.findIndex((s) => !s.isHero && !s.isCompanion && s.name !== 'Turgut');
-      if (deserterIdx >= 0) {
-        const deserter = next.soldiers[deserterIdx];
+    // Critical low Dirlik (< 30) causes real desertion risk ONLY among outside mercenaries — Yurt Alpleri stay loyal!
+    if (dirlikDayFx.desertionChance > 0) {
+      const outsideMercIdx = next.soldiers.findIndex(
+        (s) => !s.isHero && !s.isCompanion && s.name !== 'Turgut' && !s.fromOwnOba
+      );
+      const effectiveDesertChance = Math.min(0.65, dirlikDayFx.desertionChance * 1.25);
+      if (outsideMercIdx >= 0 && Math.random() < effectiveDesertChance) {
+        const deserter = next.soldiers[outsideMercIdx];
         const remainingTroops = [...next.soldiers];
-        remainingTroops.splice(deserterIdx, 1);
+        remainingTroops.splice(outsideMercIdx, 1);
         next.soldiers = remainingTroops;
+        const loyalRemaining = remainingTroops.some((s) => s.fromOwnOba && !s.isHero);
         next.logs = addLog(
           next,
-          `⚠️ DİRLİK ÇÖKTÜ! Huzursuzluk yüzünden 1 ${deserter.name} gece karanlığında bölükten firar etti!`,
+          `⚠️ DİRLİK ÇÖKTÜ! Dışarıdan toplanan 1 paralı ${deserter.name} gece karanlığında firar etti${loyalRemaining ? ' (Yurt Alplerin sancağına sadık kaldı!)' : ''}!`,
           'warn'
         );
       }
@@ -3297,9 +3311,10 @@ function applyBattlefieldCasualties(params: {
       }
 
       const baseMortality = (isSiege ? 0.56 : 0.44) + (isRetreat ? 0.12 : 0);
+      const loyalSurvivalEdge = s.fromOwnOba ? 0.08 : 0;
       const deathChance = Math.max(
-        0.18,
-        Math.min(0.82, baseMortality + tierMortalityMod + diffMod - deathReduction)
+        0.16,
+        Math.min(0.82, baseMortality + tierMortalityMod + diffMod - deathReduction - loyalSurvivalEdge)
       );
       if (Math.random() < deathChance) {
         killedNames.push(displayName);
