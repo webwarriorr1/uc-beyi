@@ -33,6 +33,7 @@ import {
   getDailyUpkeep,
   getDirlikEffects,
   getEffectiveAllyBonusPower,
+  getEffectiveNodeStrength,
   getEffectiveRecruitCost,
   getForgeCost,
   getMaxForgeLevel,
@@ -74,6 +75,7 @@ import {
   AchievementCategory,
   buildCampaignReportCard,
 } from '../data/achievements';
+import { ENEMY_WARLORDS, getWarlordByNodeId, isWarlordDefeated } from '../data/warlords';
 
 /* ---------- 1. CHARACTER DIALOGUE, VISUAL DIVAN & ANIMATED EVENT MODAL ---------- */
 export const DialogueModal: React.FC<{
@@ -458,6 +460,20 @@ export const BattleResultModal: React.FC<{
           {res.capturedNode && (
             <div className="res-highlight good stagger-2">🚩 {res.nodeName} artık senin sancağını taşıyor!</div>
           )}
+          {res.capturedNode && (() => {
+            const slainWarlord = getWarlordByNodeId(res.nodeId);
+            if (!slainWarlord) return null;
+            return (
+              <div className="warlord-slain-banner stagger-2">
+                <img src={PORTRAIT_PATHS[slainWarlord.portrait]} alt={slainWarlord.name} className="warlord-slain-avatar" />
+                <div>
+                  <span className="warlord-slain-kicker">☠️ BÜYÜK DÜŞMAN BERTARAF EDİLDİ</span>
+                  <strong>{slainWarlord.name} — {slainWarlord.epithet}</strong>
+                  <small>{slainWarlord.defeatEpitaph}</small>
+                </div>
+              </div>
+            );
+          })()}
           {res.savedSettlementName && (
             <div className="res-highlight good stagger-2">🏰 {res.savedSettlementName} düşman saldırısından kurtarıldı!</div>
           )}
@@ -3882,8 +3898,58 @@ export const DiplomacySheet: React.FC<{
 
         {tab === 'enemies' && (
           <div key="enemies" className="scroll-list tab-pane-anim">
+            <div className="section-mini-title">
+              ☠️ Büyük Düşman Komutanları (
+              {ENEMY_WARLORDS.filter((w) => isWarlordDefeated(state, w)).length}/{ENEMY_WARLORDS.length} Bertaraf)
+            </div>
+            {ENEMY_WARLORDS.map((wl) => {
+              const defeated = isWarlordDefeated(state, wl);
+              const wlNode = state.nodes.find((n) => n.id === wl.nodeId);
+              const wlRegion = REGIONS.find((r) => r.id === wl.regionId);
+              const liveStrength = wlNode && !defeated ? getEffectiveNodeStrength(state, wlNode) : null;
+              const isOpen = expandedId === wl.id;
+              return (
+                <div
+                  key={wl.id}
+                  className={`item-card faction-mini-card warlord-dossier-card ${defeated ? 'defeated' : ''} ${isOpen ? 'expanded' : ''}`}
+                  onClick={() => setExpandedId(isOpen ? null : wl.id)}
+                >
+                  <div className="item-head">
+                    <div className="item-title">
+                      <img src={PORTRAIT_PATHS[wl.portrait]} alt={wl.name} className="warlord-dossier-avatar" />
+                      <div>
+                        <strong>{wl.name}</strong>
+                        <small>{wl.epithet}</small>
+                        <small className="warlord-loc-line">
+                          📍 {wlNode?.name || 'Sınır Boyu'} ({wlRegion?.name.split(' ')[0]})
+                          {liveStrength ? ` • ⚔ Güç ${liveStrength.power}` : ''}
+                        </small>
+                      </div>
+                    </div>
+                    {defeated ? (
+                      <span className="warlord-stamp defeated">✓ BERTARAF</span>
+                    ) : (
+                      <span className="warlord-stamp active">{wl.threatLabel}</span>
+                    )}
+                  </div>
+
+                  <div className={`faction-effect-pill tone-${defeated ? 'good' : 'bad'}`}>
+                    {defeated ? `🏆 ${wl.defeatEpitaph}` : `⚡ Uzmanlık: ${wl.specialty}`}
+                  </div>
+
+                  {isOpen && (
+                    <div className="faction-expand-body">
+                      <p className="item-desc">{wl.bio}</p>
+                      {!defeated && <small className="warlord-quote-line">{wl.taunt}</small>}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            <div className="section-mini-title" style={{ marginTop: 6 }}>⚔️ Düşman Güçleri & Örgütler</div>
             {enemyFactions.map(renderCompactFaction)}
-            <small className="faction-tap-tip">💡 Kalelerini ve inlerini fethettikçe güçleri düşer.</small>
+            <small className="faction-tap-tip">💡 Detay görmek için komutanlara veya düşman taraflara dokun.</small>
           </div>
         )}
 

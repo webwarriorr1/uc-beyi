@@ -5446,3 +5446,169 @@ button:disabled {
   border: 1px solid rgba(253, 224, 71, 0.45);
   color: #fde047;
 }
+
+/* ================= PAKET B: BÜYÜK DÜŞMAN KOMUTANLARI (WARLORDS) ================= */
+.warlord-confront-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(64, 18, 16, 0.88) 0%, rgba(24, 13, 11, 0.95) 100%);
+  border: 1.5px solid rgba(239, 68, 68, 0.58);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(254, 202, 202, 0.14);
+}
+
+.warlord-confront-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1.5px solid rgba(248, 113, 113, 0.72);
+  flex-shrink: 0;
+}
+
+.warlord-confront-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.warlord-confront-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.warlord-confront-head strong {
+  font-size: 13px;
+  color: #fee2e2;
+}
+
+.warlord-threat-pill {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(185, 28, 28, 0.5);
+  border: 1px solid rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+  white-space: nowrap;
+}
+
+.warlord-confront-sub {
+  font-size: 10.5px;
+  color: #fca5a5;
+}
+
+.warlord-confront-taunt {
+  margin: 3px 0 0;
+  font-size: 11px;
+  font-style: italic;
+  color: #fef3c7;
+  line-height: 1.38;
+}
+
+.warlord-dossier-card {
+  border-color: rgba(239, 68, 68, 0.34);
+}
+
+.warlord-dossier-card.defeated {
+  border-color: rgba(74, 222, 128, 0.38);
+  opacity: 0.88;
+}
+
+.warlord-dossier-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  object-fit: cover;
+  border: 1.5px solid rgba(248, 113, 113, 0.6);
+  flex-shrink: 0;
+}
+
+.warlord-dossier-card.defeated .warlord-dossier-avatar {
+  filter: grayscale(0.85);
+  border-color: rgba(74, 222, 128, 0.55);
+}
+
+.warlord-loc-line {
+  display: block;
+  font-size: 10.2px;
+  color: #d6c5ab;
+  margin-top: 1px;
+}
+
+.warlord-stamp {
+  font-size: 9.8px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  letter-spacing: 0.03em;
+}
+
+.warlord-stamp.active {
+  background: rgba(153, 27, 27, 0.45);
+  border: 1px solid rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+}
+
+.warlord-stamp.defeated {
+  background: rgba(20, 83, 45, 0.5);
+  border: 1px solid rgba(74, 222, 128, 0.65);
+  color: #86efac;
+}
+
+.warlord-quote-line {
+  display: block;
+  margin-top: 4px;
+  font-size: 10.8px;
+  font-style: italic;
+  color: #fde68a;
+}
+
+.warlord-slain-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(72, 24, 18, 0.88) 0%, rgba(30, 18, 12, 0.94) 100%);
+  border: 1.5px solid rgba(251, 191, 36, 0.65);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+.warlord-slain-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+  object-fit: cover;
+  filter: grayscale(0.7);
+  border: 1.5px solid #fbbf24;
+  flex-shrink: 0;
+}
+
+.warlord-slain-kicker {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #fde047;
+}
+
+.warlord-slain-banner strong {
+  display: block;
+  font-size: 12.5px;
+  color: #fef3c7;
+}
+
+.warlord-slain-banner small {
+  display: block;
+  font-size: 10.8px;
+  color: #e7dcc8;
+  margin-top: 2px;
+}

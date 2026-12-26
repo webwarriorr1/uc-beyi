@@ -15,11 +15,13 @@ import {
   getRankDef,
   hasReachedRank,
   pickBattlefieldBackground,
+  PORTRAIT_PATHS,
   SOLDIER_ROLES,
   TIME_INFO,
   WAR_TACTICS,
   WEATHER_INFO,
 } from '../data/worldData';
+import { getWarlordByNodeId } from '../data/warlords';
 import { drawAnimatedWarrior } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
 import { sound } from '../engine/sound';
@@ -2624,6 +2626,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     const prepCav = activeSoldiers.filter((s) => classifySoldier(s).unitClass === 'cavalry').length + (selectedAlly === 'bozok' ? 3 : 0);
     const totalPrepPlayer = prepInf + prepArc + prepCav;
     const totalPrepEnemies = assaultStages.reduce((acc, st) => acc + getStageEnemyCount(st), 0);
+    const warlord = getWarlordByNodeId(node?.id);
 
     return (
       <div className="modal-backdrop">
@@ -2641,6 +2644,20 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
               {verdict.text}
             </span>
           </div>
+
+          {warlord && (
+            <div className="warlord-confront-card" style={{ borderColor: warlord.accentColor }}>
+              <img src={PORTRAIT_PATHS[warlord.portrait]} alt={warlord.name} className="warlord-confront-avatar" />
+              <div className="warlord-confront-body">
+                <div className="warlord-confront-head">
+                  <strong>☠️ {warlord.name}</strong>
+                  <span className="warlord-threat-pill">{warlord.threatLabel}</span>
+                </div>
+                <small className="warlord-confront-sub">{warlord.epithet} • ⚡ {warlord.specialty}</small>
+                <p className="warlord-confront-taunt">{warlord.taunt}</p>
+              </div>
+            </div>
+          )}
 
           {assaultStages.length > 1 && (
             <div className="siege-stages-preview">

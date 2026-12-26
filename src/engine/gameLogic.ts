@@ -43,6 +43,7 @@ import {
   rollTurningPointEvent,
   simulateWorldDiplomacy,
 } from '../data/events';
+import { getWarlordByNodeId, pickLiveWarlordRumor } from '../data/warlords';
 import {
   BattleCombatStats,
   BattleFormation,
@@ -1660,7 +1661,18 @@ export function advanceDay(state: GameState, phases = 1): GameState {
     if (next.day - (next.lastWorldSimDay || 0) >= 2 && Math.random() < 0.72) {
       const sim = simulateWorldDiplomacy(next);
       next.worldFactions = sim.worldFactions;
-      next.worldNews = [sim.newsEntry, ...(next.worldNews || [])].slice(0, 18);
+      const warlordRumor = Math.random() < 0.36 ? pickLiveWarlordRumor(next) : null;
+      const newsEntry = warlordRumor
+        ? {
+            id: `wl_${next.day}_${warlordRumor.warlord.id}_${Math.random().toString(36).slice(2, 6)}`,
+            day: next.day,
+            icon: '☠️',
+            headline: warlordRumor.headline,
+            detail: `${warlordRumor.warlord.name} (${warlordRumor.warlord.epithet}): ${warlordRumor.detail}`,
+            tone: 'war' as const,
+          }
+        : sim.newsEntry;
+      next.worldNews = [newsEntry, ...(next.worldNews || [])].slice(0, 18);
       next.lastWorldSimDay = next.day;
       if (sim.tribePatch) {
         const tr = next.tribes[sim.tribePatch.id];
@@ -1675,7 +1687,7 @@ export function advanceDay(state: GameState, phases = 1): GameState {
       if (sim.playerMoralDelta) {
         next.moral = Math.min(100, next.moral + sim.playerMoralDelta);
       }
-      next.logs = addLog(next, `🌍 ANADOLU HABERİ: ${sim.newsEntry.headline}`, 'info');
+      next.logs = addLog(next, `🌍 ANADOLU HABERİ: ${newsEntry.headline}`, warlordRumor ? 'warn' : 'info');
     }
 
     // Active Beylik Decree countdown & passive daily Dirlik from Decrees / Permanent Traits!
@@ -3466,6 +3478,20 @@ export function resolveBattleOutcome(
     next.nodes = next.nodes.map((n) =>
       n.id === node.id ? { ...n, controlledBy: 'player' } : n
     );
+    const defeatedWarlord = getWarlordByNodeId(node.id);
+    if (defeatedWarlord) {
+      next.worldNews = [
+        {
+          id: `wldown_${next.day}_${defeatedWarlord.id}`,
+          day: next.day,
+          icon: '🏆',
+          headline: `${defeatedWarlord.name} Bertaraf Edildi!`,
+          detail: defeatedWarlord.defeatEpitaph,
+          tone: 'omen' as const,
+        },
+        ...(next.worldNews || []),
+      ].slice(0, 18);
+    }
     next.roamingEntities = spawnRegionWarbands(
       next.nodes,
       node.regionId,
