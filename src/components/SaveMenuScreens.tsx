@@ -30,6 +30,8 @@ import {
   Music,
   Swords,
   SlidersHorizontal,
+  FolderOpen,
+  Cloud,
 } from 'lucide-react';
 import { User } from '@supabase/supabase-js';
 import { AkceIcon, SwordIcon } from './MedievalIcons';
@@ -72,6 +74,8 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
   const [difficultyInput, setDifficultyInput] = useState<DifficultyId>('normal');
   const [withTutorialInput, setWithTutorialInput] = useState<boolean>(true);
   const [confirmDelete, setConfirmDelete] = useState<SaveSlotId | null>(null);
+  const [slotsModalOpen, setSlotsModalOpen] = useState(false);
+  const [cloudModalOpen, setCloudModalOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [importSlot, setImportSlot] = useState<SaveSlotId>(1);
   const [importText, setImportText] = useState('');
@@ -94,6 +98,16 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
   }, []);
 
   const lastSlot = lastSlotId ? slots[lastSlotId] : null;
+  const filledSlotCount = ([1, 2, 3] as SaveSlotId[]).filter((sid) => Boolean(slots[sid])).length;
+
+  const openNewCampaignInSlot = (slotId: SaveSlotId) => {
+    sound.playClick();
+    setConfirmDelete(null);
+    setNameInput(slotId === 1 ? 'Alptekin' : slotId === 2 ? 'Tuğrul' : 'Baybars');
+    setDifficultyInput('normal');
+    setCreatingSlot(slotId);
+    setSlotsModalOpen(true);
+  };
 
   const handleConfirmNew = (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,6 +116,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
     sound.playSave();
     onStartNew(creatingSlot, cleanName, difficultyInput, withTutorialInput);
     setCreatingSlot(null);
+    setSlotsModalOpen(false);
   };
 
   const handleImportCode = () => {
@@ -237,288 +252,97 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
               </div>
             </div>
           )}
-          <div className="menu-hero">
-            <div className="title-badge">13. YÜZYIL ANADOLU STRATEJİ</div>
-            <h1 className="title-logo">SANCAK BEYİ</h1>
-            <p className="menu-tagline">
-              Atalarının kadim vasiyetini omuzla: obanı dirilt, Anadolu boylarını birleştir ve sancağını Kostantiniye surlarına dik.
+          <div className="menu-hero cover-hero">
+            <div className="title-badge">13. YÜZYIL ANADOLU</div>
+            <h1 className="title-logo cover-logo">SANCAK BEYİ</h1>
+            <div className="cover-divider" aria-hidden="true">
+              <span className="cover-divider-line" />
+              <span className="cover-divider-diamond" />
+              <span className="cover-divider-line" />
+            </div>
+            <p className="menu-tagline cover-tagline">
+              Obanı dirilt, Anadolu’yu birleştir, sancağını dik.
             </p>
           </div>
 
-          {/* Quick Continue for last played slot */}
-          {lastSlot && (
-            <button
-              className="btn-primary continue-btn"
-              onClick={() => {
-                sound.playSave();
-                onContinue(lastSlot.slotId);
-              }}
-            >
-              <Play size={17} />
-              <div className="cont-text">
-                <strong>Devam Et — {lastSlot.playerName}</strong>
-                <small>
-                  Yuva {lastSlot.slotId} • Gün {lastSlot.day} • {lastSlot.locationName}
-                </small>
-              </div>
-            </button>
-          )}
-
-          {/* 3 Save Slots List */}
-          <div className="slots-section">
-            <div className="slots-heading">
-              <span>KAYIT YUVALARI (3 YUVA)</span>
-              <small>v{APP_VERSION} • Otomatik Kayıt</small>
-            </div>
-
-            {([1, 2, 3] as SaveSlotId[]).map((slotId) => {
-              const info = slots[slotId];
-              const isCreating = creatingSlot === slotId;
-              const isConfirmingDel = confirmDelete === slotId;
-
-              if (isCreating) {
-                return (
-                  <form key={slotId} className="slot-card creating" onSubmit={handleConfirmNew}>
-                    <div className="slot-top">
-                      <strong>Yuva {slotId} — Yeni Sefer</strong>
-                      <button
-                        type="button"
-                        className="icon-btn-xs"
-                        onClick={() => setCreatingSlot(null)}
-                      >
-                        ✕
-                      </button>
-                    </div>
-                    <label className="name-label">
-                      Beyinin Adı:
-                      <input
-                        type="text"
-                        maxLength={18}
-                        value={nameInput}
-                        onChange={(e) => setNameInput(e.target.value)}
-                        className="name-input"
-                        placeholder="Alptekin"
-                        autoFocus
-                      />
-                    </label>
-                    <div className="diff-picker">
-                      <span className="diff-label">Zorluk Seçimi:</span>
-                      <div className="diff-chips">
-                        {(['easy', 'normal', 'hard'] as DifficultyId[]).map((did) => {
-                          const d = DIFFICULTY_DEFS[did];
-                          return (
-                            <button
-                              key={did}
-                              type="button"
-                              className={`wager-chip ${difficultyInput === did ? 'active' : ''}`}
-                              onClick={() => {
-                                sound.playClick();
-                                setDifficultyInput(did);
-                              }}
-                            >
-                              {d.icon} {d.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <small className="diff-hint">{DIFFICULTY_DEFS[difficultyInput].summary}</small>
-                    </div>
-                    <div className="diff-picker">
-                      <span className="diff-label">Başlangıç Rehberi (Opsiyonel):</span>
-                      <div className="diff-chips">
-                        <button
-                          type="button"
-                          className={`wager-chip ${withTutorialInput ? 'active' : ''}`}
-                          onClick={() => {
-                            sound.playClick();
-                            setWithTutorialInput(true);
-                          }}
-                        >
-                          📖 Rehber Açık
-                        </button>
-                        <button
-                          type="button"
-                          className={`wager-chip ${!withTutorialInput ? 'active' : ''}`}
-                          onClick={() => {
-                            sound.playClick();
-                            setWithTutorialInput(false);
-                          }}
-                        >
-                          ⚡ Direkt Başla
-                        </button>
-                      </div>
-                      <small className="diff-hint">
-                        {withTutorialInput
-                          ? '5 adımlı kısa ipucu kartı çıkar; istediğin an kapatabilirsin.'
-                          : 'Rehber olmadan direkt oyuna girersin (Menü’den istediğin zaman açılabilir).'}
-                      </small>
-                    </div>
-                    <button type="submit" className="btn-primary full">
-                      Sefere Başla
-                    </button>
-                  </form>
-                );
-              }
-
-              if (!info) {
-                return (
-                  <button
-                    key={slotId}
-                    className="slot-card empty"
-                    onClick={() => {
-                      sound.playClick();
-                      setConfirmDelete(null);
-                      setNameInput(slotId === 1 ? 'Alptekin' : slotId === 2 ? 'Tuğrul' : 'Baybars');
-                      setDifficultyInput('normal');
-                      setCreatingSlot(slotId);
-                    }}
-                  >
-                    <div className="slot-empty-inner">
-                      <Plus size={18} />
-                      <div>
-                        <strong>Yuva {slotId} — Boş Kayıt Alanı</strong>
-                        <small>Dokunarak yeni bir sefer başlat</small>
-                      </div>
-                    </div>
-                  </button>
-                );
-              }
-
-              return (
-                <div key={slotId} className="slot-card filled">
-                  <div className="slot-top">
-                    <div>
-                      <div className="slot-title-row">
-                        <span className="slot-num">YUVA {slotId}</span>
-                        <strong>{info.playerName}</strong>
-                        <span className="slot-rank">{info.rankTitle}</span>
-                        {info.difficulty && info.difficulty !== 'normal' && (
-                          <span className="slot-rank">
-                            {DIFFICULTY_DEFS[info.difficulty].icon} {DIFFICULTY_DEFS[info.difficulty].label}
-                          </span>
-                        )}
-                      </div>
-                      <small className="slot-meta">
-                        Gün {info.day} {info.seasonIcon} • {info.locationName} • <AkceIcon size={12} /> {info.akce} • <SwordIcon size={12} /> {info.soldierCount}
-                      </small>
-                    </div>
-                    <span className="slot-time">
-                      {info.autoSaved ? 'Oto' : 'Kayıt'} • {formatSavedTime(info.savedAt)}
-                    </span>
-                  </div>
-
-                  <div className="slot-actions">
-                    <button
-                      className="btn-sm primary slot-play"
-                      onClick={() => {
-                        sound.playClick();
-                        onContinue(slotId);
-                      }}
-                    >
-                      <Play size={13} /> Oyna
-                    </button>
-
-                    {isConfirmingDel ? (
-                      <div className="del-confirm-row">
-                        <button
-                          className="btn-sm danger-solid"
-                          onClick={() => {
-                            sound.playClick();
-                            onDeleteSlot(slotId);
-                            setConfirmDelete(null);
-                          }}
-                        >
-                          Silmeyi Onayla
-                        </button>
-                        <button
-                          className="btn-sm secondary"
-                          onClick={() => setConfirmDelete(null)}
-                        >
-                          İptal
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        className="btn-sm secondary"
-                        onClick={() => {
-                          sound.playClick();
-                          setConfirmDelete(slotId);
-                        }}
-                        title="Bu kaydı sil"
-                      >
-                        <Trash2 size={13} /> Sil
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-
-            {/* Optional Supabase Cloud Save & Account Sync */}
-            <CloudSyncPanel
-              user={cloudUser}
-              syncing={cloudSyncing}
-              onSyncComplete={onCloudSynced}
-            />
-
-            {/* Portable Backup Restore Panel */}
-            <div className="backup-panel">
+          <div className="cover-bottom-dock">
+            {lastSlot ? (
               <button
-                type="button"
-                className="backup-toggle-btn"
+                className="btn-primary continue-btn cover-primary-btn"
                 onClick={() => {
-                  sound.playClick();
-                  setBackupOpen((v) => !v);
-                  setBackupMsg(null);
+                  sound.playSave();
+                  onContinue(lastSlot.slotId);
                 }}
               >
-                <Upload size={14} />
-                <span>Yedek Kodu / Dosya ile Kayıt Aktar</span>
-                <small>{backupOpen ? '▲' : '▼'}</small>
-              </button>
-
-              {backupOpen && (
-                <div className="backup-body">
-                  <div className="backup-slot-row">
-                    <span>Hedef Yuva:</span>
-                    {([1, 2, 3] as SaveSlotId[]).map((sid) => (
-                      <button
-                        key={sid}
-                        type="button"
-                        className={`wager-chip ${importSlot === sid ? 'active' : ''}`}
-                        onClick={() => {
-                          sound.playClick();
-                          setImportSlot(sid);
-                        }}
-                      >
-                        Yuva {sid}
-                      </button>
-                    ))}
-                  </div>
-                  <textarea
-                    className="backup-textarea"
-                    rows={2}
-                    placeholder="UCBEYI1:... yedek kodunu buraya yapıştır"
-                    value={importText}
-                    onChange={(e) => setImportText(e.target.value)}
-                  />
-                  <div className="promo-row">
-                    <button type="button" className="btn-sm primary" onClick={handleImportCode}>
-                      <Upload size={12} /> Kodu Yükle
-                    </button>
-                    <label className="btn-sm secondary file-upload-label">
-                      <Download size={12} /> Dosyadan Seç
-                      <input type="file" accept=".json,.txt" onChange={handleImportFile} hidden />
-                    </label>
-                  </div>
-                  {backupMsg && (
-                    <small className={`backup-msg ${backupMsg.tone}`}>{backupMsg.text}</small>
-                  )}
+                <span className="cover-play-badge">
+                  <Play size={16} fill="currentColor" />
+                </span>
+                <div className="cont-text">
+                  <strong>Devam Et — {lastSlot.playerName}</strong>
+                  <small>
+                    {lastSlot.rankTitle} • Gün {lastSlot.day} {lastSlot.seasonIcon} • {lastSlot.locationName}
+                  </small>
                 </div>
-              )}
+              </button>
+            ) : (
+              <button
+                className="btn-primary continue-btn cover-primary-btn"
+                onClick={() => openNewCampaignInSlot(1)}
+              >
+                <span className="cover-play-badge">
+                  <Swords size={17} />
+                </span>
+                <div className="cont-text">
+                  <strong>Yeni Sefer Başlat</strong>
+                  <small>Anadolu sınır boyunda kendi destanını yaz</small>
+                </div>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="cover-secondary-btn"
+              onClick={() => {
+                sound.playClick();
+                setCreatingSlot(null);
+                setConfirmDelete(null);
+                setSlotsModalOpen(true);
+              }}
+            >
+              <FolderOpen size={16} />
+              <span>Kayıt Yuvaları &amp; Yeni Sefer</span>
+              <small className="cover-pill-count">{filledSlotCount}/3</small>
+            </button>
+
+            <div className="cover-utility-row">
+              <button
+                type="button"
+                className={`cover-utility-btn ${cloudUser ? 'connected' : ''}`}
+                onClick={() => {
+                  sound.playClick();
+                  setBackupMsg(null);
+                  setCloudModalOpen(true);
+                }}
+              >
+                {cloudUser ? <span className="cloud-status-dot" /> : <Cloud size={14} />}
+                <span>{cloudUser ? 'Bulut Bağlı' : 'Bulut & Yedek'}</span>
+              </button>
+              <button
+                type="button"
+                className="cover-utility-btn"
+                onClick={() => {
+                  sound.playClick();
+                  setMixerOpen((v) => !v);
+                }}
+              >
+                <SlidersHorizontal size={14} />
+                <span>Ses Ayarları</span>
+              </button>
             </div>
 
-            <div className="legal-footer-links">
+            <div className="legal-footer-links cover-legal-footer">
+              <span>v{APP_VERSION}</span>
+              <span>•</span>
               <a href="./privacy.html" target="_blank" rel="noopener noreferrer">
                 Gizlilik Politikası
               </a>
@@ -529,6 +353,302 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Clean Save Slots & New Campaign Modal */}
+        {slotsModalOpen && (
+          <div className="modal-backdrop" onClick={() => setSlotsModalOpen(false)}>
+            <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
+              <div className="sheet-header">
+                <div>
+                  <div className="eyebrow">SEFER KAYITLARI • OTOMATİK KAYIT</div>
+                  <h2>Kayıt Yuvaları (3 Yuva)</h2>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn-sm"
+                  onClick={() => {
+                    sound.playClick();
+                    setSlotsModalOpen(false);
+                  }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="slots-section">
+                {([1, 2, 3] as SaveSlotId[]).map((slotId) => {
+                  const info = slots[slotId];
+                  const isCreating = creatingSlot === slotId;
+                  const isConfirmingDel = confirmDelete === slotId;
+
+                  if (isCreating) {
+                    return (
+                      <form key={slotId} className="slot-card creating" onSubmit={handleConfirmNew}>
+                        <div className="slot-top">
+                          <strong>Yuva {slotId} — Yeni Sefer</strong>
+                          <button
+                            type="button"
+                            className="icon-btn-xs"
+                            onClick={() => setCreatingSlot(null)}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                        <label className="name-label">
+                          Beyinin Adı:
+                          <input
+                            type="text"
+                            maxLength={18}
+                            value={nameInput}
+                            onChange={(e) => setNameInput(e.target.value)}
+                            className="name-input"
+                            placeholder="Alptekin"
+                            autoFocus
+                          />
+                        </label>
+                        <div className="diff-picker">
+                          <span className="diff-label">Zorluk Seçimi:</span>
+                          <div className="diff-chips">
+                            {(['easy', 'normal', 'hard'] as DifficultyId[]).map((did) => {
+                              const d = DIFFICULTY_DEFS[did];
+                              return (
+                                <button
+                                  key={did}
+                                  type="button"
+                                  className={`wager-chip ${difficultyInput === did ? 'active' : ''}`}
+                                  onClick={() => {
+                                    sound.playClick();
+                                    setDifficultyInput(did);
+                                  }}
+                                >
+                                  {d.icon} {d.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <small className="diff-hint">{DIFFICULTY_DEFS[difficultyInput].summary}</small>
+                        </div>
+                        <div className="diff-picker">
+                          <span className="diff-label">Başlangıç Rehberi (Opsiyonel):</span>
+                          <div className="diff-chips">
+                            <button
+                              type="button"
+                              className={`wager-chip ${withTutorialInput ? 'active' : ''}`}
+                              onClick={() => {
+                                sound.playClick();
+                                setWithTutorialInput(true);
+                              }}
+                            >
+                              📖 Rehber Açık
+                            </button>
+                            <button
+                              type="button"
+                              className={`wager-chip ${!withTutorialInput ? 'active' : ''}`}
+                              onClick={() => {
+                                sound.playClick();
+                                setWithTutorialInput(false);
+                              }}
+                            >
+                              ⚡ Direkt Başla
+                            </button>
+                          </div>
+                          <small className="diff-hint">
+                            {withTutorialInput
+                              ? '5 adımlı kısa ipucu kartı çıkar; istediğin an kapatabilirsin.'
+                              : 'Rehber olmadan direkt oyuna girersin (Menü’den istediğin zaman açılabilir).'}
+                          </small>
+                        </div>
+                        <button type="submit" className="btn-primary full">
+                          Sefere Başla
+                        </button>
+                      </form>
+                    );
+                  }
+
+                  if (!info) {
+                    return (
+                      <button
+                        key={slotId}
+                        type="button"
+                        className="slot-card empty"
+                        onClick={() => openNewCampaignInSlot(slotId)}
+                      >
+                        <div className="slot-empty-inner">
+                          <Plus size={18} />
+                          <div>
+                            <strong>Yuva {slotId} — Boş Kayıt Alanı</strong>
+                            <small>Dokunarak yeni bir sefer başlat</small>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  }
+
+                  return (
+                    <div key={slotId} className="slot-card filled">
+                      <div className="slot-top">
+                        <div>
+                          <div className="slot-title-row">
+                            <span className="slot-num">YUVA {slotId}</span>
+                            <strong>{info.playerName}</strong>
+                            <span className="slot-rank">{info.rankTitle}</span>
+                            {info.difficulty && info.difficulty !== 'normal' && (
+                              <span className="slot-rank">
+                                {DIFFICULTY_DEFS[info.difficulty].icon} {DIFFICULTY_DEFS[info.difficulty].label}
+                              </span>
+                            )}
+                          </div>
+                          <small className="slot-meta">
+                            Gün {info.day} {info.seasonIcon} • {info.locationName} • <AkceIcon size={12} /> {info.akce} • <SwordIcon size={12} /> {info.soldierCount}
+                          </small>
+                        </div>
+                        <span className="slot-time">
+                          {info.autoSaved ? 'Oto' : 'Kayıt'} • {formatSavedTime(info.savedAt)}
+                        </span>
+                      </div>
+
+                      <div className="slot-actions">
+                        <button
+                          type="button"
+                          className="btn-sm primary slot-play"
+                          onClick={() => {
+                            sound.playClick();
+                            setSlotsModalOpen(false);
+                            onContinue(slotId);
+                          }}
+                        >
+                          <Play size={13} /> Oyna
+                        </button>
+
+                        {isConfirmingDel ? (
+                          <div className="del-confirm-row">
+                            <button
+                              type="button"
+                              className="btn-sm danger-solid"
+                              onClick={() => {
+                                sound.playClick();
+                                onDeleteSlot(slotId);
+                                setConfirmDelete(null);
+                              }}
+                            >
+                              Silmeyi Onayla
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-sm secondary"
+                              onClick={() => setConfirmDelete(null)}
+                            >
+                              İptal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn-sm secondary"
+                            onClick={() => {
+                              sound.playClick();
+                              setConfirmDelete(slotId);
+                            }}
+                            title="Bu kaydı sil"
+                          >
+                            <Trash2 size={13} /> Sil
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Clean Cloud Sync & Portable Backup Modal */}
+        {cloudModalOpen && (
+          <div className="modal-backdrop" onClick={() => setCloudModalOpen(false)}>
+            <div className="sheet-card" onClick={(e) => e.stopPropagation()}>
+              <div className="sheet-header">
+                <div>
+                  <div className="eyebrow">CİHAZLAR ARASI EŞİTLEME</div>
+                  <h2>Bulut Kayıt &amp; Yedek</h2>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn-sm"
+                  onClick={() => {
+                    sound.playClick();
+                    setCloudModalOpen(false);
+                  }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <CloudSyncPanel
+                user={cloudUser}
+                syncing={cloudSyncing}
+                defaultOpen
+                onSyncComplete={onCloudSynced}
+              />
+
+              <div className="backup-panel">
+                <button
+                  type="button"
+                  className="backup-toggle-btn"
+                  onClick={() => {
+                    sound.playClick();
+                    setBackupOpen((v) => !v);
+                    setBackupMsg(null);
+                  }}
+                >
+                  <Upload size={14} />
+                  <span>Yedek Kodu / Dosya ile Kayıt Aktar</span>
+                  <small>{backupOpen ? '▲' : '▼'}</small>
+                </button>
+
+                {backupOpen && (
+                  <div className="backup-body">
+                    <div className="backup-slot-row">
+                      <span>Hedef Yuva:</span>
+                      {([1, 2, 3] as SaveSlotId[]).map((sid) => (
+                        <button
+                          key={sid}
+                          type="button"
+                          className={`wager-chip ${importSlot === sid ? 'active' : ''}`}
+                          onClick={() => {
+                            sound.playClick();
+                            setImportSlot(sid);
+                          }}
+                        >
+                          Yuva {sid}
+                        </button>
+                      ))}
+                    </div>
+                    <textarea
+                      className="backup-textarea"
+                      rows={2}
+                      placeholder="UCBEYI1:... yedek kodunu buraya yapıştır"
+                      value={importText}
+                      onChange={(e) => setImportText(e.target.value)}
+                    />
+                    <div className="promo-row">
+                      <button type="button" className="btn-sm primary" onClick={handleImportCode}>
+                        <Upload size={12} /> Kodu Yükle
+                      </button>
+                      <label className="btn-sm secondary file-upload-label">
+                        <Download size={12} /> Dosyadan Seç
+                        <input type="file" accept=".json,.txt" onChange={handleImportFile} hidden />
+                      </label>
+                    </div>
+                    {backupMsg && (
+                      <small className={`backup-msg ${backupMsg.tone}`}>{backupMsg.text}</small>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

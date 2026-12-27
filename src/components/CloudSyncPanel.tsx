@@ -15,6 +15,7 @@ interface CloudSyncPanelProps {
   user: User | null;
   syncing: boolean;
   compact?: boolean;
+  defaultOpen?: boolean;
   onSyncComplete: (slots: Record<SaveSlotId, SaveSlotSummary | null>, message: string) => void;
   onSignedOut?: () => void;
 }
@@ -23,10 +24,11 @@ export const CloudSyncPanel: React.FC<CloudSyncPanelProps> = ({
   user,
   syncing: externalSyncing,
   compact = false,
+  defaultOpen = false,
   onSyncComplete,
   onSignedOut,
 }) => {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
