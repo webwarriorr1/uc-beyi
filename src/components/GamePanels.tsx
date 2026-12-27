@@ -222,15 +222,7 @@ export const DivanDecisionModal: React.FC<{
 }> = ({ decision, onClose }) => {
   const isAdverse = !!decision.isAdverse;
   useEffect(() => {
-    if (isAdverse) {
-      sound.playDefeat();
-    } else {
-      sound.playBuildComplete();
-      const timer = window.setTimeout(() => {
-        sound.playVictory();
-      }, 220);
-      return () => window.clearTimeout(timer);
-    }
+    sound.playDivanSeal(isAdverse);
   }, [decision.id, isAdverse]);
 
   return (
@@ -2002,7 +1994,14 @@ export const SmithySheet: React.FC<{
   onOpenOba?: () => void;
   onClose: () => void;
 }> = ({ state, onForgeUpgrade, onOpenOba, onClose }) => {
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [forgeAnim, setForgeAnim] = useState<{
+    slot: 'weapon' | 'armor' | 'helmet';
+    itemName: string;
+    fromLv: number;
+    toLv: number;
+    gainText: string;
+    key: number;
+  } | null>(null);
   const demirciLv = state.buildings.demirci || 0;
   const maxForgeLv = getMaxForgeLevel(demirciLv);
 
@@ -2036,7 +2035,6 @@ export const SmithySheet: React.FC<{
         <div className="sheet-treasury-strip">
           <span><AkceIcon size={13} /> Akçe: <strong>{state.akce}</strong></span>
           <span><DemirIcon size={13} /> Demir: <strong>{state.demir}</strong></span>
-          <span><KeresteIcon size={13} /> Kereste: <strong>{state.kereste}</strong></span>
         </div>
 
         <div className="smithy-cap-bar">
@@ -2053,10 +2051,19 @@ export const SmithySheet: React.FC<{
         </div>
 
         <div className="info-note" style={{ fontSize: 11 }}>
-          ⚒️ Artı (+) basma yalnızca <strong>Demirci Ocağı</strong>’nda yapılır. Demirci binasını yükselttikçe ulaşabileceğin azami seviye artar: <strong>Sv.1 → +2</strong> • <strong>Sv.2 → +4</strong> • <strong>Sv.3 → +6</strong>.
+          ⚒️ Artı (+) basma yalnızca <strong>Demirci Ocağı</strong>’nda <strong>Akçe + Demir</strong> ile yapılır. Demirci binası yükseldikçe sınır artar: <strong>Sv.1 → +2</strong> • <strong>Sv.2 → +4</strong> • <strong>Sv.3 → +6</strong>.
         </div>
 
-        {feedback && <div className="res-highlight good feedback-pop">{feedback}</div>}
+        {forgeAnim && (
+          <div key={forgeAnim.key} className="forge-burst-banner">
+            <span className="forge-hammer-anim">🔨</span>
+            <div className="forge-burst-text">
+              <strong>✨ {forgeAnim.itemName} +{forgeAnim.fromLv} → +{forgeAnim.toLv} DÖVÜLDÜ!</strong>
+              <small>Örste çelik su verildi • {forgeAnim.gainText} güç eklendi</small>
+            </div>
+            <span className="forge-spark-badge">+{forgeAnim.toLv}</span>
+          </div>
+        )}
 
         <div className="scroll-list">
           {demirciLv === 0 ? (
@@ -2106,11 +2113,14 @@ export const SmithySheet: React.FC<{
               const canAfford =
                 !!cost &&
                 state.akce >= cost.akce &&
-                state.demir >= cost.demir &&
-                state.kereste >= cost.kereste;
+                state.demir >= cost.demir;
+              const isJustForged = forgeAnim?.slot === key;
 
               return (
-                <div key={key} className={`item-card rarity-${it.rarity}`}>
+                <div
+                  key={key}
+                  className={`item-card rarity-${it.rarity} ${isJustForged ? 'smithy-forged-flash' : ''}`}
+                >
                   <div className="item-head">
                     <div>
                       <div className="eq-title-row">
@@ -2126,7 +2136,7 @@ export const SmithySheet: React.FC<{
                         {label} • Mevcut: <strong>+{it.atkBonus}⚔ +{it.defBonus}🛡</strong> • Geliştirme: <strong>+{curPlus} / +{maxForgeLv}</strong>
                       </small>
                     </div>
-                    <span className="lv-pill">+{curPlus}</span>
+                    <span className={`lv-pill ${isJustForged ? 'forge-lv-pop' : ''}`}>+{curPlus}</span>
                   </div>
 
                   {cost ? (
@@ -2134,15 +2144,26 @@ export const SmithySheet: React.FC<{
                       <div className="cost-row">
                         <span className={state.akce < cost.akce ? 'lack' : ''}>🪙 {cost.akce}</span>
                         <span className={state.demir < cost.demir ? 'lack' : ''}>⛓️ {cost.demir}</span>
-                        <span className={state.kereste < cost.kereste ? 'lack' : ''}>🪵 {cost.kereste}</span>
                         <span className="pos">({gainText})</span>
                       </div>
                       <button
                         className="btn-sm primary"
                         disabled={!canAfford}
                         onClick={() => {
+                          const cleanName = it.name.replace(/\s+\+\d+$/, '');
+                          const animKey = Date.now() + Math.random();
                           onForgeUpgrade(key);
-                          setFeedback(`⚒️ ${it.name.replace(/\s+\+\d+$/, '')} +${curPlus + 1} seviyesine dövüldü (${gainText})!`);
+                          setForgeAnim({
+                            slot: key,
+                            itemName: cleanName,
+                            fromLv: curPlus,
+                            toLv: curPlus + 1,
+                            gainText,
+                            key: animKey,
+                          });
+                          window.setTimeout(() => {
+                            setForgeAnim((cur) => (cur?.key === animKey ? null : cur));
+                          }, 2200);
                         }}
                       >
                         ⚒️ +{curPlus + 1} Bas
@@ -3611,6 +3632,28 @@ export const RecruitSheet: React.FC<{
             )}
           </span>
         </div>
+
+        {/* Live Army Class Composition Breakdown while Recruiting */}
+        {(() => {
+          const heroMounted = getRankDef(state.rank).mapMounted || !!state.equipped.mount;
+          let infCount = 0;
+          let arcCount = 0;
+          let cavCount = 0;
+          for (const s of state.soldiers) {
+            if (s.isNonCombatant) continue;
+            const kind = getUnitTypeMeta(s.role, s.isHero, heroMounted).kind;
+            if (kind === 'archer') arcCount += 1;
+            else if (kind === 'cavalry') cavCount += 1;
+            else infCount += 1;
+          }
+          return (
+            <div className="recruit-class-strip">
+              <span><SwordIcon size={12} /> Piyade: <strong>{infCount}</strong></span>
+              <span><BowIcon size={12} /> Okçu: <strong>{arcCount}</strong></span>
+              <span><HorseIcon size={12} /> Süvari: <strong>{cavCount}</strong></span>
+            </div>
+          );
+        })()}
 
         {recruitQuota.onCooldown && (
           <div className="res-highlight warn" style={{ fontSize: 11.5, marginBottom: 4 }}>

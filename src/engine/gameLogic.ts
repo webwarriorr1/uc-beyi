@@ -4821,13 +4821,14 @@ export function getForgeCost(
 ): { akce: number; demir: number; kereste: number } | null {
   const maxLv = getMaxForgeLevel(demirciLevel);
   if (currentUpgradeLevel >= maxLv || currentUpgradeLevel >= 6) return null;
+  // Balanced Akçe-heavy + light Demir cost scaling per (+) level (zero Kereste required!)
   const table: { akce: number; demir: number; kereste: number }[] = [
-    { akce: 55, demir: 2, kereste: 2 },   // 0 -> +1 (Demirci Sv.1)
-    { akce: 115, demir: 4, kereste: 3 },  // +1 -> +2 (Demirci Sv.1)
-    { akce: 210, demir: 7, kereste: 5 },  // +2 -> +3 (Demirci Sv.2)
-    { akce: 340, demir: 11, kereste: 7 }, // +3 -> +4 (Demirci Sv.2)
-    { akce: 520, demir: 16, kereste: 10 }, // +4 -> +5 (Demirci Sv.3)
-    { akce: 760, demir: 22, kereste: 14 }, // +5 -> +6 (Demirci Sv.3)
+    { akce: 85, demir: 1, kereste: 0 },  // 0 -> +1 (Demirci Sv.1)
+    { akce: 165, demir: 2, kereste: 0 }, // +1 -> +2 (Demirci Sv.1)
+    { akce: 275, demir: 3, kereste: 0 }, // +2 -> +3 (Demirci Sv.2)
+    { akce: 420, demir: 4, kereste: 0 }, // +3 -> +4 (Demirci Sv.2)
+    { akce: 610, demir: 5, kereste: 0 }, // +4 -> +5 (Demirci Sv.3)
+    { akce: 860, demir: 7, kereste: 0 }, // +5 -> +6 (Demirci Sv.3)
   ];
   return table[currentUpgradeLevel] || null;
 }

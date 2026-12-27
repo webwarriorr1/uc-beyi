@@ -2862,6 +2862,52 @@ class SoundEngine {
     addFrameDrum(pcm, 0.34, 'kos', 0.38);
     this.playSnippet(pcm, 0.52);
   }
+
+  /** Crisp blacksmith double hammer-on-anvil ring + hot steel temper glow for + upgrades */
+  playAnvilForge() {
+    if (this.isSfxSilent) return;
+    const pcm = new Float32Array(Math.floor(1.05 * SR));
+    addDistantAnvil(pcm, 0.0, 0.52);
+    addFrameDrum(pcm, 0.0, 'tek', 0.24);
+    addDistantAnvil(pcm, 0.22, 0.68);
+    addFrameDrum(pcm, 0.22, 'dum', 0.28);
+    // Warm tempered steel shimmer chord
+    addPluck(pcm, 0.36, 293.66, 0.55, 0.22, 0.65, 0.996);
+    addPluck(pcm, 0.44, 440.0, 0.55, 0.25, 0.7, 0.9965);
+    applyWrapReverb(pcm, 0.22);
+    this.playSnippet(pcm, 0.62);
+    // Crisp high-frequency quench hiss
+    this.foleyImpulse(0.32, 0.24, 'bandpass', 4200, 1.3, 0.14, 1800);
+  }
+
+  /** Stately, dignified Bey Otağı wax-seal thump + royal Kopuz/Ney chord (NOT a quest jingle!) */
+  playDivanSeal(isAdverse = false) {
+    if (this.isSfxSilent) return;
+    const pcm = new Float32Array(Math.floor(1.15 * SR));
+    // Heavy wax seal stamp onto parchment table
+    addFrameDrum(pcm, 0.0, 'kos', 0.48);
+    addFrameDrum(pcm, 0.02, 'dum', 0.32);
+    if (isAdverse) {
+      // Solemn low brass horn + minor Kopuz drone for adverse council outcomes
+      addWarHorn(pcm, 0.1, 130.81, 0.88, 0.34);
+      addPluck(pcm, 0.14, 146.83, 0.8, 0.28, 0.38, 0.996);
+      addPluck(pcm, 0.24, 155.56, 0.75, 0.26, 0.36, 0.996);
+    } else {
+      // Dignified, warm Anatolian Beylik court fifth chord (D3 + A3 + subtle Ney breath)
+      addPluck(pcm, 0.08, 146.83, 0.92, 0.34, 0.46, 0.9965);
+      addPluck(pcm, 0.18, 220.0, 0.88, 0.34, 0.48, 0.9965);
+      addFluteNote(pcm, 0.14, 293.66, 0.82, 0.2, 'ney');
+    }
+    applyWrapReverb(pcm, 0.32);
+    this.playSnippet(pcm, 0.52);
+  }
+
+  /** Joyful battlefield army cheer + triumphant horn burst right when the last enemy falls! */
+  playVictoryCheer() {
+    if (this.isSfxSilent) return;
+    this.tryPlaySampleSlice('crowdRoar', 0.2, 2.2, 0.44, 0, 0.98, 1.04, 0.18);
+    this.tryPlaySampleSlice('warHorn', 0.0, 1.9, 0.38, 0, 1.02, 1.05, 0.1);
+  }
 }
 
 export const sound = new SoundEngine();

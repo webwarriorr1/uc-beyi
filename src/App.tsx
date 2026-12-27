@@ -2709,7 +2709,7 @@ export function App() {
           <SmithySheet
             state={state}
             onForgeUpgrade={(slot) => {
-              sound.playBuild();
+              sound.playAnvilForge();
               setState((s) => forgeUpgradeEquipped(s, slot));
             }}
             onOpenOba={() => setSheet('oba')}

@@ -4638,7 +4638,10 @@ button:disabled {
 }
 
 .battle-ending-overlay.win {
-  background: radial-gradient(circle at center, rgba(245, 158, 11, 0.28), rgba(10, 8, 6, 0.72));
+  align-items: flex-start;
+  padding-top: 14px;
+  backdrop-filter: none;
+  background: linear-gradient(180deg, rgba(16, 10, 5, 0.56) 0%, rgba(245, 158, 11, 0.14) 55%, rgba(10, 8, 6, 0.04) 100%);
 }
 
 .battle-ending-overlay.lose {
@@ -5687,4 +5690,156 @@ button:disabled {
   border: 1px solid rgba(251, 191, 36, 0.4);
   color: #fde68a;
   vertical-align: middle;
+}
+
+/* ================= DEMİRCİ ARTI BASMA ANİMASYONU, RECRUIT SINIF ŞERİDİ & KALE AŞAMA BRİFİNGİ ================= */
+.forge-burst-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(120, 53, 15, 0.88) 0%, rgba(56, 28, 12, 0.95) 100%);
+  border: 1.5px solid #fde047;
+  box-shadow: 0 6px 22px rgba(245, 158, 11, 0.34), inset 0 1px 0 rgba(254, 240, 138, 0.35);
+  animation: forgePopIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.forge-hammer-anim {
+  font-size: 22px;
+  display: inline-block;
+  transform-origin: bottom right;
+  animation: hammerStrike 0.42s ease-in-out 2;
+}
+
+.forge-burst-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.forge-burst-text strong {
+  display: block;
+  font-size: 12px;
+  color: #fef08a;
+}
+
+.forge-burst-text small {
+  display: block;
+  font-size: 10.5px;
+  color: #fde68a;
+  opacity: 0.9;
+}
+
+.forge-spark-badge {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 30% 30%, #fef08a, #d97706);
+  color: #1c1208;
+  font-weight: 900;
+  font-size: 12.5px;
+  box-shadow: 0 0 14px rgba(253, 224, 71, 0.65);
+}
+
+.smithy-forged-flash {
+  border-color: #fde047 !important;
+  box-shadow: 0 0 24px rgba(251, 191, 36, 0.45), inset 0 0 16px rgba(254, 240, 138, 0.22) !important;
+  animation: forgeCardGlow 0.9s ease both;
+}
+
+.forge-lv-pop {
+  background: linear-gradient(135deg, #f59e0b, #fde047) !important;
+  color: #1c1208 !important;
+  font-weight: 900 !important;
+  transform: scale(1.12);
+}
+
+@keyframes hammerStrike {
+  0% { transform: rotate(0deg); }
+  35% { transform: rotate(-34deg) scale(1.1); }
+  65% { transform: rotate(16deg) scale(1.16); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes forgePopIn {
+  0% { opacity: 0; transform: scale(0.92) translateY(-4px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes forgeCardGlow {
+  0% { filter: brightness(1.45); }
+  100% { filter: brightness(1); }
+}
+
+.recruit-class-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(24, 18, 13, 0.85);
+  border: 1px solid rgba(212, 175, 114, 0.28);
+  font-size: 11.5px;
+  color: #e7dcc8;
+}
+
+.recruit-class-strip span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.recruit-class-strip strong {
+  color: #fde68a;
+}
+
+.stage-commander-brief {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(46, 31, 18, 0.92) 0%, rgba(22, 15, 10, 0.96) 100%);
+  border: 1.5px solid rgba(234, 179, 8, 0.52);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.stage-cmd-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1.5px solid #fbbf24;
+  flex-shrink: 0;
+}
+
+.stage-cmd-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.stage-cmd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.stage-cmd-head strong {
+  font-size: 12.5px;
+  color: #fef08a;
+}
+
+.stage-cmd-head span {
+  font-size: 10px;
+  color: #d6c5ab;
+}
+
+.stage-cmd-body p {
+  margin: 0;
+  font-size: 11.5px;
+  color: #f5ebe0;
+  line-height: 1.42;
+  font-style: italic;
 }

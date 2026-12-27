@@ -384,6 +384,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     royal: 0,
   });
   const finishedRef = useRef(false);
+  const celebratingRef = useRef(false);
+  const celebrationTimerRef = useRef(0);
 
   const battlePaceHpRef = useRef(1.0);
   const battlePaceCdRef = useRef(1.0);
@@ -1029,6 +1031,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     ambushBurstRef.current = 0;
     setAmbushActive(0);
     elapsedRef.current = 0;
+    celebratingRef.current = false;
+    celebrationTimerRef.current = 0;
     setElapsedSec(0);
     enemyPhaseRef.current = isFortress ? 'kalkan' : 'duzen';
     setEnemyPhase(isFortress ? 'kalkan' : 'duzen');
@@ -2194,23 +2198,68 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             sound.fadeOutMusic(0.55);
             sound.playSiegeImpact();
             const finalStats = buildCombatStats(win ? 'victory' : 'defeat');
+            if (win) {
+              celebratingRef.current = true;
+              celebrationTimerRef.current = 2.15;
+              sound.playVictoryCheer();
+              const cheerQuotes = ['YAŞA BEYİM!', 'ZAFER BİZİMDİR!', 'ALLAH ALLAH!', 'SANCAK YÜKSELDİ!'];
+              fightersRef.current
+                .filter((f) => f.side !== 'enemy' && f.hp > 0)
+                .slice(0, 6)
+                .forEach((f, idx) => {
+                  floatsRef.current.push({
+                    x: f.x,
+                    y: f.y - 0.08,
+                    text: cheerQuotes[idx % cheerQuotes.length],
+                    color: '#fde047',
+                    life: 1.55,
+                  });
+                });
+            }
             setEndingOverlay({
               win,
-              title: win ? '🏆 ZAFER KAZANILDI!' : '💀 SAF KIRILDI...',
+              title: win ? '👑 ZAFER BİZİMDİR!' : '💀 SAF KIRILDI...',
               sub: win
-                ? 'Meydan temizlendi — savaş raporu hazırlanıyor...'
+                ? 'Alplerin meydanda zaferi kutluyor — savaş raporu açılıyor...'
                 : 'Birlik çekiliyor — savaş raporu hazırlanıyor...',
             });
             setTimeout(() => {
+              celebratingRef.current = false;
               onFinish(
                 win ? 'victory' : 'defeat',
                 selectedAlly,
                 pHp / Math.max(1, initMaxPlayerHpRef.current),
                 finalStats
               );
-            }, 1350);
+            }, win ? 2150 : 1350);
           }
         }
+      } else if (celebratingRef.current) {
+        // Live Battlefield Victory Celebration: surviving troops cheer, raise blades & golden sparks erupt!
+        celebrationTimerRef.current = Math.max(0, celebrationTimerRef.current - dt);
+        for (const f of fightersRef.current) {
+          if (f.side !== 'enemy' && f.hp > 0) {
+            f.walkPhase += dt * 11;
+            f.attackSwing = 0.45 + Math.abs(Math.sin(now * 0.011 + f.id)) * 0.42;
+            if (Math.random() < 0.14) {
+              sparksRef.current.push({
+                x: f.x + (Math.random() - 0.5) * 0.05,
+                y: f.y - 0.04,
+                vx: (Math.random() - 0.5) * 0.05,
+                vy: -0.09 - Math.random() * 0.08,
+                life: 0.75,
+                color: Math.random() < 0.55 ? '#fde047' : '#fb923c',
+                size: 2.2 + Math.random() * 2.2,
+              });
+            }
+          }
+        }
+        sparksRef.current = sparksRef.current
+          .map((s) => ({ ...s, x: s.x + s.vx * dt, y: s.y + s.vy * dt, vy: s.vy + 0.08 * dt, life: s.life - dt }))
+          .filter((s) => s.life > 0);
+        floatsRef.current = floatsRef.current
+          .map((fl) => ({ ...fl, y: fl.y - dt * 0.045, life: fl.life - dt }))
+          .filter((fl) => fl.life > 0);
       }
 
       /* ================= DRAW CINEMATIC BATTLEFIELD ================= */
@@ -2486,13 +2535,29 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       );
       const sorted = [...fightersRef.current].filter((f) => f.hp > 0).sort((a, b) => a.y - b.y);
       for (const f of sorted) {
+        const isPlayerHero = f.isHero && f.side === 'player';
+        const isEnemyLeader = f.isHero && f.side === 'enemy';
         const fx = f.x * w;
-        const fy = groundTop + f.y * groundH;
-        const tierVisualScale = f.isHero ? 1.24 : f.side === 'player' ? (f.tier === 3 ? 1.08 : f.tier === 2 ? 0.99 : 0.89) : 0.96;
+        const cheerBounce =
+          celebratingRef.current && f.side !== 'enemy'
+            ? Math.abs(Math.sin(now * 0.013 + f.id * 1.7)) * 7
+            : 0;
+        const fy = groundTop + f.y * groundH - cheerBounce;
+        const tierVisualScale = isPlayerHero
+          ? 1.24
+          : isEnemyLeader
+            ? 1.18
+            : f.side === 'player'
+              ? f.tier === 3
+                ? 1.08
+                : f.tier === 2
+                  ? 0.99
+                  : 0.89
+              : 0.96;
         const scale = (0.76 + f.y * 0.34) * tierVisualScale;
 
-        // Unmistakable golden royal command halo under the Player Bey (instant visibility in big battles!)
-        if (f.isHero) {
+        // Unmistakable golden royal command halo ONLY under the Player Bey (never enemy leaders!)
+        if (isPlayerHero) {
           const heroPulse = 0.78 + Math.sin(now * 0.0055) * 0.22;
           ctx.save();
           const hg = ctx.createRadialGradient(fx, fy + 2 * scale, 2, fx, fy + 2 * scale, (f.mounted ? 26 : 18) * scale);
@@ -2568,12 +2633,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           facing: f.side === 'enemy' ? -1 : 1,
           mounted: f.mounted,
           ranged: f.ranged,
-          isHero: f.isHero,
+          isHero: isPlayerHero,
           isCompanion: f.isCompanion,
           isEnemy: f.side === 'enemy',
           unitTier: f.tier,
           variantSeed: f.variantSeed ?? f.id,
-          visualProfile: f.isHero ? heroVisualProfile : undefined,
+          visualProfile: isPlayerHero ? heroVisualProfile : undefined,
           primaryColor: f.color,
           trimColor:
             f.side === 'enemy'
@@ -2593,12 +2658,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         });
         if (needsRimLight) ctx.restore();
 
-        const bw = f.isHero ? 30 : f.side === 'player' && f.tier >= 3 ? 21 : 18;
+        const bw = isPlayerHero ? 30 : isEnemyLeader ? 26 : f.side === 'player' && f.tier >= 3 ? 21 : 18;
         const hpR = f.hp / f.maxHp;
         const barTopY = fy - (f.mounted ? 45 : 37) * scale;
         ctx.fillStyle = 'rgba(0,0,0,0.72)';
-        ctx.fillRect(fx - bw / 2, barTopY, bw, f.isHero ? 4.2 : 3.2);
-        ctx.fillStyle = f.isHero
+        ctx.fillRect(fx - bw / 2, barTopY, bw, isPlayerHero || isEnemyLeader ? 4.2 : 3.2);
+        ctx.fillStyle = isPlayerHero
           ? '#fbbf24'
           : f.side === 'enemy'
             ? '#ef4444'
@@ -2607,10 +2672,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
               : f.side === 'ally'
                 ? '#34d399'
                 : '#4ade80';
-        ctx.fillRect(fx - bw / 2, barTopY, bw * hpR, f.isHero ? 4.2 : 3.2);
+        ctx.fillRect(fx - bw / 2, barTopY, bw * hpR, isPlayerHero || isEnemyLeader ? 4.2 : 3.2);
 
-        if (f.isHero) {
-          // Gold-framed Hero HP bar + crisp crown marker so the player ALWAYS spots themselves instantly!
+        if (isPlayerHero) {
+          // Gold-framed Hero HP bar + crisp crown marker ONLY on the player Bey!
           ctx.strokeStyle = '#fde047';
           ctx.lineWidth = 1;
           ctx.strokeRect(fx - bw / 2 - 0.5, barTopY - 0.5, bw + 1, 5.2);
@@ -2625,6 +2690,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           ctx.stroke();
           ctx.fillStyle = '#fde047';
           ctx.fillText('👑 SEN', fx, barTopY - 5);
+        } else if (isEnemyLeader) {
+          // Distinct crimson boss badge on Enemy Commander (never "SEN"!)
+          ctx.font = '800 8.5px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = 'rgba(24, 8, 8, 0.84)';
+          ctx.beginPath();
+          ctx.roundRect(fx - 20, barTopY - 13.5, 40, 11.5, 999);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(248, 113, 113, 0.72)';
+          ctx.lineWidth = 0.9;
+          ctx.stroke();
+          ctx.fillStyle = '#fecaca';
+          ctx.fillText('☠️ LİDER', fx, barTopY - 4.8);
         } else if (f.side === 'player' && f.tier >= 2) {
           // Crisp Rank Insignia pips above promoted player units so Tier II & Tier III veterans stand out!
           ctx.fillStyle = f.tier >= 3 ? '#fde047' : '#e2e8f0';
@@ -3015,6 +3093,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     const nextStage = assaultStages[stageIdx + 1];
     const survivors = fightersRef.current.filter((f) => f.side !== 'enemy' && f.hp > 0).length;
     const healPctText = isThreeStageAssault ? '+%16 Can & +1 KP' : '+%18 Can & +2 KP';
+    const hasBalaban = state.companions?.includes('balaban');
+    const commanderName = hasBalaban && stageIdx === 1 ? 'Balaban Alp' : 'Demirkan';
+    const commanderRole = hasBalaban && stageIdx === 1 ? 'Öncü Bölük Komutanı' : 'Kan Kardeşin & Baş Subaşı';
+    const nextEnemyCount = nextStage ? getStageEnemyCount(nextStage) : 0;
+    const commanderSpeech = isThreeStageAssault
+      ? stageIdx === 0
+        ? `«Beyim! İlk birliği başarıyla püskürttük, dış suru ve kapıyı aştık! Şimdi iç avludaki ${nextEnemyCount} kişilik garnizonu indirip yolumuzu tamamen açmamız lazım!»`
+        : `«İç avlu düştü Beyim! Düşman panikle iç kaleye çekildi — önümüzde son engel olarak başkomutan ve ${nextEnemyCount} seçkin muhafızı kaldı. Son hücumla sancağımızı burca dikelim!»`
+      : `«Beyim! Dış nöbetçileri ve siper hattını başarıyla dağıttık! Şimdi düşmanın ana ordugâhına girip kalan ${nextEnemyCount} savaşçıyı temizleme vakti!»`;
+
     return (
       <div className="modal-backdrop">
         <div className="sheet-card rankup-card">
@@ -3026,12 +3114,21 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             <h2>{currentStage.title.toLocaleUpperCase('tr-TR')} DÜŞTÜ</h2>
           </div>
 
-          <p className="rankup-quote">{currentStage.breachText}</p>
+          <div className="stage-commander-brief">
+            <img src={PORTRAIT_PATHS.komutan} alt={commanderName} className="stage-cmd-avatar" />
+            <div className="stage-cmd-body">
+              <div className="stage-cmd-head">
+                <strong>⚔️ {commanderName}</strong>
+                <span>{commanderRole}</span>
+              </div>
+              <p>{commanderSpeech}</p>
+            </div>
+          </div>
 
           <div className="chronicle-section">
             <div className="chronicle-title pos">⚔️ SIRADAKİ KATMAN: AŞAMA {stageIdx + 2}/{assaultStages.length}</div>
             <div className="res-highlight info">
-              🏰 <strong>{nextStage?.title}</strong> — {nextStage ? `${getStageEnemyCount(nextStage)} düşman savaşçısı iç hatta bekliyor!` : ''}
+              🏰 <strong>{nextStage?.title}</strong> — {nextStage ? `${nextEnemyCount} düşman savaşçısı iç hatta bekliyor!` : ''}
             </div>
             <div className="res-highlight good">
               🛡️ Ayakta Kalan Birlik: <strong>{survivors} savaşçı</strong> • Toparlanma: <strong>{healPctText}</strong>
