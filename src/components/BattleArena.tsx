@@ -129,6 +129,7 @@ const ENEMY_PHASE_LABEL: Record<EnemyPhase, { label: string; icon: string; tone:
 
 export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish, onUseConsumable, onFinish }) => {
   const [prepKitFeedback, setPrepKitFeedback] = useState<string | null>(null);
+  const [prepKitOpen, setPrepKitOpen] = useState(false);
   const targetName = node?.name || skirmish?.name || 'Meydan Muharebesi';
   const targetTerrain = node?.terrain || skirmish?.terrain || 'bozkir';
   const nodeStrength = node ? getEffectiveNodeStrength(state, node) : null;
@@ -333,6 +334,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
   const [bannerTone, setBannerTone] = useState<'info' | 'enemy' | 'defense' | 'boss'>('info');
 
   const [kp, setKp] = useState(2);
+  const [skillCd, setSkillCd] = useState<{ guard: number; volley: number; rage: number; royal: number }>({
+    guard: 0,
+    volley: 0,
+    rage: 0,
+    royal: 0,
+  });
   const [elapsedSec, setElapsedSec] = useState(0);
   const [playerPct, setPlayerPct] = useState(100);
   const [enemyPct, setEnemyPct] = useState(100);
@@ -370,6 +377,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
   const shieldMaxRef = useRef(100);
   const shieldBrokenRef = useRef(false);
   const kpRef = useRef(2);
+  const skillCdRef = useRef<{ guard: number; volley: number; rage: number; royal: number }>({
+    guard: 0,
+    volley: 0,
+    rage: 0,
+    royal: 0,
+  });
   const finishedRef = useRef(false);
 
   const battlePaceHpRef = useRef(1.0);
@@ -1006,6 +1019,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     );
     kpRef.current = startKp;
     setKp(startKp);
+    skillCdRef.current = { guard: 0, volley: 0, rage: 0, royal: 0 };
+    setSkillCd({ guard: 0, volley: 0, rage: 0, royal: 0 });
     rageRef.current = 0;
     setRageActive(0);
     ironGuardRef.current = 0;
@@ -1083,6 +1098,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
 
     kpRef.current = Math.min(10, kpRef.current + kpBonus);
     setKp(Math.floor(kpRef.current));
+    // Partially refresh skill cooldowns when advancing to the next siege stage
+    skillCdRef.current = {
+      guard: Math.max(0, skillCdRef.current.guard * 0.4),
+      volley: Math.max(0, skillCdRef.current.volley * 0.4),
+      rage: Math.max(0, skillCdRef.current.rage * 0.4),
+      royal: Math.max(0, skillCdRef.current.royal * 0.4),
+    };
+    setSkillCd({ ...skillCdRef.current });
     setEnemyPct(100);
     setStageIdx(nextIdx);
     stageIdxRef.current = nextIdx;
@@ -1208,9 +1231,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     if (order === 'volley' && unitCounts.pArc === 0) return;
     const cost = order === 'guard' ? 2 : order === 'volley' ? 3 : order === 'rage' ? 4 : 5;
     if (kpRef.current < cost) return;
+    if (skillCdRef.current[order] > 0.05) return;
     if (order === 'royal' && !hasReachedRank(state.rank, 'sancak_beyi')) return;
     kpRef.current -= cost;
     setKp(Math.floor(kpRef.current));
+    const cdMap = { guard: 9, volley: 11, rage: 13, royal: 15 };
+    skillCdRef.current[order] = cdMap[order];
+    setSkillCd({ ...skillCdRef.current });
 
     const enemies = fightersRef.current.filter((f) => f.side === 'enemy' && f.hp > 0);
     const allies = fightersRef.current.filter((f) => f.side !== 'enemy' && f.hp > 0);
@@ -1245,7 +1272,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         towerChargeRef.current = null;
         setBossWarning(null);
         setTowerWarning(null);
-        kpRef.current = Math.min(10, kpRef.current + 0.65);
+        kpRef.current = Math.min(10, kpRef.current + 0.45);
         setKp(Math.floor(kpRef.current));
         blockedHitsRef.current += 4;
         enemies.slice(0, 5).forEach((e) => {
@@ -1395,8 +1422,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         elapsedRef.current += dt;
         // Slower, tactical passive KP trickle scaled gently by player's command rank (primary KP comes from felling foes!)
         const rankIdxForKp = Math.max(0, heroRankDef.tier - 1);
-        const passiveKpPerSec = 0.1 + rankIdxForKp * 0.028;
+        // Balanced passive KP trickle: rank still gives a real command advantage, without snowballing late-game
+        const passiveKpPerSec = 0.065 + rankIdxForKp * 0.012;
         kpRef.current = Math.min(10, kpRef.current + dt * passiveKpPerSec);
+
+        // Tick down KP skill cooldowns smoothly while battle is active
+        skillCdRef.current.guard = Math.max(0, skillCdRef.current.guard - dt);
+        skillCdRef.current.volley = Math.max(0, skillCdRef.current.volley - dt);
+        skillCdRef.current.rage = Math.max(0, skillCdRef.current.rage - dt);
+        skillCdRef.current.royal = Math.max(0, skillCdRef.current.royal - dt);
 
         // Shield durability slow recovery ONLY when infantry are NOT holding Kalkan Duvarı (faster in Geri Koruma!)
         if (infOrderRef.current !== 'duvar' && shieldDurRef.current < shieldMaxRef.current) {
@@ -1546,7 +1580,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
 
               if (countered) {
                 sound.playShieldWall();
-                kpRef.current = Math.min(10, kpRef.current + 1.1);
+                kpRef.current = Math.min(10, kpRef.current + 0.75);
                 setKp(Math.floor(kpRef.current));
                 blockedHitsRef.current += 3;
                 setBannerTone('defense');
@@ -2013,18 +2047,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             if (f.side === 'player') {
               f.damageDealt = (f.damageDealt || 0) + dmg;
             }
-            // Award Commander Points (KP) when felling an enemy — scaled by enemy tier/leader AND player's command rank!
+            // Award Commander Points (KP) when felling an enemy — nerfed kill gains + gentler rank scaling so KP stays tactical!
             if (wasTargetAlive && target.hp <= 0 && target.side === 'enemy' && f.side !== 'enemy') {
               if (f.side === 'player') {
                 f.kills = (f.kills || 0) + 1;
               }
               const rankIdxForKp = Math.max(0, heroRankDef.tier - 1);
-              const tierBaseKp = target.tier === 3 ? 0.72 : target.tier === 2 ? 0.48 : 0.28;
-              const leaderBonusKp = target.isHero ? 0.45 : 0;
-              const rankKpMult = 1 + rankIdxForKp * 0.12;
+              const tierBaseKp = target.tier === 3 ? 0.36 : target.tier === 2 ? 0.25 : 0.15;
+              const leaderBonusKp = target.isHero ? 0.28 : 0;
+              const rankKpMult = 1 + rankIdxForKp * 0.05;
               const earnedKp = (tierBaseKp + leaderBonusKp) * rankKpMult;
               kpRef.current = Math.min(10, kpRef.current + earnedKp);
-              if (earnedKp >= 0.65) {
+              if (earnedKp >= 0.45) {
                 floatsRef.current.push({
                   x: target.x,
                   y: target.y - 0.09,
@@ -2125,6 +2159,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           setPlayerPct(Math.round((pHp / Math.max(1, initMaxPlayerHpRef.current)) * 100));
           setEnemyPct(Math.round((eHp / Math.max(1, initMaxEnemyHpRef.current)) * 100));
           setKp(Math.floor(kpRef.current));
+          setSkillCd({ ...skillCdRef.current });
           setElapsedSec(Math.floor(elapsedRef.current));
           setRageActive(rageRef.current);
           setIronGuardActive(ironGuardRef.current);
@@ -2780,7 +2815,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             </div>
           )}
 
-          {/* ONE-TAP PRE-BATTLE CONSUMABLE KIT (SAVAŞ ÇANTASI) */}
+          {/* ONE-TAP PRE-BATTLE CONSUMABLE KIT (Collapsible to keep Battle Prep clean & uncluttered!) */}
           {onUseConsumable && (() => {
             const kitItems: Array<{
               id: ConsumableId;
@@ -2793,42 +2828,52 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
               { id: 'kimiz', shortFx: '+22 Dirlik', alreadyActive: state.moral >= 98 },
             ];
             const totalOwned = kitItems.reduce((sum, it) => sum + (state.consumables?.[it.id] || 0), 0);
+            if (totalOwned <= 0 && !prepKitFeedback) return null;
             return (
               <div className="prep-kit-box">
-                <div className="prep-kit-head">
-                  <strong>🎒 Savaş Çantası (Tek Tıkla Hazırlan)</strong>
-                  <small>{totalOwned > 0 ? `${totalOwned} malzeme hazır` : 'Pazardan edinebilirsin'}</small>
-                </div>
-                <div className="prep-kit-grid">
-                  {kitItems.map((it) => {
-                    const def = CONSUMABLES[it.id];
-                    const count = state.consumables?.[it.id] || 0;
-                    const disabled = count <= 0 || !!it.alreadyActive;
-                    return (
-                      <button
-                        key={it.id}
-                        type="button"
-                        disabled={disabled}
-                        className={`prep-kit-btn ${it.alreadyActive ? 'is-active' : count > 0 ? 'has-stock' : 'empty'}`}
-                        onClick={() => {
-                          const msg = onUseConsumable(it.id);
-                          if (msg) {
-                            setPrepKitFeedback(msg);
-                            window.setTimeout(() => {
-                              setPrepKitFeedback((cur) => (cur === msg ? null : cur));
-                            }, 2800);
-                          }
-                        }}
-                      >
-                        <div className="pk-top">
-                          <span>{def.icon} {def.name.split(' ')[0]}</span>
-                          <em className="pk-count">{it.alreadyActive ? '✓ Aktif' : `x${count}`}</em>
-                        </div>
-                        <small>{it.shortFx}</small>
-                      </button>
-                    );
-                  })}
-                </div>
+                <button
+                  type="button"
+                  className="prep-kit-toggle"
+                  onClick={() => {
+                    sound.playClick();
+                    setPrepKitOpen((v) => !v);
+                  }}
+                >
+                  <strong>🎒 Savaş Çantası ({totalOwned} malzeme hazır)</strong>
+                  <small>{prepKitOpen ? 'Gizle ▲' : 'Hazırlan ▼'}</small>
+                </button>
+                {prepKitOpen && (
+                  <div className="prep-kit-grid">
+                    {kitItems.map((it) => {
+                      const def = CONSUMABLES[it.id];
+                      const count = state.consumables?.[it.id] || 0;
+                      const disabled = count <= 0 || !!it.alreadyActive;
+                      return (
+                        <button
+                          key={it.id}
+                          type="button"
+                          disabled={disabled}
+                          className={`prep-kit-btn ${it.alreadyActive ? 'is-active' : count > 0 ? 'has-stock' : 'empty'}`}
+                          onClick={() => {
+                            const msg = onUseConsumable(it.id);
+                            if (msg) {
+                              setPrepKitFeedback(msg);
+                              window.setTimeout(() => {
+                                setPrepKitFeedback((cur) => (cur === msg ? null : cur));
+                              }, 2800);
+                            }
+                          }}
+                        >
+                          <div className="pk-top">
+                            <span>{def.icon} {def.name.split(' ')[0]}</span>
+                            <em className="pk-count">{it.alreadyActive ? '✓ Aktif' : `x${count}`}</em>
+                          </div>
+                          <small>{it.shortFx}</small>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 {prepKitFeedback && <div className="prep-kit-toast">{prepKitFeedback}</div>}
               </div>
             );
@@ -2838,40 +2883,44 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             <strong>{weatherDef.icon} {weatherDef.name} • {timeDef.icon} {timeDef.name}:</strong> {weatherDef.battleTip}
           </div>
 
-          <div className="tactic-slot-tabs">
-            <button
-              type="button"
-              className={`tactic-slot-tab ${tacticTab === 'rank' ? 'active rank-tab' : ''}`}
-              onClick={() => {
-                if (tacticTab !== 'rank') {
-                  sound.playTabSwitch();
-                  setTacticTab('rank');
-                }
-              }}
-            >
-              <span className="tst-kicker">1. RÜTBE & MEYDAN DÜZENİ</span>
-              <strong className="tst-val">{WAR_TACTICS[formation]?.name || '⚔️ Öncü Safı'}</strong>
-            </button>
-            <button
-              type="button"
-              className={`tactic-slot-tab ${tacticTab === 'book' ? 'active book-tab' : ''}`}
-              onClick={() => {
-                if (tacticTab !== 'book') {
-                  sound.playTabSwitch();
-                  setTacticTab('book');
-                }
-              }}
-            >
-              <span className="tst-kicker">2. KİTAP & ÖZEL HÜNER</span>
-              <strong className="tst-val">
-                {bookTactic && WAR_TACTICS[bookTactic]
-                  ? WAR_TACTICS[bookTactic].name
-                  : bookTactics.length > 0
-                    ? 'Seçilmedi (İsteğe Bağlı)'
-                    : 'Henüz Öğrenilmedi'}
-              </strong>
-            </button>
-          </div>
+          {bookTactics.length > 0 ? (
+            <div className="tactic-slot-tabs">
+              <button
+                type="button"
+                className={`tactic-slot-tab ${tacticTab === 'rank' ? 'active rank-tab' : ''}`}
+                onClick={() => {
+                  if (tacticTab !== 'rank') {
+                    sound.playTabSwitch();
+                    setTacticTab('rank');
+                  }
+                }}
+              >
+                <span className="tst-kicker">1. RÜTBE & MEYDAN DÜZENİ</span>
+                <strong className="tst-val">{WAR_TACTICS[formation]?.name || '⚔️ Öncü Safı'}</strong>
+              </button>
+              <button
+                type="button"
+                className={`tactic-slot-tab ${tacticTab === 'book' ? 'active book-tab' : ''}`}
+                onClick={() => {
+                  if (tacticTab !== 'book') {
+                    sound.playTabSwitch();
+                    setTacticTab('book');
+                  }
+                }}
+              >
+                <span className="tst-kicker">2. KİTAP & ÖZEL HÜNER</span>
+                <strong className="tst-val">
+                  {bookTactic && WAR_TACTICS[bookTactic]
+                    ? WAR_TACTICS[bookTactic].name
+                    : 'Seçilmedi (İsteğe Bağlı)'}
+                </strong>
+              </button>
+            </div>
+          ) : (
+            <div className="section-mini-title" style={{ margin: '2px 0 -2px' }}>
+              ⚔️ Savaş Düzeni Seç
+            </div>
+          )}
 
           <div key={tacticTab} className="tab-pane-anim">
             {tacticTab === 'rank' ? (
@@ -3189,39 +3238,51 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         <div className="order-grid">
           <button
             className="order-btn defense-order"
-            disabled={kp < 2}
+            disabled={kp < 2 || skillCd.guard > 0.1}
             onClick={() => triggerCommanderOrder('guard')}
           >
             <ShieldCheck size={14} />
             <span>Kalkan Keneti</span>
-            <small>2 KP • Siper</small>
+            <small>{skillCd.guard > 0.1 ? `⏳ ${Math.ceil(skillCd.guard)}s` : '2 KP • Siper'}</small>
           </button>
           <button
             className="order-btn"
-            disabled={kp < 3 || unitCounts.pArc === 0}
+            disabled={kp < 3 || unitCounts.pArc === 0 || skillCd.volley > 0.1}
             onClick={() => triggerCommanderOrder('volley')}
           >
             <Wind size={14} />
             <span>Ok Yağmuru</span>
-            <small>{unitCounts.pArc === 0 ? 'Okçu yok' : `3 KP • ${Math.min(110, unitCounts.pArc * 10)} Ok`}</small>
+            <small>
+              {unitCounts.pArc === 0
+                ? 'Okçu yok'
+                : skillCd.volley > 0.1
+                  ? `⏳ ${Math.ceil(skillCd.volley)}s`
+                  : `3 KP • ${Math.min(110, unitCounts.pArc * 10)} Ok`}
+            </small>
           </button>
           <button
             className="order-btn"
-            disabled={kp < 4}
+            disabled={kp < 4 || skillCd.rage > 0.1}
             onClick={() => triggerCommanderOrder('rage')}
           >
             <Flame size={14} />
             <span>Börü Narası</span>
-            <small>4 KP • Şifa</small>
+            <small>{skillCd.rage > 0.1 ? `⏳ ${Math.ceil(skillCd.rage)}s` : '4 KP • Şifa'}</small>
           </button>
           <button
             className={`order-btn ${hasReachedRank(state.rank, 'sancak_beyi') ? 'royal-order' : ''}`}
-            disabled={!hasReachedRank(state.rank, 'sancak_beyi') || kp < 5}
+            disabled={!hasReachedRank(state.rank, 'sancak_beyi') || kp < 5 || skillCd.royal > 0.1}
             onClick={() => triggerCommanderOrder('royal')}
           >
             <Swords size={14} />
             <span>{state.rank === 'sultan' ? 'Sultan Fermanı' : 'Sancak Hücumu'}</span>
-            <small>{hasReachedRank(state.rank, 'sancak_beyi') ? '5 KP • Yıkıcı' : '🔒 Sancak Beyi'}</small>
+            <small>
+              {!hasReachedRank(state.rank, 'sancak_beyi')
+                ? '🔒 Sancak Beyi'
+                : skillCd.royal > 0.1
+                  ? `⏳ ${Math.ceil(skillCd.royal)}s`
+                  : '5 KP • Yıkıcı'}
+            </small>
           </button>
         </div>
       </div>
