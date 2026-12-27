@@ -776,7 +776,7 @@ export const UcBeyiFinaleModal: React.FC<{
               <ul className="rankup-perks">
                 <li>🪙 <strong>+400 Akçe</strong> Uç Beyliği Cülus Hazinesi & <strong>Dirlik 100</strong></li>
                 <li>🤝 Tüm Türkmen obaları önünde diz çöktü (<strong>+20 İlişki</strong> tüm obalarla)</li>
-                <li>👑 <strong>Saltanat Hilali</strong> büyük savaş taktiği & <strong>Bey Kuğu Zırhı</strong> (Efsanevi)</li>
+                <li>👑 <strong>Saltanat Hilali</strong> büyük savaş taktiği kalıcı olarak açıldı</li>
                 <li>🚩 Artık şehirlerde ve obalarda <strong>«Ulu Uç Beyim»</strong> olarak anılacak, günlük <strong>+35 Akçe</strong> vergi alacaksın</li>
               </ul>
             </div>
@@ -3397,6 +3397,9 @@ export const MarketSheet: React.FC<{
 
         {tab === 'gear' && (
           <div key="gear" className="scroll-list tab-pane-anim">
+            <div className="info-note" style={{ fontSize: 11, marginBottom: 4 }}>
+              ⚒️ <strong>Usta İşi (Sv.3)</strong> ve <strong>Efsanevi (Sv.4)</strong> silah, zırh ve atlar ganimet veya görevden bedava düşmez — yalnızca pazarlardan Akçe ile edinilir.
+            </div>
             <div className="equip-subtabs">
               <button
                 className={equipCat === 'weapon' ? 'active' : ''}

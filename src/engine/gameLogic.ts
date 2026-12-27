@@ -3578,12 +3578,12 @@ export function resolveBattleOutcome(
     next.nam += namDelta;
     next.moral = Math.min(100, next.moral + moralGain);
 
-    // Equipment drops are rare — players primarily buy quality gear at Markets!
-    const battleDropChance = node.isBoss ? 0.35 : resultTier === 'mutlak_zafer' ? 0.16 : 0.1;
+    // Equipment drops are rare and capped at Sv.1-Sv.2 — Sv.3 Usta & Sv.4 Efsanevi gear are Market-only!
+    const battleDropChance = node.isBoss ? 0.22 : resultTier === 'mutlak_zafer' ? 0.12 : 0.07;
     if (Math.random() < battleDropChance) {
       const tier: EquipmentItem['rarity'][] = node.isBoss
-        ? ['seckin', 'usta']
-        : Math.random() < 0.72
+        ? ['seckin']
+        : Math.random() < 0.78
           ? ['siradan']
           : ['seckin'];
       const candidates = EQUIPMENT_CATALOG.filter((e) => tier.includes(e.rarity));
@@ -4484,20 +4484,12 @@ export function completeUcBeyiFinale(
   });
   next.tribes = nextTribes;
 
-  // Ensure Saltanat Hilali tactic is unlocked
+  // Ensure Saltanat Hilali tactic is unlocked (Efsanevi armor is earned via Market Akçe, not granted free)
   const known: BattleFormation[] =
     next.unlockedTactics && next.unlockedTactics.length > 0 ? [...next.unlockedTactics] : ['hucum'];
   if (!known.includes('saltanat_hilali')) {
     known.push('saltanat_hilali');
     next.unlockedTactics = known;
-  }
-
-  // Grant legendary Bey Kuğu Zırhı if player doesn't already own or wear it
-  const hasArmor =
-    next.equipped.armor?.id === 'bey_kugusu' || next.inventory.some((it) => it.id === 'bey_kugusu');
-  if (!hasArmor) {
-    const legArmor = EQUIPMENT_CATALOG.find((e) => e.id === 'bey_kugusu');
-    if (legArmor) next.inventory = [...next.inventory, { ...legArmor, upgradeLevel: 0 }];
   }
 
   next.logs = addLog(

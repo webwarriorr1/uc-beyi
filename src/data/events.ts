@@ -1198,7 +1198,7 @@ export function buildQuestCompletionDialogue(state: GameState, q: Quest): Dialog
       break;
     case 'npc_alaeddin_grand_tourney':
       reaction =
-        `"Bileği bükülmeyen gerçek bir cengâvermişsin ${state.playerName}! Karahisar divanı önünde adını övgüyle andık; bu bey tolgası ancak senin gibi bir yiğide yakışır."`;
+        `"Bileği bükülmeyen gerçek bir cengâvermişsin ${state.playerName}! Karahisar divanı önünde adını övgüyle andık — şampiyonluk kesesi ve hürmetimiz senindir."`;
       break;
     case 'npc_selcan_pact':
       reaction =
@@ -1218,7 +1218,7 @@ export function buildQuestCompletionDialogue(state: GameState, q: Quest): Dialog
       break;
     case 'npc_oba_fortify':
       reaction =
-        `"Oban artık derme çatma bir konak değil, surları ve ocaklarıyla müstahkem bir Türkmen yurdudur! Atalarının ruhu şad oldu evlat — bu zırhı gururla kuşan!"`;
+        `"Oban artık derme çatma bir konak değil, surları ve ocaklarıyla müstahkem bir Türkmen yurdudur! Atalarının ruhu şad oldu evlat — işte hazine payın!"`;
       break;
     case 'npc_oba_citadel':
       reaction =
@@ -1226,7 +1226,7 @@ export function buildQuestCompletionDialogue(state: GameState, q: Quest): Dialog
       break;
     case 'npc_alaeddin_bandits':
       reaction =
-        `"Kara Rüstem’in Sarpkaya belasını temizledin ya, Karahisar kervanları rahat nefes aldı ${state.playerName}! Minnettarım — işte altın kesen ve örme zincir zırhın!"`;
+        `"Kara Rüstem’in Sarpkaya belasını temizledin ya, Karahisar kervanları rahat nefes aldı ${state.playerName}! Minnettarım — işte altın kesen ve divanın övgüsü!"`;
       break;
     case 'npc_oguz_mine':
       reaction =
