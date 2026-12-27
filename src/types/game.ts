@@ -691,6 +691,7 @@ export interface GameState {
     string,
     { day: number; azik?: number; kereste?: number; demir?: number }
   >;
+  completedTradeContracts?: Record<string, number>;
   tutorialDismissed?: boolean;
   tutorialStep?: number;
   muted: boolean;

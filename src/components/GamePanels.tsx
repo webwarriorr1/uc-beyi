@@ -37,7 +37,9 @@ import {
   getEffectiveRecruitCost,
   getForgeCost,
   getLivingSupplyQuote,
+  getMaxCaravans,
   getMaxForgeLevel,
+  getNextCaravanSpec,
   getNodeGarrisonCap,
   getNodeGarrisonDefensePower,
   getNodeRaidRiskInfo,
@@ -49,9 +51,12 @@ import {
   getSettlementEconomyProfile,
   getSettlementMarketGear,
   getSettlementRecruitQuota,
+  getSettlementTradeContract,
   getSoldierEffectiveUpkeep,
+  getSoldierGarrisonPower,
   getSquadCap,
   getTotalObaLevel,
+  getTribeTradePactIncome,
   getWorldFactionEffects,
   isQuestUnlocked,
   isRankedRecruitAvailableToday,
@@ -1812,7 +1817,14 @@ export const ObaSheet: React.FC<{
   const caravans = state.caravans || [];
   const activeBuilds = state.activeConstructions || [];
   const yunusActive = state.companions?.includes('yunus');
-  const canLaunchCaravan = hasReachedRank(state.rank, 'akinci_beyi');
+  const maxCaravans = getMaxCaravans(state);
+  const nextCaravanSpec = getNextCaravanSpec(caravans.length);
+  const canLaunchCaravan = maxCaravans > 0;
+  const canLaunchNextNow =
+    !!nextCaravanSpec &&
+    caravans.length < maxCaravans &&
+    hasReachedRank(state.rank, nextCaravanSpec.minRank);
+  const nextCaravanRankTitle = nextCaravanSpec ? getRankDef(nextCaravanSpec.minRank).title : '';
   const curRankDef = getRankDef(state.rank);
   const totalQueueDays = activeBuilds.reduce((sum, item) => sum + item.daysRemaining, 0);
   const otagNotBuiltYet =
@@ -1848,7 +1860,9 @@ export const ObaSheet: React.FC<{
           </div>
           <div>
             <span>Günlük Gider</span>
-            <strong className="neg">-{upkeep.akce} Akçe • -{upkeep.azik} Azık</strong>
+            <strong className="neg">
+              -{upkeep.akce} Akçe{upkeep.garrisonAkce > 0 ? ` (Ordu ${upkeep.troopAkce} + Garnizon ${upkeep.garrisonAkce})` : ''} • -{upkeep.azik} Azık
+            </strong>
           </div>
         </div>
 
@@ -1865,34 +1879,38 @@ export const ObaSheet: React.FC<{
             </div>
           )}
 
-          {/* Own Trade Caravans Box */}
+          {/* Own Trade Caravans Box (Scales with Rank: Oba Beyi 2, Sancak Beyi 3, Uç Beyi 4!) */}
           <div className="item-card hero-card">
             <div className="item-head">
               <div className="item-title">
                 <span className="emoji">🐪</span>
                 <div>
-                  <strong>Kendi Ticaret Kervanların ({caravans.length}/{MAX_CARAVANS})</strong>
+                  <strong>Kendi Ticaret Kervanların ({caravans.length}/{Math.max(2, maxCaravans)} • Azami {MAX_CARAVANS})</strong>
                   <small>
-                    {canLaunchCaravan
-                      ? `Her kervan günlük +${yunusActive ? 16 : 13} Akçe & +1 Azık getirir${yunusActive ? ' (Yunus +%25!)' : ''}`
-                      : '🔒 Oba Beyi (360 Nam, 350 Akçe, 3 Oba Yapı) rütbesine yükselince kervan kurabilirsin!'}
+                    {!canLaunchCaravan
+                      ? '🔒 Oba Beyi rütbesine yükselince kervan kurabilirsin (Oba Beyi: 2, Sancak Beyi: 3, Uç Beyi: 4 kervan)!'
+                      : nextCaravanSpec && canLaunchNextNow
+                        ? `Sıradaki: ${nextCaravanSpec.routeName} • Günlük +${Math.round(nextCaravanSpec.dailyAkce * (yunusActive ? 1.25 : 1))} Akçe & +${nextCaravanSpec.dailyAzik} Azık${yunusActive ? ' (Yunus +%25!)' : ''}`
+                        : nextCaravanSpec
+                          ? `🔒 ${caravans.length + 1}. kervan hattı (${nextCaravanSpec.routeName}, +${nextCaravanSpec.dailyAkce}🪙/gün) için ${nextCaravanRankTitle} rütbesi gerekir!`
+                          : '✓ Tüm 4 Anadolu ticaret kervan hattı aktif — hazinen akıyor!'}
                   </small>
                 </div>
               </div>
-              {caravans.length < MAX_CARAVANS && (
+              {nextCaravanSpec && (
                 <button
                   className="btn-sm primary"
-                  disabled={!canLaunchCaravan || state.akce < CARAVAN_COST}
+                  disabled={!canLaunchNextNow || state.akce < nextCaravanSpec.costAkce}
                   onClick={onLaunchCaravan}
                 >
-                  {!canLaunchCaravan ? '🔒 Oba Beyi Gerek' : `Kervan Kur (${CARAVAN_COST}🪙)`}
+                  {!canLaunchNextNow ? `🔒 ${nextCaravanRankTitle}` : `Kervan Kur (${nextCaravanSpec.costAkce}🪙)`}
                 </button>
               )}
             </div>
             {caravans.length > 0 && (
               <div className="tribe-badges">
                 {caravans.map((c) => (
-                  <span key={c.id} className="mini-tag good">🐪 {c.routeName} (Aktif)</span>
+                  <span key={c.id} className="mini-tag good">🐪 {c.routeName} (+{c.dailyAkce}🪙/g)</span>
                 ))}
               </div>
             )}
@@ -2251,8 +2269,24 @@ export const StrongholdManageSheet: React.FC<{
   const localRoles: SoldierRole[] = node.type === 'fortress' ? ['acemi', 'alp', 'kemankes'] : ['acemi', 'alp'];
   const stationed = node.garrisonSoldiers || [];
   const garrisonCap = getNodeGarrisonCap(node);
-  const defensePower = getNodeGarrisonDefensePower(node);
+  const defensePower = getNodeGarrisonDefensePower(node, state);
   const raidRisk = getNodeRaidRiskInfo(state, node);
+  const curWallPow =
+    gLv > 0
+      ? Math.round(
+          GARRISON_SPECS[gLv - 1].wallPower *
+            (node.type === 'fortress' || node.type === 'mongol' ? 1.35 : 1.0)
+        )
+      : 0;
+  const nextWallPow = nextG
+    ? Math.round(
+        nextG.wallPower * (node.type === 'fortress' || node.type === 'mongol' ? 1.35 : 1.0)
+      )
+    : 0;
+  const nextWallDelta = nextG ? Math.max(0, nextWallPow - curWallPow) : 0;
+  const garrisonDailyUpkeep =
+    (gLv > 0 ? GARRISON_SPECS[gLv - 1].dailyUpkeep : 0) +
+    stationed.reduce((acc, s) => acc + Math.max(1, Math.round(getSoldierEffectiveUpkeep(s) * 0.5)), 0);
   const recruitQuota = getSettlementRecruitQuota(state, node.id);
 
   // Regular squad soldiers eligible to be stationed (grouped by role for quick 1-tap garrisoning)
@@ -2319,7 +2353,7 @@ export const StrongholdManageSheet: React.FC<{
                   <strong>Garnizon & Tahkimat (Sv. {gLv}/3)</strong>
                   <small>
                     {gLv > 0
-                      ? `${GARRISON_SPECS[gLv - 1].title} • +${GARRISON_SPECS[gLv - 1].dailyTax}🪙/gün • Kapasite ${garrisonCap} er`
+                      ? `${GARRISON_SPECS[gLv - 1].title} • +${curWallPow}🛡️ Sur • +${GARRISON_SPECS[gLv - 1].dailyTax}🪙 / -${garrisonDailyUpkeep}🪙 bakım • Kapasite ${garrisonCap} er`
                       : `Henüz tahkimat kurulmadı • Kapasite ${garrisonCap} er`}
                   </small>
                 </div>
@@ -2357,7 +2391,9 @@ export const StrongholdManageSheet: React.FC<{
                   <span className={state.demir < gDem ? 'lack' : ''}>⛓️ {gDem}</span>
                   <span className="days-chip">⏳ {nextG.buildDays}g</span>
                 </div>
-                <small style={{ color: '#fde68a' }}>+{nextG.dailyTax}🪙/gün • +3 er yuvası</small>
+                <small style={{ color: '#fde68a' }}>
+                  +{nextWallDelta}🛡️ Sur • +{nextG.dailyTax}🪙/-{nextG.dailyUpkeep}🪙 bakım • +3 er
+                </small>
               </div>
             ) : null}
           </div>
@@ -2378,9 +2414,16 @@ export const StrongholdManageSheet: React.FC<{
                 {stationedByRole.map(({ role, list }) => {
                   const def = SOLDIER_ROLES[role];
                   const meta = getUnitTypeMeta(role);
+                  const roleTotalPow = list.reduce(
+                    (acc, s) => acc + getSoldierGarrisonPower(s, node, state),
+                    0
+                  );
                   return (
                     <div key={`st_${role}`} className="garrison-troop-chip stationed">
-                      <span>{meta.icon} <strong>{def.name} ×{list.length}</strong></span>
+                      <span>
+                        {meta.icon} <strong>{def.name} ×{list.length}</strong>{' '}
+                        <em style={{ color: '#86efac', fontStyle: 'normal', fontSize: 10.5 }}>(+{roleTotalPow}🛡️)</em>
+                      </span>
                       <button
                         className="btn-sm secondary"
                         disabled={state.soldiers.length >= cap}
@@ -2405,9 +2448,13 @@ export const StrongholdManageSheet: React.FC<{
                   {stationableByRole.map(({ role, list }) => {
                     const def = SOLDIER_ROLES[role];
                     const meta = getUnitTypeMeta(role);
+                    const oneGain = getSoldierGarrisonPower(list[0], node, state);
                     return (
                       <div key={`lv_${role}`} className="garrison-troop-chip">
-                        <span>{meta.icon} {def.name} (Sende: {list.length})</span>
+                        <span>
+                          {meta.icon} {def.name} ({list.length}){' '}
+                          <em style={{ color: '#fde68a', fontStyle: 'normal', fontSize: 10.5 }}>+{oneGain}🛡️</em>
+                        </span>
                         <button
                           className="btn-sm primary"
                           disabled={stationed.length >= garrisonCap}
@@ -2430,7 +2477,7 @@ export const StrongholdManageSheet: React.FC<{
                 <strong>👑 Yerleşke Valisi</strong>
                 <small>
                   {curGov
-                    ? `${curGov.name} — ${curGov.id === 'yunus' ? '+%35 Vergi Geliri' : curGov.id === 'balaban' ? 'Kale Baskın Savunması (+28 Güç)' : 'Düzen & Dirlik (+12 Güç)'}`
+                    ? `${curGov.name} — ${curGov.id === 'yunus' ? '+%35 Vergi Geliri' : curGov.id === 'balaban' ? 'Kale Baskın Savunması (+110 🛡️)' : 'Düzen & Dirlik (+45 🛡️)'}`
                     : 'Henüz vali atanmadı'}
                 </small>
               </div>
@@ -3081,6 +3128,7 @@ export const MarketSheet: React.FC<{
   onBuyConsumable: (id: ConsumableId, discount: number) => void;
   onBuyEquip: (item: EquipmentItem, discount: number) => void;
   onSellItem: (index: number) => void;
+  onFulfillContract?: (nodeId: string) => void;
   onClose: () => void;
 }> = ({
   state,
@@ -3092,6 +3140,7 @@ export const MarketSheet: React.FC<{
   onBuyConsumable,
   onBuyEquip,
   onSellItem,
+  onFulfillContract,
   onClose,
 }) => {
   const [tab, setTab] = useState<'trade' | 'gear' | 'sell'>(initialTab);
@@ -3189,6 +3238,63 @@ export const MarketSheet: React.FC<{
             <div className="market-economy-bar">
               📊 {getSettlementEconomyProfile(state, node).label}
             </div>
+            {(() => {
+              const contract = getSettlementTradeContract(state, node);
+              if (!contract) return null;
+              const haveQty =
+                contract.reqKind === 'cargo' && contract.goodId
+                  ? state.cargo[contract.goodId] || 0
+                  : contract.reqKind === 'demir'
+                    ? state.demir
+                    : contract.reqKind === 'kereste'
+                      ? state.kereste
+                      : state.azik;
+              const canDeliver = !contract.fulfilled && haveQty >= contract.qty;
+              return (
+                <div className={`item-card compact trade-contract-card ${contract.fulfilled ? 'is-done' : ''}`}>
+                  <div className="item-head">
+                    <div className="item-title">
+                      <span className="emoji">📜</span>
+                      <div>
+                        <strong>{contract.title}</strong>
+                        <small>{contract.issuer} • 🔄 {contract.daysUntilRefresh}g sonra yeni sözleşme</small>
+                      </div>
+                    </div>
+                    <span className="mini-tag good">+{contract.rewardAkce}🪙 • +{contract.rewardNam}👑</span>
+                  </div>
+                  {contract.fulfilled ? (
+                    <small style={{ color: '#86efac', display: 'block', marginTop: 4 }}>
+                      ✓ Bu dönemin tedarik sözleşmesi teslim edildi! {contract.daysUntilRefresh} gün sonra yeni yüksek getirili sipariş açılacak.
+                    </small>
+                  ) : (
+                    <>
+                      <div className="contract-req-row">
+                        <span className={`contract-req-pill ${canDeliver ? 'ready' : ''}`}>
+                          {contract.icon} İstenen: {contract.qty}× {contract.itemName} (Sende: {haveQty})
+                        </span>
+                        <button
+                          className="btn-sm primary"
+                          disabled={!canDeliver || !onFulfillContract}
+                          onClick={() => {
+                            if (!onFulfillContract) return;
+                            onFulfillContract(node.id);
+                            pushFeedback(
+                              `📜 Sözleşme teslim edildi: +${contract.rewardAkce}🪙 Akçe, +${contract.rewardNam}👑 Nam!`,
+                              'sell'
+                            );
+                          }}
+                        >
+                          {canDeliver ? `📦 Teslim Et (+${contract.rewardAkce}🪙)` : 'Mal Eksik'}
+                        </button>
+                      </div>
+                      <small style={{ color: '#d6c5ab', fontSize: 10.5, display: 'block', marginTop: 4 }}>
+                        💡 {contract.hint}
+                      </small>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
             <div className="section-label">Temel İhtiyaçlar (Toplu Alımda Stok Daralır)</div>
             <div className="supply-row">
               {(() => {
@@ -3936,12 +4042,13 @@ export const DiplomacySheet: React.FC<{
               const isHere = hereTribeId === tid;
               const isOpen = expandedId === tid;
               const tNode = state.nodes.find((n) => n.id === t.nodeId);
+              const pactInc = getTribeTradePactIncome(state, tid);
               const pactShort =
                 tid === 'bozok'
-                  ? '+10🪙/gün'
+                  ? `+${pactInc.akce}🪙/gün`
                   : tid === 'kizilkaya'
-                    ? '+6🪙 +1⛓️/gün'
-                    : '+6🪙 +4🍞/gün';
+                    ? `+${pactInc.akce}🪙 +1⛓️/gün`
+                    : `+${pactInc.akce}🪙 +4🍞/gün`;
 
               return (
                 <div

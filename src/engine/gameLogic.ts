@@ -4,6 +4,8 @@ import {
   BOOK_TACTIC_ORDER,
   BUILDINGS,
   CARAVAN_COST,
+  CARAVAN_TIERS,
+  CaravanTierSpec,
   COMPANIONS,
   CONSUMABLES,
   DAYS_PER_SEASON,
@@ -854,6 +856,7 @@ export function createInitialState(difficulty: DifficultyId = 'normal'): GameSta
     ],
 
     knownMarketPrices: {},
+    completedTradeContracts: {},
     muted: false,
     pipMode: false,
   };
@@ -970,7 +973,7 @@ function captureQuestBaseline(
   }
   if (q.kind === 'launch_caravan') {
     const curCaravans = (state.caravans || []).length;
-    if (curCaravans >= MAX_CARAVANS) {
+    if (curCaravans >= getMaxCaravans(state) && getMaxCaravans(state) > 0) {
       return { startValue: curCaravans, preCompleted: true };
     }
     return { startValue: curCaravans };
@@ -1101,8 +1104,56 @@ export function isRankedRecruitAvailableToday(
   return roll < chance;
 }
 
-export function getDailyUpkeep(state: GameState): { akce: number; azik: number; kereste: number } {
-  const akce = state.soldiers.reduce((acc, s) => acc + getSoldierEffectiveUpkeep(s), 0);
+/** Max trade caravans allowed by current Rank (Oba Beyi: 2, Sancak Beyi: 3, Uç Beyi / Sultan: 4) */
+export function getMaxCaravans(state: GameState): number {
+  if (!hasReachedRank(state.rank, 'akinci_beyi')) return 0;
+  if (hasReachedRank(state.rank, 'uc_beyi')) return 4;
+  if (hasReachedRank(state.rank, 'sancak_beyi')) return 3;
+  return 2;
+}
+
+export function getNextCaravanSpec(currentCount: number): CaravanTierSpec | null {
+  return CARAVAN_TIERS[currentCount] || null;
+}
+
+/** Tribe trade pact daily income scales with your Rank and conquered strongholds so late-game pacts stay meaningful! */
+export function getTribeTradePactIncome(
+  state: GameState,
+  tribeId: TribeId
+): { akce: number; demir: number; azik: number } {
+  const rankIdx = getRankIndex(state.rank);
+  const conquered = getConqueredStrongholdsCount(state);
+  const scale = 1 + rankIdx * 0.35 + Math.min(6, conquered) * 0.15;
+  const baseAkce = tribeId === 'bozok' ? 10 : 6;
+  return {
+    akce: Math.round(baseAkce * scale),
+    demir: tribeId === 'kizilkaya' ? 1 : 0,
+    azik: tribeId === 'yaylaci' ? 4 : 0,
+  };
+}
+
+export function getDailyUpkeep(state: GameState): {
+  akce: number;
+  azik: number;
+  kereste: number;
+  troopAkce: number;
+  garrisonAkce: number;
+} {
+  const troopAkce = state.soldiers.reduce((acc, s) => acc + getSoldierEffectiveUpkeep(s), 0);
+  // Light daily upkeep for garrison buildings + half-pay for stationed garrison defenders
+  let garrisonAkce = 0;
+  for (const n of state.nodes) {
+    if (n.controlledBy === 'player' && n.id !== 'player_oba') {
+      if (n.garrisonLevel && n.garrisonLevel > 0) {
+        const gSpec = GARRISON_SPECS[n.garrisonLevel - 1];
+        if (gSpec) garrisonAkce += gSpec.dailyUpkeep;
+      }
+      for (const gs of n.garrisonSoldiers || []) {
+        garrisonAkce += Math.max(1, Math.round(getSoldierEffectiveUpkeep(gs) * 0.5));
+      }
+    }
+  }
+  const akce = troopAkce + garrisonAkce;
   const seasonMult = SEASON_INFO[state.season].foodMult;
   const weatherMult = WEATHER_INFO[state.weather || 'acik'].foodMult;
   const ahirDiscount = state.buildings.ahir >= 3 ? 0.65 : state.buildings.ahir === 2 ? 0.8 : 1.0;
@@ -1119,7 +1170,7 @@ export function getDailyUpkeep(state: GameState): { akce: number; azik: number; 
       decreeFoodMult
   );
   const kereste = state.season === 'kis' || state.weather === 'tipi' ? 1 : 0;
-  return { akce, azik: Math.ceil(rawFood), kereste };
+  return { akce, azik: Math.ceil(rawFood), kereste, troopAkce, garrisonAkce };
 }
 
 export function getDailyPassiveIncome(state: GameState): {
@@ -1168,15 +1219,14 @@ export function getDailyPassiveIncome(state: GameState): {
     }
   }
 
-  if (state.tribes.bozok.tradePact) akce += 10;
-  if (state.tribes.kizilkaya.tradePact) {
-    akce += 6;
-    demir += 1;
-  }
-  if (state.tribes.yaylaci.tradePact) {
-    akce += 6;
-    azik += 4;
-  }
+  (['bozok', 'kizilkaya', 'yaylaci'] as TribeId[]).forEach((tid) => {
+    if (state.tribes[tid]?.tradePact) {
+      const inc = getTribeTradePactIncome(state, tid);
+      akce += inc.akce;
+      demir += inc.demir;
+      azik += inc.azik;
+    }
+  });
 
   // Own Trade Caravans income (boosted by Tüccar Yunus, Kervan Koruma Decree, Kervan İttifakı Trait & Germiyan!)
   const factionFx = getWorldFactionEffects(state);
@@ -1830,7 +1880,7 @@ export function advanceDay(state: GameState, phases = 1): GameState {
         const raidNode = next.nodes.find((n) => n.id === next.activeRaid!.nodeId);
         if (raidNode && raidNode.id !== 'player_oba' && raidNode.controlledBy === 'player') {
           const gLv = raidNode.garrisonLevel || 0;
-          const garrisonPow = getNodeGarrisonDefensePower(raidNode);
+          const garrisonPow = getNodeGarrisonDefensePower(raidNode, next);
           const stationed = raidNode.garrisonSoldiers || [];
           // Stationed troops + Garrison walls genuinely fight to hold the stronghold!
           const holdRatio = garrisonPow / Math.max(1, next.activeRaid.enemyPower);
@@ -1906,7 +1956,7 @@ export function advanceDay(state: GameState, phases = 1): GameState {
             42,
             Math.round(effTargetPow * 0.64 * gMult * balabanGovMult * soloMult)
           );
-          const garrisonDefPower = getNodeGarrisonDefensePower(target);
+          const garrisonDefPower = getNodeGarrisonDefensePower(target, next);
           const stationedCount = (target.garrisonSoldiers || []).length;
           next.lastRaidDay = next.day;
 
@@ -4162,6 +4212,158 @@ export function getSettlementMarketGear(
   };
 }
 
+export interface SettlementTradeContract {
+  id: string;
+  nodeId: string;
+  title: string;
+  issuer: string;
+  reqKind: 'cargo' | 'demir' | 'kereste' | 'azik';
+  goodId?: TradeGoodId;
+  qty: number;
+  icon: string;
+  itemName: string;
+  rewardAkce: number;
+  rewardNam: number;
+  daysUntilRefresh: number;
+  fulfilled: boolean;
+  hint: string;
+}
+
+/**
+ * Generates a rotating 5-day high-value merchant supply contract at Cities & Caravanserais.
+ * Scales smoothly with player rank so trading & hauling goods remains lucrative in mid/late game!
+ */
+export function getSettlementTradeContract(
+  state: GameState,
+  node: MapNode
+): SettlementTradeContract | null {
+  if (node.type !== 'city' && node.type !== 'caravanserai') return null;
+
+  const CYCLE_DAYS = 5;
+  const safeDay = Math.max(1, state.day || 1);
+  const cycle = Math.floor((safeDay - 1) / CYCLE_DAYS);
+  const daysUntilRefresh = CYCLE_DAYS - ((safeDay - 1) % CYCLE_DAYS);
+  const contractId = `tc_${node.id}_${cycle}`;
+  const fulfilled = !!state.completedTradeContracts?.[contractId];
+
+  const rankIdx = getRankIndex(state.rank);
+  const roll = hashMarketSeed(`contract_${node.id}_${cycle}`);
+
+  // Prefer goods that are genuinely valuable / scarce at this settlement so hauling from elsewhere pays off!
+  type ContractTemplate = {
+    reqKind: 'cargo' | 'demir' | 'kereste' | 'azik';
+    goodId?: TradeGoodId;
+    title: string;
+    baseQty: number;
+    unitValue: number;
+    hint: string;
+  };
+  const pool: ContractTemplate[] =
+    node.id === 'sogut_sehri'
+      ? [
+          { reqKind: 'cargo', goodId: 'kurk', title: 'Söğüt Kürkçü Loncası Siparişi', baseQty: 4, unitValue: 40, hint: 'Yaylacı veya Bozok obasında ucuza bulunur.' },
+          { reqKind: 'cargo', goodId: 'baharat', title: 'Uç Beyi Sofrası Baharat Talebi', baseQty: 3, unitValue: 74, hint: 'Han-ı Kebir ve Gümüşgeçit kervanlarında ucuzdur.' },
+          { reqKind: 'demir', title: 'Söğüt Silahhanesi Demir Tedariki', baseQty: 8, unitValue: 44, hint: 'Kızılkaya Obası veya Karadağ madeninden sağlanır.' },
+        ]
+      : node.id === 'karahisar_sehri'
+        ? [
+            { reqKind: 'cargo', goodId: 'hali', title: 'Karahisar Saray Halısı İhalesi', baseQty: 4, unitValue: 64, hint: 'Türkmen obalarında (Yaylacı/Bozok/Kızılkaya) ucuzdur.' },
+            { reqKind: 'cargo', goodId: 'demir_kulce', title: 'Valilik Zırhhane Külçe Kontratı', baseQty: 4, unitValue: 56, hint: 'Kızılkaya Obası demircilerinde çok ucuzdur.' },
+            { reqKind: 'kereste', title: 'Kale Tahkimat Kereste Sevkıyatı', baseQty: 10, unitValue: 38, hint: 'Çamlıbel Ormanı veya obandan toplanır.' },
+          ]
+        : node.id === 'han_kebir'
+          ? [
+              { reqKind: 'cargo', goodId: 'kurk', title: 'Doğu Kervanı Kürk Yüklemesi', baseQty: 4, unitValue: 48, hint: 'Yaylacı ve Bozok obalarından getir.' },
+              { reqKind: 'cargo', goodId: 'hali', title: 'İpek Yolu Halı Sevkıyatı', baseQty: 4, unitValue: 62, hint: 'Obalarda dokunan halılar burada yüksek prim yapar.' },
+              { reqKind: 'azik', title: 'Büyük Kervan Erzak İkmali', baseQty: 18, unitValue: 28, hint: 'Yaylacı Obası veya kendi ambarından tedarik et.' },
+            ]
+          : [
+              { reqKind: 'cargo', goodId: 'hali', title: 'Kuzey Sınır Halı & Kumaş Kontratı', baseQty: 4, unitValue: 70, hint: 'İç Bozkır ve Batı obalarından taşınır.' },
+              { reqKind: 'cargo', goodId: 'demir_kulce', title: 'Sınır Garnizonu Demir Külçe Talebi', baseQty: 4, unitValue: 60, hint: 'Kızılkaya Obası’ndan ucuza alınıp buraya getirilebilir.' },
+              { reqKind: 'demir', title: 'Gümüşgeçit Örs & Ok Temreni İhalesi', baseQty: 9, unitValue: 46, hint: 'Maden ve demirci obalarından getir.' },
+            ];
+
+  const tpl = pool[roll % pool.length];
+  // Scale quantity & payout cleanly by player rank (Early ~300-450 -> Late ~900-1.600 Akçe)
+  const qtyMult = rankIdx <= 1 ? 1.0 : rankIdx === 2 ? 1.35 : rankIdx === 3 ? 1.75 : 2.2;
+  const qty = Math.max(3, Math.round(tpl.baseQty * qtyMult));
+  const yunusBonus = state.companions?.includes('yunus') ? 1.15 : 1.0;
+  const payoutMult = 1.92 + Math.min(0.28, rankIdx * 0.05);
+  const rewardAkce = Math.round((qty * tpl.unitValue * payoutMult * yunusBonus) / 10) * 10;
+  const rewardNam = 6 + rankIdx * 2;
+
+  const icon =
+    tpl.reqKind === 'cargo' && tpl.goodId
+      ? TRADE_GOODS[tpl.goodId].icon
+      : tpl.reqKind === 'demir'
+        ? '⛓️'
+        : tpl.reqKind === 'kereste'
+          ? '🪵'
+          : '🍞';
+  const itemName =
+    tpl.reqKind === 'cargo' && tpl.goodId
+      ? TRADE_GOODS[tpl.goodId].name
+      : tpl.reqKind === 'demir'
+        ? 'Demir'
+        : tpl.reqKind === 'kereste'
+          ? 'Kereste'
+          : 'Azık';
+
+  return {
+    id: contractId,
+    nodeId: node.id,
+    title: tpl.title,
+    issuer: node.lordName ? `${node.lordName} • Çarşı Loncası` : `${node.name} Kervanbaşı`,
+    reqKind: tpl.reqKind,
+    goodId: tpl.goodId,
+    qty,
+    icon,
+    itemName,
+    rewardAkce,
+    rewardNam,
+    daysUntilRefresh,
+    fulfilled,
+    hint: tpl.hint,
+  };
+}
+
+export function fulfillTradeContract(state: GameState, nodeId: string): GameState {
+  const node = state.nodes.find((n) => n.id === nodeId);
+  if (!node) return state;
+  const contract = getSettlementTradeContract(state, node);
+  if (!contract || contract.fulfilled) return state;
+
+  let next: GameState = { ...state };
+  if (contract.reqKind === 'cargo' && contract.goodId) {
+    const owned = state.cargo[contract.goodId] || 0;
+    if (owned < contract.qty) return state;
+    next.cargo = { ...state.cargo, [contract.goodId]: owned - contract.qty };
+  } else if (contract.reqKind === 'demir') {
+    if (state.demir < contract.qty) return state;
+    next.demir = state.demir - contract.qty;
+  } else if (contract.reqKind === 'kereste') {
+    if (state.kereste < contract.qty) return state;
+    next.kereste = state.kereste - contract.qty;
+  } else if (contract.reqKind === 'azik') {
+    if (state.azik < contract.qty) return state;
+    next.azik = state.azik - contract.qty;
+  }
+
+  next.akce = state.akce + contract.rewardAkce;
+  next.nam = state.nam + contract.rewardNam;
+  next.moral = Math.min(100, state.moral + 3);
+  next.completedTradeContracts = {
+    ...(state.completedTradeContracts || {}),
+    [contract.id]: state.day,
+  };
+  next.logs = addLog(
+    state,
+    `📜 Tedarik Sözleşmesi Teslim Edildi (${node.name}): ${contract.qty}× ${contract.itemName} → +${contract.rewardAkce} Akçe, +${contract.rewardNam} Nam!`,
+    'good'
+  );
+  return syncRankAndQuests(next);
+}
+
 /** Computes live supply price combining settlement economy, season, discounts, and bulk-buy stock surge */
 export function getLivingSupplyQuote(
   state: GameState,
@@ -4390,26 +4592,32 @@ export function sellInventoryItem(state: GameState, index: number): GameState {
 
 export function launchPlayerCaravan(state: GameState): GameState {
   const existing = state.caravans || [];
-  if (!hasReachedRank(state.rank, 'akinci_beyi')) return state;
-  if (existing.length >= MAX_CARAVANS || state.akce < CARAVAN_COST) return state;
-  const routeName = existing.length === 0 ? 'Söğüt ↔ Karahisar Kervanı' : 'Yaylacı ↔ Han-ı Kebir Kervanı';
-  const regionId: RegionId = existing.length === 0 ? 'bati_uc' : 'ic_bozkir';
+  const maxCaravans = getMaxCaravans(state);
+  if (maxCaravans <= 0 || existing.length >= maxCaravans) return state;
+  const spec = getNextCaravanSpec(existing.length);
+  if (!spec || !hasReachedRank(state.rank, spec.minRank)) return state;
+  if (state.akce < spec.costAkce) return state;
+
   return syncRankAndQuests({
     ...state,
-    akce: state.akce - CARAVAN_COST,
+    akce: state.akce - spec.costAkce,
     caravans: [
       ...existing,
       {
         id: `cv_${Date.now()}`,
-        routeName,
-        regionId,
-        dailyAkce: 13,
-        dailyAzik: 1,
+        routeName: spec.routeName,
+        regionId: spec.regionId,
+        dailyAkce: spec.dailyAkce,
+        dailyAzik: spec.dailyAzik,
         active: true,
       },
     ],
-    nam: state.nam + 14,
-    logs: addLog(state, `Yeni Ticaret Kervanı yola çıktı: ${routeName} (+13 Akçe/gün)!`, 'good'),
+    nam: state.nam + 14 + existing.length * 4,
+    logs: addLog(
+      state,
+      `🐪 Yeni Ticaret Kervanı yola çıktı: ${spec.routeName} (+${spec.dailyAkce} Akçe & +${spec.dailyAzik} Azık/gün)!`,
+      'good'
+    ),
   });
 }
 
@@ -5244,15 +5452,40 @@ export function getNodeGarrisonCap(node: MapNode): number {
   return 4 + (node.garrisonLevel || 0) * 3;
 }
 
-export function getNodeGarrisonDefensePower(node: MapNode): number {
+/** Computes how much fortress defense power a single soldier adds inside a garrisoned stronghold */
+export function getSoldierGarrisonPower(
+  s: Soldier,
+  node: MapNode,
+  state?: GameState
+): number {
   const gLv = node.garrisonLevel || 0;
-  const wallPow = gLv === 0 ? 0 : gLv === 1 ? 26 : gLv === 2 ? 62 : 112;
-  const troopsPow = (node.garrisonSoldiers || []).reduce((acc, s) => {
-    const tierMult =
-      s.role === 'acemi' ? 0.78 : s.role === 'alp' || s.role === 'kemankes' ? 1.05 : 1.3;
-    return acc + Math.round((s.atk * 0.9 + s.def * 0.72 + s.maxHp * 0.08) * tierMult);
-  }, 0);
-  const govBonus = node.governorId === 'balaban' ? 28 : node.governorId ? 12 : 0;
+  // Wall & tower fortification multiplier makes stationed soldiers genuinely effective behind ramparts!
+  const wallTroopMult = gLv === 0 ? 1.15 : gLv === 1 ? 1.35 : gLv === 2 ? 1.6 : 1.9;
+  const tierMult =
+    s.role === 'acemi'
+      ? 0.85
+      : s.role === 'alp' || s.role === 'kemankes'
+        ? 1.12
+        : 1.38;
+  const dLv = state?.buildings?.demirci || 0;
+  const smithAtk = dLv === 1 ? 3 : dLv === 2 ? 6 : dLv >= 3 ? 10 : 0;
+  const smithDef = dLv === 1 ? 2 : dLv === 2 ? 4 : dLv >= 3 ? 7 : 0;
+  const atk = s.atk + smithAtk;
+  const def = s.def + smithDef;
+  return Math.round((atk * 1.18 + def * 0.96 + s.maxHp * 0.14) * tierMult * wallTroopMult);
+}
+
+export function getNodeGarrisonDefensePower(node: MapNode, state?: GameState): number {
+  const gLv = node.garrisonLevel || 0;
+  const baseWallPow = gLv > 0 ? (GARRISON_SPECS[gLv - 1]?.wallPower || 0) : 0;
+  // Stone fortresses & major citadels grant a natural +35% wall defense advantage once garrisoned
+  const citadelMult = (node.type === 'fortress' || node.type === 'mongol') && gLv > 0 ? 1.35 : 1.0;
+  const wallPow = Math.round(baseWallPow * citadelMult);
+  const troopsPow = (node.garrisonSoldiers || []).reduce(
+    (acc, s) => acc + getSoldierGarrisonPower(s, node, state),
+    0
+  );
+  const govBonus = node.governorId === 'balaban' ? 110 : node.governorId ? 45 : 0;
   return wallPow + troopsPow + govBonus;
 }
 
@@ -5266,7 +5499,7 @@ export function getNodeRaidRiskInfo(
 ): { deterrenceMult: number; label: string; color: string } {
   const gLv = node.garrisonLevel || 0;
   const stationedCount = (node.garrisonSoldiers || []).length;
-  const defPow = getNodeGarrisonDefensePower(node);
+  const defPow = getNodeGarrisonDefensePower(node, state);
   const localThreat = Math.max(80, getEffectiveNodeStrength(state, node).power * 0.6);
 
   const lvMult = gLv === 0 ? 1.0 : gLv === 1 ? 0.72 : gLv === 2 ? 0.46 : 0.24;

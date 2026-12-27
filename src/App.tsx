@@ -15,6 +15,7 @@ import {
   equipItem,
   estimateEnemyCount,
   forgeUpgradeEquipped,
+  fulfillTradeContract,
   getCargoWeightAndCap,
   getDailyActionUsage,
   getDailyPassiveIncome,
@@ -1618,7 +1619,7 @@ export function App() {
                   !inOpenField &&
                   state.currentNodeId === raid.nodeId &&
                   state.activeRegionId === raid.regionId;
-                const garrisonPow = raidNode ? getNodeGarrisonDefensePower(raidNode) : 0;
+                const garrisonPow = raidNode ? getNodeGarrisonDefensePower(raidNode, state) : 0;
                 const stationedCnt = raidNode?.garrisonSoldiers?.length || 0;
 
                 if (raidBarCollapsed) {
@@ -1984,7 +1985,7 @@ export function App() {
                     const canUp = !!nextG && !gBuild && state.akce >= gAkce && state.kereste >= gKer && state.demir >= gDem;
                     const curGov = selectedNode.governorId ? COMPANIONS[selectedNode.governorId] : null;
                     const myComps = state.companions || [];
-                    const defPow = getNodeGarrisonDefensePower(selectedNode);
+                    const defPow = getNodeGarrisonDefensePower(selectedNode, state);
                     const stCount = selectedNode.garrisonSoldiers?.length || 0;
 
                     return (
@@ -2887,6 +2888,10 @@ export function App() {
             onSellItem={(idx) => {
               sound.playCoin();
               setState((s) => sellInventoryItem(s, idx));
+            }}
+            onFulfillContract={(nid) => {
+              sound.playCoin();
+              setState((s) => fulfillTradeContract(s, nid));
             }}
             onClose={() => setSheet(null)}
           />

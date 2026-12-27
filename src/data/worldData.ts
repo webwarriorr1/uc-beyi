@@ -469,7 +469,7 @@ export const SOLDIER_ROLES: Record<SoldierRole, RoleDef> = {
     maxHp: 62,
     atk: 9,
     def: 5,
-    upkeepAkce: 2,
+    upkeepAkce: 3,
     recruitCost: 28,
     promotesTo: ['alp', 'kemankes'],
     roleHint: 'Temel yaya er — piyade (Alp) veya okçu (Kemankeş) yoluna terfi eder.',
@@ -482,7 +482,7 @@ export const SOLDIER_ROLES: Record<SoldierRole, RoleDef> = {
     maxHp: 100,
     atk: 14,
     def: 13,
-    upkeepAkce: 5,
+    upkeepAkce: 8,
     recruitCost: 68,
     promotesTo: ['bolukbasi', 'akinci', 'sipahi'],
     roleHint: 'Ön saflarda kalkan duvarı kurar; ister yaya elit piyadeye, ister atlı süvariye terfi edebilir.',
@@ -495,7 +495,7 @@ export const SOLDIER_ROLES: Record<SoldierRole, RoleDef> = {
     maxHp: 74,
     atk: 17,
     def: 6,
-    upkeepAkce: 5,
+    upkeepAkce: 8,
     recruitCost: 64,
     isRanged: true,
     minRank: 'bolukbasi',
@@ -510,7 +510,7 @@ export const SOLDIER_ROLES: Record<SoldierRole, RoleDef> = {
     maxHp: 96,
     atk: 25,
     def: 9,
-    upkeepAkce: 8,
+    upkeepAkce: 15,
     recruitCost: 132,
     isRanged: true,
     isMounted: false,
@@ -526,7 +526,7 @@ export const SOLDIER_ROLES: Record<SoldierRole, RoleDef> = {
     maxHp: 108,
     atk: 22,
     def: 11,
-    upkeepAkce: 9,
+    upkeepAkce: 16,
     recruitCost: 138,
     isMounted: true,
     minRank: 'bolukbasi',
@@ -542,7 +542,7 @@ export const SOLDIER_ROLES: Record<SoldierRole, RoleDef> = {
     maxHp: 140,
     atk: 24,
     def: 19,
-    upkeepAkce: 11,
+    upkeepAkce: 22,
     recruitCost: 165,
     isMounted: true,
     minRank: 'sancak_beyi',
@@ -558,7 +558,7 @@ export const SOLDIER_ROLES: Record<SoldierRole, RoleDef> = {
     maxHp: 138,
     atk: 22,
     def: 18,
-    upkeepAkce: 10,
+    upkeepAkce: 19,
     recruitCost: 150,
     minRank: 'sancak_beyi',
     promotesTo: [],
@@ -911,9 +911,9 @@ export const WAR_TACTICS: Record<BattleFormation, WarTacticDef> = {
 export const BOOK_TACTIC_ORDER: BattleFormation[] = ['hilal', 'ates_kiskac', 'demir_kama'];
 
 export const GARRISON_SPECS = [
-  { level: 1, title: 'Gözcü Garnizonu', akce: 95, kereste: 5, demir: 3, buildDays: 2, dailyTax: 6, raidMult: 0.85 },
-  { level: 2, title: 'Zırhlı Kule Muhafızı', akce: 220, kereste: 10, demir: 7, buildDays: 4, dailyTax: 13, raidMult: 0.68 },
-  { level: 3, title: 'Aşılmaz Hisar Alayı', akce: 420, kereste: 16, demir: 14, buildDays: 6, dailyTax: 24, raidMult: 0.45 },
+  { level: 1, title: 'Gözcü Garnizonu', akce: 95, kereste: 5, demir: 3, buildDays: 2, dailyTax: 6, dailyUpkeep: 4, wallPower: 95, raidMult: 0.85 },
+  { level: 2, title: 'Zırhlı Kule Muhafızı', akce: 220, kereste: 10, demir: 7, buildDays: 4, dailyTax: 13, dailyUpkeep: 9, wallPower: 235, raidMult: 0.68 },
+  { level: 3, title: 'Aşılmaz Hisar Alayı', akce: 420, kereste: 16, demir: 14, buildDays: 6, dailyTax: 24, dailyUpkeep: 15, wallPower: 440, raidMult: 0.45 },
 ];
 
 export const EQUIPMENT_QUALITY_META: Record<
@@ -2396,7 +2396,56 @@ export const COMPANIONS: Record<CompanionId, CompanionDef> = {
 };
 
 export const CARAVAN_COST = 340;
-export const MAX_CARAVANS = 2;
+export const MAX_CARAVANS = 4;
+
+export interface CaravanTierSpec {
+  index: number;
+  routeName: string;
+  regionId: RegionId;
+  costAkce: number;
+  dailyAkce: number;
+  dailyAzik: number;
+  minRank: RankId;
+}
+
+export const CARAVAN_TIERS: CaravanTierSpec[] = [
+  {
+    index: 0,
+    routeName: 'Söğüt ↔ Karahisar Kervanı',
+    regionId: 'bati_uc',
+    costAkce: 340,
+    dailyAkce: 18,
+    dailyAzik: 1,
+    minRank: 'akinci_beyi',
+  },
+  {
+    index: 1,
+    routeName: 'Yaylacı ↔ Han-ı Kebir Kervanı',
+    regionId: 'ic_bozkir',
+    costAkce: 520,
+    dailyAkce: 26,
+    dailyAzik: 1,
+    minRank: 'akinci_beyi',
+  },
+  {
+    index: 2,
+    routeName: 'İznik ↔ Karahisar İpek Kervanı',
+    regionId: 'kuzey_sinir',
+    costAkce: 780,
+    dailyAkce: 36,
+    dailyAzik: 2,
+    minRank: 'sancak_beyi',
+  },
+  {
+    index: 3,
+    routeName: 'Bozok ↔ Han-ı Kebir Büyük Kervanı',
+    regionId: 'kuzey_sinir',
+    costAkce: 1150,
+    dailyAkce: 48,
+    dailyAzik: 2,
+    minRank: 'uc_beyi',
+  },
+];
 
 export const DAYS_PER_SEASON = 10;
 

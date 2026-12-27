@@ -6035,3 +6035,39 @@ button:disabled {
   color: #d6c5ab;
   line-height: 1.35;
 }
+
+/* ================= MERCHANT SUPPLY CONTRACT CARD ================= */
+.trade-contract-card {
+  border-color: rgba(251, 191, 36, 0.45) !important;
+  background: linear-gradient(135deg, rgba(45, 31, 14, 0.9) 0%, rgba(22, 16, 11, 0.94) 100%) !important;
+}
+
+.trade-contract-card.is-done {
+  border-color: rgba(74, 222, 128, 0.35) !important;
+  opacity: 0.84;
+}
+
+.contract-req-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.contract-req-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fde68a;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.contract-req-pill.ready {
+  color: #86efac;
+  border-color: rgba(74, 222, 128, 0.5);
+  background: rgba(22, 163, 74, 0.16);
+}
