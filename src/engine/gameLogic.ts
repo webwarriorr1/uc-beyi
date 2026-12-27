@@ -4817,11 +4817,12 @@ export function getMaxForgeLevel(demirciLevel = 0): number {
 
 export function getForgeCost(
   currentUpgradeLevel = 0,
-  demirciLevel = 3
+  demirciLevel = 3,
+  rarity: EquipmentItem['rarity'] = 'siradan'
 ): { akce: number; demir: number; kereste: number } | null {
   const maxLv = getMaxForgeLevel(demirciLevel);
   if (currentUpgradeLevel >= maxLv || currentUpgradeLevel >= 6) return null;
-  // Balanced Akçe-heavy + light Demir cost scaling per (+) level (zero Kereste required!)
+  // Base Akçe-heavy + light Demir cost scaling per (+) level (zero Kereste required)
   const table: { akce: number; demir: number; kereste: number }[] = [
     { akce: 85, demir: 1, kereste: 0 },  // 0 -> +1 (Demirci Sv.1)
     { akce: 165, demir: 2, kereste: 0 }, // +1 -> +2 (Demirci Sv.1)
@@ -4830,7 +4831,22 @@ export function getForgeCost(
     { akce: 610, demir: 5, kereste: 0 }, // +4 -> +5 (Demirci Sv.3)
     { akce: 860, demir: 7, kereste: 0 }, // +5 -> +6 (Demirci Sv.3)
   ];
-  return table[currentUpgradeLevel] || null;
+  const base = table[currentUpgradeLevel];
+  if (!base) return null;
+  // Noticeable Akçe multiplier by equipment quality/tier (Demir stays light)
+  const rarityAkceMult: Record<EquipmentItem['rarity'], number> = {
+    siradan: 1.0,
+    seckin: 1.55,
+    usta: 2.3,
+    efsanevi: 3.4,
+  };
+  const mult = rarityAkceMult[rarity] ?? 1.0;
+  const scaledAkce = Math.round((base.akce * mult) / 5) * 5;
+  return {
+    akce: scaledAkce,
+    demir: base.demir,
+    kereste: base.kereste,
+  };
 }
 
 export function forgeUpgradeEquipped(
@@ -4842,7 +4858,7 @@ export function forgeUpgradeEquipped(
   if (!item) return state;
   const demirciLv = state.buildings.demirci || 0;
   const lv = item.upgradeLevel || 0;
-  const cost = getForgeCost(lv, demirciLv);
+  const cost = getForgeCost(lv, demirciLv, item.rarity);
   if (!cost) return state;
   if (state.akce < cost.akce || state.demir < cost.demir || state.kereste < cost.kereste) {
     return state;

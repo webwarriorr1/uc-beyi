@@ -2051,7 +2051,7 @@ export const SmithySheet: React.FC<{
         </div>
 
         <div className="info-note" style={{ fontSize: 11 }}>
-          ⚒️ Artı (+) basma yalnızca <strong>Demirci Ocağı</strong>’nda <strong>Akçe + Demir</strong> ile yapılır. Demirci binası yükseldikçe sınır artar: <strong>Sv.1 → +2</strong> • <strong>Sv.2 → +4</strong> • <strong>Sv.3 → +6</strong>.
+          ⚒️ Artı (+) basma yalnızca <strong>Demirci Ocağı</strong>’nda <strong>Akçe + Demir</strong> ile yapılır. Akçe maliyeti ekipmanın <strong>kalitesine (Sıradan → Efsanevi)</strong> ve artı seviyesine göre artar. Demirci sınırı: <strong>Sv.1 → +2</strong> • <strong>Sv.2 → +4</strong> • <strong>Sv.3 → +6</strong>.
         </div>
 
         {forgeAnim && (
@@ -2107,7 +2107,7 @@ export const SmithySheet: React.FC<{
 
               const curPlus = it.upgradeLevel || 0;
               const qMeta = EQUIPMENT_QUALITY_META[it.rarity] || EQUIPMENT_QUALITY_META.siradan;
-              const cost = getForgeCost(curPlus, demirciLv);
+              const cost = getForgeCost(curPlus, demirciLv, it.rarity);
               const neededDemirci = nextCapNeededBuildingLv(curPlus);
               const cappedByBuilding = !cost && curPlus < 6 && neededDemirci !== null;
               const canAfford =
