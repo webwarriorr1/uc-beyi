@@ -206,6 +206,7 @@ export function App() {
   const [sheet, setSheet] = useState<ActiveSheet>(null);
   const [raidBarCollapsed, setRaidBarCollapsed] = useState(false);
   const [divanBarCollapsed, setDivanBarCollapsed] = useState(false);
+  const [objectiveCollapsed, setObjectiveCollapsed] = useState(false);
   const [strongholdNodeId, setStrongholdNodeId] = useState<string | null>(null);
   const [buildBanner, setBuildBanner] = useState<{ id: number; name: string; title: string; level: number } | null>(null);
   const [statInfoKey, setStatInfoKey] = useState<'akce' | 'azik' | 'guc' | 'dirlik' | null>(null);
@@ -1813,61 +1814,93 @@ export function App() {
                 </div>
               </div>
 
-              {/* SMART 1-TAP MAIN QUEST WAYFINDER BAR */}
-              {!selectedNode && !activeSelectedRoaming && !activeMarch && (
-                <button
-                  className={`objective-banner ${guidance.actionType === 'claim' ? 'claim-ready' : ''} ${state.pipMode ? 'shifted-for-pip' : ''}`}
-                  onClick={() => {
-                    if (guidance.actionType === 'claim' && guidance.claimQuestId) {
-                      sound.playQuestComplete();
-                      const cq = state.quests.find((x) => x.id === guidance.claimQuestId);
-                      if (cq) {
-                        flashSaveToast(`🏆 Görev Ödülü: +${cq.rewardAkce}🪙 Akçe • +${cq.rewardNam}👑 Nam`, 3000);
-                      }
-                      setState((s) => claimQuestReward(s, guidance.claimQuestId!));
-                      return;
-                    }
-                    sound.playClick();
-                    if (guidance.actionType === 'recruit') {
-                      if (currentNode.walkable) handleEnterNode(currentNode.id);
-                      else {
-                        setMapView('region');
-                        setSelectedNodeId('player_oba');
-                      }
-                    } else if (guidance.actionType === 'companions') {
-                      setSquadInitialTab('companions');
-                      setSheet('squad');
-                    } else if (guidance.actionType === 'inventory') {
-                      setSheet('inventory');
-                    } else if (guidance.actionType === 'oba') {
-                      setSheet('oba');
-                    } else if (guidance.actionType === 'diplomacy') {
-                      setSheet('diplomacy');
-                    } else if (guidance.actionType === 'anatolia') {
-                      setMapView('anatolia');
-                    } else if (guidance.actionType === 'enter_current' && guidance.targetNodeId) {
-                      handleEnterNode(guidance.targetNodeId);
-                    } else if (guidance.actionType === 'focus_node' && guidance.targetNodeId) {
-                      setMapView('region');
-                      setSelectedNodeId(guidance.targetNodeId);
-                    } else {
-                      if (guidance.ctaLabel === 'Karakter') {
-                        setCharacterInitialTab('overview');
-                        setSheet('character');
-                      } else {
-                        setQuestInitialTab('main');
-                        setSheet('quests');
-                      }
-                    }
-                  }}
-                >
-                  <Target size={15} className="obj-icon" />
-                  <div className="obj-stack">
-                    <span className="obj-text">{guidance.headline}</span>
-                    <small className="obj-sub">{guidance.advice}</small>
+              {/* SMART 1-TAP MAIN QUEST WAYFINDER BAR (Hidden on Anatolia overview & collapsible for a cleaner map!) */}
+              {mapView === 'region' && !selectedNode && !activeSelectedRoaming && !activeMarch && (
+                objectiveCollapsed ? (
+                  <button
+                    type="button"
+                    className={`obj-mini-pill ${guidance.actionType === 'claim' ? 'claim-ready' : ''} ${state.pipMode ? 'shifted-for-pip' : ''}`}
+                    onClick={() => {
+                      sound.playClick();
+                      setObjectiveCollapsed(false);
+                    }}
+                    title="Görev rehberini aç"
+                  >
+                    <Target size={13} />
+                    <span>{guidance.actionType === 'claim' ? '🏆 Ödül Hazır ▾' : 'Hedef ▾'}</span>
+                  </button>
+                ) : (
+                  <div
+                    className={`objective-banner ${guidance.actionType === 'claim' ? 'claim-ready' : ''} ${state.pipMode ? 'shifted-for-pip' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className="objective-banner-main"
+                      onClick={() => {
+                        if (guidance.actionType === 'claim' && guidance.claimQuestId) {
+                          sound.playQuestComplete();
+                          const cq = state.quests.find((x) => x.id === guidance.claimQuestId);
+                          if (cq) {
+                            flashSaveToast(`🏆 Görev Ödülü: +${cq.rewardAkce}🪙 Akçe • +${cq.rewardNam}👑 Nam`, 3000);
+                          }
+                          setState((s) => claimQuestReward(s, guidance.claimQuestId!));
+                          return;
+                        }
+                        sound.playClick();
+                        if (guidance.actionType === 'recruit') {
+                          if (currentNode.walkable) handleEnterNode(currentNode.id);
+                          else {
+                            setMapView('region');
+                            setSelectedNodeId('player_oba');
+                          }
+                        } else if (guidance.actionType === 'companions') {
+                          setSquadInitialTab('companions');
+                          setSheet('squad');
+                        } else if (guidance.actionType === 'inventory') {
+                          setSheet('inventory');
+                        } else if (guidance.actionType === 'oba') {
+                          setSheet('oba');
+                        } else if (guidance.actionType === 'diplomacy') {
+                          setSheet('diplomacy');
+                        } else if (guidance.actionType === 'anatolia') {
+                          setMapView('anatolia');
+                        } else if (guidance.actionType === 'enter_current' && guidance.targetNodeId) {
+                          handleEnterNode(guidance.targetNodeId);
+                        } else if (guidance.actionType === 'focus_node' && guidance.targetNodeId) {
+                          setMapView('region');
+                          setSelectedNodeId(guidance.targetNodeId);
+                        } else {
+                          if (guidance.ctaLabel === 'Karakter') {
+                            setCharacterInitialTab('overview');
+                            setSheet('character');
+                          } else {
+                            setQuestInitialTab('main');
+                            setSheet('quests');
+                          }
+                        }
+                      }}
+                    >
+                      <Target size={14} className="obj-icon" />
+                      <div className="obj-stack">
+                        <span className="obj-text">{guidance.headline}</span>
+                        <small className="obj-sub">{guidance.advice}</small>
+                      </div>
+                      <span className="obj-cta">{guidance.ctaLabel}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="obj-collapse-btn"
+                      title="Rehberi küçült (ferah harita)"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        sound.playClick();
+                        setObjectiveCollapsed(true);
+                      }}
+                    >
+                      —
+                    </button>
                   </div>
-                  <span className="obj-cta">{guidance.ctaLabel}</span>
-                </button>
+                )
               )}
 
               {/* ROYAL DIVAN COUNCIL & TURNING POINT ALERT — CONVENED INSIDE YOUR OWN OBA'S BEY OTAĞI! */}
@@ -2340,7 +2373,7 @@ export function App() {
                 setStatInfoKey('dirlik');
               }}
             >
-              <small>DİRLİK ⓘ</small>
+              <small>DİRLİK</small>
               <strong style={{ color: getDirlikEffects(state.moral).color }}><DirlikIcon size={14} /> {state.moral}</strong>
             </button>
           </div>
