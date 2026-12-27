@@ -1575,12 +1575,22 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           }
         }
 
-        if (infOrderRef.current === 'duvar') tacticScoreRef.current['Piyade Kalkan Duvarı'] += dt;
-        if (infOrderRef.current === 'hucum') tacticScoreRef.current['Piyade İleri Hücumu'] += dt * 1.1;
-        if (arcOrderRef.current === 'yaylim') tacticScoreRef.current['Okçu Yaylım Ateşi'] += dt * 1.15;
-        if (cavOrderRef.current === 'kanat') tacticScoreRef.current['Süvari Kanat Kuşatması'] += dt * 1.2;
-        if (cavOrderRef.current === 'yarma') tacticScoreRef.current['Süvari Merkez Yarması'] += dt * 1.15;
-        if (cavOrderRef.current === 'ricat') {
+        const hasLiveInf = fightersRef.current.some(
+          (f) => f.side !== 'enemy' && f.unitClass === 'infantry' && f.hp > 0
+        );
+        const hasLiveArc = fightersRef.current.some(
+          (f) => f.side !== 'enemy' && f.unitClass === 'archer' && f.hp > 0
+        );
+        const hasLiveCav = fightersRef.current.some(
+          (f) => f.side !== 'enemy' && f.unitClass === 'cavalry' && f.hp > 0
+        );
+
+        if (hasLiveInf && infOrderRef.current === 'duvar') tacticScoreRef.current['Piyade Kalkan Duvarı'] += dt;
+        if (hasLiveInf && infOrderRef.current === 'hucum') tacticScoreRef.current['Piyade İleri Hücumu'] += dt * 1.1;
+        if (hasLiveArc && arcOrderRef.current === 'yaylim') tacticScoreRef.current['Okçu Yaylım Ateşi'] += dt * 1.15;
+        if (hasLiveCav && cavOrderRef.current === 'kanat') tacticScoreRef.current['Süvari Kanat Kuşatması'] += dt * 1.2;
+        if (hasLiveCav && cavOrderRef.current === 'yarma') tacticScoreRef.current['Süvari Merkez Yarması'] += dt * 1.15;
+        if (hasLiveCav && cavOrderRef.current === 'ricat') {
           tacticScoreRef.current['Sahte Ricat Pususu'] += dt * 1.15;
           ricatLureSecRef.current = Math.min(5, ricatLureSecRef.current + dt);
         } else {

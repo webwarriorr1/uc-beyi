@@ -239,7 +239,7 @@ button:disabled {
   align-items: center;
   text-align: center;
   gap: 6px;
-  margin-top: 16px;
+  margin-top: 40px;
 }
 
 .menu-tagline {
@@ -1735,13 +1735,13 @@ button:disabled {
 .modal-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(8, 6, 5, 0.86);
-  backdrop-filter: blur(5px);
+  background: rgba(8, 6, 5, 0.91);
+  backdrop-filter: blur(7px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
   padding: calc(10px + var(--safe-top)) 10px calc(12px + env(safe-area-inset-bottom, 0px));
-  z-index: 30;
+  z-index: 38;
   animation: fadeBackdrop 0.18s ease-out;
 }
 
@@ -4395,7 +4395,7 @@ button:disabled {
   left: 10px;
   right: 10px;
   bottom: 74px;
-  z-index: 36;
+  z-index: 22;
   padding: 11px 12px 10px;
   border-radius: 14px;
   background: linear-gradient(180deg, rgba(31, 23, 15, 0.96), rgba(18, 13, 9, 0.97));

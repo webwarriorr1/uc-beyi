@@ -187,12 +187,12 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
       parsed.state.buildings.kisla = 0;
     }
     parsed.state.activeSkirmish = null;
-    // Repair a past typo baked into older saves & migrate character names smoothly
+    // Repair past typos baked into older saves & migrate character names smoothly
     parsed.state.nodes = (parsed.state.nodes || []).map((n) => ({
       ...n,
-      name: n.name.replace(/ə/g, 'i'),
+      name: n.name.replace(/ə/g, 'i').replace(/Haramiliri/g, 'Haramileri'),
       lordName: n.lordName === 'Selcan Hatun' ? 'Aybüke Hatun' : n.lordName,
-      enemyTitle: n.enemyTitle ? n.enemyTitle.replace(/ə/g, 'i') : n.enemyTitle,
+      enemyTitle: n.enemyTitle ? n.enemyTitle.replace(/ə/g, 'i').replace(/Haramiliri/g, 'Haramileri') : n.enemyTitle,
     }));
     parsed.state = ensureKostantiniyeContent(parsed.state);
     // Harmonize existing roaming enemy patrols to the High-Base + Low-Slope 4-region bands
