@@ -1118,7 +1118,11 @@ export function buildSettlementNpcDialogue(
  * Interactive Thank-You & Reaction Dialogue shown whenever ANY quest (main story, ferman delivery,
  * Oba construction, tournament, or NPC contract) is turned in / completed!
  */
-export function buildQuestCompletionDialogue(state: GameState, q: Quest): DialogueEvent {
+export function buildQuestCompletionDialogue(
+  state: GameState,
+  q: Quest,
+  awardedNamOverride?: number
+): DialogueEvent {
   const deliveryNode =
     q.kind === 'deliver_letter' && q.targetNodeId
       ? state.nodes.find((n) => n.id === q.targetNodeId)
@@ -1129,10 +1133,40 @@ export function buildQuestCompletionDialogue(state: GameState, q: Quest): Dialog
   const portrait = deliveryNode ? 'elci' : q.portrait;
   const itemDef = q.rewardItemId ? EQUIPMENT_CATALOG.find((e) => e.id === q.rewardItemId) : undefined;
   const tribeName = q.rewardTribeId ? state.tribes[q.rewardTribeId]?.name : undefined;
+  const shownNam = typeof awardedNamOverride === 'number' ? awardedNamOverride : q.rewardNam;
 
-  const rewardParts: string[] = [`+${q.rewardAkce}🪙 Akçe`, `+${q.rewardNam}👑 Nam`, '+8🔥 Dirlik'];
-  if (itemDef) rewardParts.push(`🎁 ${itemDef.name}`);
-  if (tribeName && q.rewardRelation) rewardParts.push(`🤝 ${tribeName} (+${q.rewardRelation} İlişki)`);
+  const questRewards: NonNullable<DialogueEvent['questRewards']> = [];
+  if (q.rewardAkce > 0) {
+    questRewards.push({ icon: '🪙', value: `+${q.rewardAkce}`, label: 'Akçe', tone: 'gold' });
+  }
+  if (shownNam > 0) {
+    questRewards.push({ icon: '👑', value: `+${shownNam}`, label: 'Nam', tone: 'nam' });
+  }
+  questRewards.push({ icon: '🔥', value: '+8', label: 'Dirlik', tone: 'moral' });
+  if (itemDef) {
+    const slotIcon =
+      itemDef.slot === 'weapon'
+        ? '⚔️'
+        : itemDef.slot === 'mount'
+          ? '🐎'
+          : itemDef.slot === 'helmet'
+            ? '🪖'
+            : '🛡️';
+    questRewards.push({
+      icon: slotIcon,
+      value: itemDef.name,
+      label: 'Heybeye Eklendi',
+      tone: 'item',
+    });
+  }
+  if (tribeName && q.rewardRelation) {
+    questRewards.push({
+      icon: '🤝',
+      value: `+${q.rewardRelation}`,
+      label: tribeName,
+      tone: 'relation',
+    });
+  }
 
   let reaction = '';
   let eventVisual: DialogueEvent['eventVisual'] = 'envoy';
@@ -1267,11 +1301,12 @@ export function buildQuestCompletionDialogue(state: GameState, q: Quest): Dialog
     speakerRole,
     portrait,
     eventVisual,
-    text: `${reaction}\n\n🏆 Teslim Alınan Ödül: ${rewardParts.join(' • ')}`,
+    text: reaction,
+    questRewards,
     choices: [
       {
         id: 'quest_done_ack',
-        label: 'Sağ olasın — Yola Devam!',
+        label: 'Ödülü Teslim Aldım — Devam Et',
         tone: 'quest',
         action: 'close',
       },

@@ -4021,6 +4021,147 @@ export function getSettlementEconomyProfile(
   return { label, azikMult, keresteMult, demirMult };
 }
 
+export interface SettlementMarketGearStock {
+  items: EquipmentItem[];
+  tierBadge: string;
+  description: string;
+  daysUntilRefresh: number;
+  prosperity: 'rich' | 'specialty' | 'modest';
+}
+
+function hashMarketSeed(seed: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h) % 100;
+}
+
+/**
+ * Dynamic, per-settlement rotating equipment stock:
+ * - Refreshes every 4 game days per settlement (deterministic, zero flicker).
+ * - Rich trade cities & caravanserais can carry Usta (Sv.3) and rare Efsanevi (Sv.4) pieces.
+ * - Specialized obas excel in their craft (Kızılkaya: steel/armor, Bozok: warhorses/blades).
+ * - Modest / poor / frontier settlements mostly stock Sıradan (Sv.1) & Seçkin (Sv.2).
+ */
+export function getSettlementMarketGear(
+  state: GameState,
+  node: MapNode
+): SettlementMarketGearStock {
+  const ROTATION_DAYS = 4;
+  const safeDay = Math.max(1, state.day || 1);
+  const cycle = Math.floor((safeDay - 1) / ROTATION_DAYS);
+  const daysUntilRefresh = ROTATION_DAYS - ((safeDay - 1) % ROTATION_DAYS);
+
+  type RarityOdds = Record<EquipmentItem['rarity'], number>;
+  let tierBadge = 'Mütevazı Tezgâh';
+  let description = 'Küçük sınır tezgâhı — çoğunlukla Sıradan ve Seçkin teçhizat bulunur.';
+  let prosperity: SettlementMarketGearStock['prosperity'] = 'modest';
+  let getOdds = (_slot: EquipmentItem['slot']): RarityOdds => ({
+    siradan: 88,
+    seckin: 42,
+    usta: 6,
+    efsanevi: 0,
+  });
+
+  if (node.id === 'karahisar_sehri') {
+    tierBadge = 'Zengin Başkent Çarşısı';
+    description = 'Anadolu’nun en büyük çarşısı — Seçkin, Usta İşi ve nadiren Efsanevi teçhizat düşer.';
+    prosperity = 'rich';
+    getOdds = () => ({ siradan: 72, seckin: 82, usta: 64, efsanevi: 34 });
+  } else if (node.id === 'sogut_sehri') {
+    tierBadge = 'Şehir Çarşısı';
+    description = 'İşlek uç şehri pazarı — Sıradan & Seçkin bol, Usta İşi ve nadiren Efsanevi gelir.';
+    prosperity = 'rich';
+    getOdds = () => ({ siradan: 84, seckin: 76, usta: 46, efsanevi: 18 });
+  } else if (node.type === 'caravanserai') {
+    tierBadge = 'Kervansaray Çarşısı';
+    description = 'Doğu-batı kervanlarının uğrak noktası — her birkaç günde farklı nadide parçalar gelir.';
+    prosperity = 'rich';
+    getOdds = () => ({ siradan: 66, seckin: 76, usta: 54, efsanevi: 28 });
+  } else if (node.id === 'kizilkaya_oba') {
+    tierBadge = 'Çelik & Zırh Ustaları';
+    description = 'Demirci Oğuz’un obası — silah ve zırhta Usta İşi güçlüdür, savaş atları sınırlıdır.';
+    prosperity = 'specialty';
+    getOdds = (slot) =>
+      slot === 'mount'
+        ? { siradan: 76, seckin: 36, usta: 8, efsanevi: 0 }
+        : { siradan: 74, seckin: 78, usta: 60, efsanevi: 22 };
+  } else if (node.id === 'bozok_oba') {
+    tierBadge = 'Akıncı Harası';
+    description = 'Bozok süvari obası — kılıç ve savaş atında üst seviye parçalar çıkar, ağır zırh azdır.';
+    prosperity = 'specialty';
+    getOdds = (slot) =>
+      slot === 'mount' || slot === 'weapon'
+        ? { siradan: 74, seckin: 78, usta: 56, efsanevi: 22 }
+        : { siradan: 76, seckin: 42, usta: 12, efsanevi: 0 };
+  } else if (node.id === 'yaylaci_oba') {
+    tierBadge = 'Mütevazı Yayla Pazarı';
+    description = 'Yayla harası — binek atları iyidir fakat üst seviye kılıç ve zırh bulmak zordur.';
+    prosperity = 'modest';
+    getOdds = (slot) =>
+      slot === 'mount'
+        ? { siradan: 84, seckin: 62, usta: 26, efsanevi: 8 }
+        : { siradan: 85, seckin: 46, usta: 10, efsanevi: 0 };
+  } else if (node.type === 'fortress' || node.type === 'mongol') {
+    tierBadge = 'Hisar İkmal Pazarı';
+    description = 'Askerî kale pazarı — temel ve seçkin donanım bulunur, Efsanevi çok nadirdir.';
+    prosperity = 'specialty';
+    getOdds = () => ({ siradan: 80, seckin: 68, usta: 34, efsanevi: 10 });
+  }
+
+  let picked: EquipmentItem[] = [];
+  for (const item of EQUIPMENT_CATALOG) {
+    const odds = getOdds(item.slot)[item.rarity] ?? 0;
+    if (odds <= 0) continue;
+    const roll = hashMarketSeed(`mkt_${node.id}_${cycle}_${item.id}`);
+    if (roll < odds) {
+      picked.push(item);
+    }
+  }
+
+  // Cap Efsanevi items to at most 2 per settlement cycle so each appearance feels special
+  const legendaries = picked.filter((i) => i.rarity === 'efsanevi');
+  if (legendaries.length > 2) {
+    const keptLegIds = new Set(
+      [...legendaries]
+        .sort(
+          (a, b) =>
+            hashMarketSeed(`leg_${node.id}_${cycle}_${a.id}`) -
+            hashMarketSeed(`leg_${node.id}_${cycle}_${b.id}`)
+        )
+        .slice(0, 2)
+        .map((x) => x.id)
+    );
+    picked = picked.filter((i) => i.rarity !== 'efsanevi' || keptLegIds.has(i.id));
+  }
+
+  // Guarantee at least 1 item per UI tab (weapon / armor+helmet / mount) so no tab is ever empty
+  const ensureCat = (pred: (e: EquipmentItem) => boolean, catKey: string) => {
+    if (picked.some(pred)) return;
+    const allowedRarities: EquipmentItem['rarity'][] =
+      prosperity === 'rich' ? ['siradan', 'seckin'] : ['siradan'];
+    const pool = EQUIPMENT_CATALOG.filter((e) => pred(e) && allowedRarities.includes(e.rarity));
+    const fallbackPool = pool.length > 0 ? pool : EQUIPMENT_CATALOG.filter(pred);
+    if (fallbackPool.length > 0) {
+      const idx = hashMarketSeed(`fb_${node.id}_${cycle}_${catKey}`) % fallbackPool.length;
+      picked.push(fallbackPool[idx]);
+    }
+  };
+  ensureCat((e) => e.slot === 'weapon', 'weapon');
+  ensureCat((e) => e.slot === 'armor' || e.slot === 'helmet', 'armor');
+  ensureCat((e) => e.slot === 'mount', 'mount');
+
+  return {
+    items: picked.sort((a, b) => a.value - b.value),
+    tierBadge,
+    description,
+    daysUntilRefresh,
+    prosperity,
+  };
+}
+
 /** Computes live supply price combining settlement economy, season, discounts, and bulk-buy stock surge */
 export function getLivingSupplyQuote(
   state: GameState,
@@ -4181,10 +4322,10 @@ export function claimQuestReward(state: GameState, questId: string): GameState {
     };
   }
 
-  next.logs = addLog(next, `Görev Ödülü Alındı: ${q.title} (+${q.rewardAkce} Akçe, +${q.rewardNam} Nam)!`, 'good');
+  next.logs = addLog(next, `Görev Ödülü Alındı: ${q.title} (+${q.rewardAkce} Akçe, +${awardedNam} Nam)!`, 'good');
   const synced = syncRankAndQuests(next);
   if (!synced.pendingUcBeyiFinale) {
-    synced.activeDialogue = buildQuestCompletionDialogue(synced, q);
+    synced.activeDialogue = buildQuestCompletionDialogue(synced, q, awardedNam);
   }
   return synced;
 }

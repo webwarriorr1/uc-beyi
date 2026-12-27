@@ -490,6 +490,12 @@ export interface DialogueEvent {
     enemyPower: number;
     enemyLabel: string;
   };
+  questRewards?: {
+    icon: string;
+    value: string;
+    label: string;
+    tone: 'gold' | 'nam' | 'moral' | 'item' | 'relation';
+  }[];
   eventTemplateId?: string;
   isUniqueEvent?: boolean;
 }

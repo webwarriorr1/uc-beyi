@@ -47,6 +47,7 @@ import {
   getRecruitCost,
   getRelationLabel,
   getSettlementEconomyProfile,
+  getSettlementMarketGear,
   getSettlementRecruitQuota,
   getSoldierEffectiveUpkeep,
   getSquadCap,
@@ -197,6 +198,28 @@ export const DialogueModal: React.FC<{
         )}
 
         <p className="dlg-text">{dlg.text}</p>
+
+        {dlg.questRewards && dlg.questRewards.length > 0 && (
+          <div className="quest-reward-showcase">
+            <div className="quest-reward-head">🏆 KAZANILAN ÖDÜLLER</div>
+            <div className="quest-reward-grid">
+              {dlg.questRewards.map((rw, idx) => (
+                <div
+                  key={`${rw.label}-${idx}`}
+                  className={`quest-reward-tile tone-${rw.tone}`}
+                  style={{ animationDelay: `${idx * 70}ms` }}
+                >
+                  <span className="qr-icon">{rw.icon}</span>
+                  <div className="qr-meta">
+                    <strong>{rw.value}</strong>
+                    <small>{rw.label}</small>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="dlg-choices">
           {dlg.choices.map((c) => (
             <button
@@ -3100,11 +3123,12 @@ export const MarketSheet: React.FC<{
     }, 2600);
   };
 
-  const filteredGear = EQUIPMENT_CATALOG.filter((item) => {
+  const marketStock = getSettlementMarketGear(state, node);
+  const filteredGear = marketStock.items.filter((item) => {
     if (equipCat === 'weapon') return item.slot === 'weapon';
     if (equipCat === 'armor') return item.slot === 'armor' || item.slot === 'helmet';
     return item.slot === 'mount';
-  }).sort((a, b) => a.value - b.value);
+  });
 
   const ownedCargoEntries = (Object.keys(TRADE_GOODS) as TradeGoodId[])
     .map((gid) => ({ gid, qty: state.cargo[gid], def: TRADE_GOODS[gid] }))
@@ -3397,27 +3421,33 @@ export const MarketSheet: React.FC<{
 
         {tab === 'gear' && (
           <div key="gear" className="scroll-list tab-pane-anim">
-            <div className="info-note" style={{ fontSize: 11, marginBottom: 4 }}>
-              ⚒️ <strong>Usta İşi (Sv.3)</strong> ve <strong>Efsanevi (Sv.4)</strong> silah, zırh ve atlar ganimet veya görevden bedava düşmez — yalnızca pazarlardan Akçe ile edinilir.
+            <div className={`market-stock-bar tier-${marketStock.prosperity}`}>
+              <div className="market-stock-top">
+                <strong>🏪 {marketStock.tierBadge}</strong>
+                <span className="market-refresh-pill">
+                  🔄 {marketStock.daysUntilRefresh} gün sonra yenilenir
+                </span>
+              </div>
+              <small>{marketStock.description}</small>
             </div>
             <div className="equip-subtabs">
               <button
                 className={equipCat === 'weapon' ? 'active' : ''}
                 onClick={() => { if (equipCat !== 'weapon') { sound.playTabSwitch(); setEquipCat('weapon'); } }}
               >
-                ⚔️ Silah
+                ⚔️ Silah ({marketStock.items.filter((i) => i.slot === 'weapon').length})
               </button>
               <button
                 className={equipCat === 'armor' ? 'active' : ''}
                 onClick={() => { if (equipCat !== 'armor') { sound.playTabSwitch(); setEquipCat('armor'); } }}
               >
-                🛡️ Zırh
+                🛡️ Zırh ({marketStock.items.filter((i) => i.slot === 'armor' || i.slot === 'helmet').length})
               </button>
               <button
                 className={equipCat === 'mount' ? 'active' : ''}
                 onClick={() => { if (equipCat !== 'mount') { sound.playTabSwitch(); setEquipCat('mount'); } }}
               >
-                🐎 At
+                🐎 At ({marketStock.items.filter((i) => i.slot === 'mount').length})
               </button>
             </div>
 
@@ -3425,6 +3455,8 @@ export const MarketSheet: React.FC<{
               {filteredGear.map((item) => {
                 const price = Math.round(item.value * discount);
                 const qMeta = EQUIPMENT_QUALITY_META[item.rarity] || EQUIPMENT_QUALITY_META.siradan;
+                const isEquippedHere = state.equipped[item.slot]?.id === item.id;
+                const isInBag = state.inventory.some((inv) => inv.id === item.id);
                 const slotTag =
                   item.slot === 'helmet'
                     ? 'Miğfer'
@@ -3445,6 +3477,11 @@ export const MarketSheet: React.FC<{
                           >
                             {qMeta.stars} {qMeta.label}
                           </span>
+                          {(isEquippedHere || isInBag) && (
+                            <span className="mini-tag good">
+                              {isEquippedHere ? '✓ Kuşanıldı' : '✓ Heybende'}
+                            </span>
+                          )}
                         </div>
                         <small>
                           {slotTag} •{' '}
@@ -4500,7 +4537,17 @@ export const QuestSheet: React.FC<{
                   </div>
                   <p className="item-desc">{q.description}</p>
                   <div className="item-foot">
-                    <span className="reward-txt">+{q.rewardAkce}🪙 • +{q.rewardNam} Nam {q.rewardItemId ? '• 🎁 Ekipman' : ''}</span>
+                    <div className="quest-reward-chips">
+                      <span className="qr-chip gold">🪙 +{q.rewardAkce}</span>
+                      <span className="qr-chip nam">👑 +{q.rewardNam} Nam</span>
+                      {q.rewardItemId && (() => {
+                        const rItem = EQUIPMENT_CATALOG.find((e) => e.id === q.rewardItemId);
+                        return rItem ? <span className="qr-chip item">🎁 {rItem.name}</span> : null;
+                      })()}
+                      {q.rewardTribeId && q.rewardRelation ? (
+                        <span className="qr-chip rel">🤝 +{q.rewardRelation} {state.tribes[q.rewardTribeId]?.name}</span>
+                      ) : null}
+                    </div>
                     {q.completed && (
                       <button className="btn-sm primary" onClick={() => onClaim(q.id)}>Ödülü Al!</button>
                     )}
@@ -4553,7 +4600,17 @@ export const QuestSheet: React.FC<{
                       </div>
                       <p className="item-desc">{q.shortObjective}</p>
                       <div className="item-foot">
-                        <span className="reward-txt">+{q.rewardAkce}🪙 • +{q.rewardNam} Nam {q.rewardItemId ? '• 🎁 Ekipman' : ''}</span>
+                        <div className="quest-reward-chips">
+                          <span className="qr-chip gold">🪙 +{q.rewardAkce}</span>
+                          <span className="qr-chip nam">👑 +{q.rewardNam} Nam</span>
+                          {q.rewardItemId && (() => {
+                            const rItem = EQUIPMENT_CATALOG.find((e) => e.id === q.rewardItemId);
+                            return rItem ? <span className="qr-chip item">🎁 {rItem.name}</span> : null;
+                          })()}
+                          {q.rewardTribeId && q.rewardRelation ? (
+                            <span className="qr-chip rel">🤝 +{q.rewardRelation} {state.tribes[q.rewardTribeId]?.name}</span>
+                          ) : null}
+                        </div>
                         {q.completed && (
                           <button
                             className="btn-sm primary"

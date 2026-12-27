@@ -5843,3 +5843,195 @@ button:disabled {
   line-height: 1.42;
   font-style: italic;
 }
+
+/* ================= QUEST REWARD SHOWCASE & CHIPS ================= */
+.quest-reward-showcase {
+  margin: 2px 0 6px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(44, 31, 16, 0.86) 0%, rgba(22, 16, 10, 0.94) 100%);
+  border: 1px solid rgba(234, 179, 8, 0.42);
+}
+
+.quest-reward-head {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  color: #fde68a;
+  margin-bottom: 7px;
+}
+
+.quest-reward-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quest-reward-tile {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  flex: 1 1 auto;
+  min-width: 96px;
+  animation: questRewardFadeIn 0.28s ease-out both;
+}
+
+.quest-reward-tile.tone-gold {
+  background: rgba(217, 119, 6, 0.16);
+  border-color: rgba(251, 191, 36, 0.42);
+}
+
+.quest-reward-tile.tone-nam {
+  background: rgba(139, 92, 246, 0.16);
+  border-color: rgba(196, 181, 253, 0.4);
+}
+
+.quest-reward-tile.tone-moral {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(110, 231, 183, 0.36);
+}
+
+.quest-reward-tile.tone-item {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(253, 224, 71, 0.55);
+  flex-basis: 100%;
+}
+
+.quest-reward-tile.tone-relation {
+  background: rgba(59, 130, 246, 0.16);
+  border-color: rgba(147, 197, 253, 0.4);
+}
+
+.qr-icon {
+  font-size: 18px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.qr-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.qr-meta strong {
+  font-size: 12.5px;
+  color: #fef9c3;
+  line-height: 1.15;
+}
+
+.qr-meta small {
+  font-size: 10px;
+  color: #d6c5ab;
+  line-height: 1.2;
+}
+
+@keyframes questRewardFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.quest-reward-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.qr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f5ebe0;
+}
+
+.qr-chip.gold {
+  background: rgba(217, 119, 6, 0.18);
+  border-color: rgba(251, 191, 36, 0.36);
+  color: #fde68a;
+}
+
+.qr-chip.nam {
+  background: rgba(139, 92, 246, 0.18);
+  border-color: rgba(196, 181, 253, 0.35);
+  color: #ddd6fe;
+}
+
+.qr-chip.item {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(253, 224, 71, 0.45);
+  color: #fef08a;
+}
+
+.qr-chip.rel {
+  background: rgba(59, 130, 246, 0.18);
+  border-color: rgba(147, 197, 253, 0.36);
+  color: #bfdbfe;
+}
+
+/* ================= ROTATING SETTLEMENT MARKET STOCK BAR ================= */
+.market-stock-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  margin-bottom: 4px;
+  background: rgba(24, 18, 13, 0.85);
+  border: 1px solid rgba(212, 175, 114, 0.28);
+}
+
+.market-stock-bar.tier-rich {
+  background: linear-gradient(135deg, rgba(46, 33, 15, 0.88), rgba(24, 18, 12, 0.92));
+  border-color: rgba(251, 191, 36, 0.44);
+}
+
+.market-stock-bar.tier-specialty {
+  background: linear-gradient(135deg, rgba(24, 34, 42, 0.88), rgba(18, 16, 13, 0.92));
+  border-color: rgba(96, 165, 250, 0.36);
+}
+
+.market-stock-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.market-stock-top strong {
+  font-size: 11.5px;
+  color: #fde68a;
+}
+
+.market-refresh-pill {
+  font-size: 10px;
+  font-weight: 700;
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(110, 231, 183, 0.35);
+  padding: 2px 7px;
+  border-radius: 99px;
+}
+
+.market-stock-bar small {
+  font-size: 10.5px;
+  color: #d6c5ab;
+  line-height: 1.35;
+}
