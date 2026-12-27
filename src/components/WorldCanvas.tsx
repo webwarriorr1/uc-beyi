@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { GameState, MapNode, RegionId, RoamingEntity } from '../types/game';
 import { getEnemyFactionVisuals, getRankDef, REGION_MAP_ASSETS, REGIONS, SCENE_ASSETS } from '../data/worldData';
-import { computeQuickSquadPower, getActiveMainQuest, getTotalObaLevel, isQuestUnlocked } from '../engine/gameLogic';
+import { computeQuickSquadPower, getActiveMainQuest, getTotalObaLevel, isQuestUnlocked, isRegionUnlocked } from '../engine/gameLogic';
 import { drawAnimatedWarrior } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
 
@@ -403,24 +403,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         ctx.fillStyle = vig;
         ctx.fillRect(0, 0, w, h);
 
-        // Historical Landmark Marker: Konstantiniyye (İstanbul) on the Bosphorus strait!
-        const istX = w * 0.32;
-        const istY = h * (st.pipMode ? 0.29 : 0.19);
-        const istText = '👑 Konstantiniyye (İstanbul)';
-        ctx.font = '700 10.5px Cinzel, serif';
-        const istW = ctx.measureText(istText).width + 24;
-        ctx.fillStyle = 'rgba(30, 20, 45, 0.88)';
-        ctx.beginPath();
-        ctx.roundRect(istX - istW / 2, istY - 12, istW, 22, 99);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(216, 180, 254, 0.7)';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-        ctx.fillStyle = '#f3e8ff';
-        ctx.textAlign = 'center';
-        ctx.fillText(istText, istX, istY + 2.5);
-
-        // Region markers cleanly positioned across Marmara, Western Frontier & Central Anatolia (NO dashed lines!)
+        // Region markers cleanly positioned across Kostantiniye, Marmara, Western Frontier & Central Anatolia!
         const topOffset = h * (st.pipMode ? 0.24 : 0.14);
         const rPos = REGIONS.map((r) => ({
           r,
@@ -468,49 +451,96 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         for (const { r, sx, sy } of rPos) {
           const isHere = st.activeRegionId === r.id;
           const isObjRegion = objectiveNode?.regionId === r.id;
+          const unlocked = isRegionUnlocked(st, r.id);
+          const isFinalRegion = r.id === 'kostantiniye';
           const regNodes = st.nodes.filter((n) => n.regionId === r.id);
           const enemyLeft = regNodes.filter((n) => n.controlledBy === 'enemy').length;
 
-          if (isObjRegion) {
+          if (isObjRegion && unlocked) {
             const pulse = 1 + Math.sin(t * 4.5) * 0.12;
             ctx.strokeStyle = 'rgba(250, 204, 21, 0.92)';
             ctx.lineWidth = 3;
             ctx.beginPath();
             ctx.arc(sx, sy, 31 * pulse, 0, Math.PI * 2);
             ctx.stroke();
+          } else if (isFinalRegion && unlocked && enemyLeft > 0) {
+            const pulse = 1 + Math.sin(t * 3.2) * 0.08;
+            ctx.strokeStyle = 'rgba(192, 132, 252, 0.78)';
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.arc(sx, sy, 29 * pulse, 0, Math.PI * 2);
+            ctx.stroke();
           }
 
-          ctx.fillStyle = isHere ? 'rgba(153, 27, 27, 0.94)' : 'rgba(26, 20, 16, 0.9)';
+          ctx.fillStyle = !unlocked
+            ? 'rgba(24, 20, 24, 0.88)'
+            : isHere
+              ? 'rgba(153, 27, 27, 0.94)'
+              : isFinalRegion
+                ? 'rgba(58, 22, 92, 0.92)'
+                : 'rgba(26, 20, 16, 0.9)';
           ctx.beginPath();
           ctx.arc(sx, sy, 23, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = isHere ? '#fde047' : '#d4af72';
-          ctx.lineWidth = isHere ? 3 : 2;
+          ctx.strokeStyle = !unlocked
+            ? 'rgba(161, 161, 170, 0.55)'
+            : isHere
+              ? '#fde047'
+              : isFinalRegion
+                ? '#e9d5ff'
+                : '#d4af72';
+          ctx.lineWidth = isHere || isFinalRegion ? 2.8 : 2;
           ctx.stroke();
 
           ctx.font = '16px Inter, sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText(r.id === 'bati_uc' ? '⛺' : r.id === 'ic_bozkir' ? '🕌' : '🏰', sx, sy + 5.5);
+          ctx.fillText(
+            !unlocked
+              ? '🔒'
+              : r.id === 'bati_uc'
+                ? '⛺'
+                : r.id === 'ic_bozkir'
+                  ? '🕌'
+                  : r.id === 'kostantiniye'
+                    ? '👑'
+                    : '🏰',
+            sx,
+            sy + 5.5
+          );
 
           ctx.font = '700 11px Cinzel, serif';
-          const tw = Math.max(ctx.measureText(r.name).width, 112);
+          const tw = Math.max(ctx.measureText(r.name).width, 118);
           const pw = tw + 16;
-          ctx.fillStyle = isHere ? 'rgba(127, 29, 29, 0.94)' : 'rgba(20, 16, 13, 0.9)';
+          ctx.fillStyle = !unlocked
+            ? 'rgba(20, 18, 22, 0.88)'
+            : isHere
+              ? 'rgba(127, 29, 29, 0.94)'
+              : isFinalRegion
+                ? 'rgba(38, 18, 60, 0.92)'
+                : 'rgba(20, 16, 13, 0.9)';
           ctx.beginPath();
           ctx.roundRect(sx - pw / 2, sy + 27, pw, 30, 8);
           ctx.fill();
-          ctx.strokeStyle = isHere ? '#fde047' : 'rgba(212, 175, 114, 0.5)';
+          ctx.strokeStyle = !unlocked
+            ? 'rgba(161, 161, 170, 0.45)'
+            : isHere
+              ? '#fde047'
+              : isFinalRegion
+                ? 'rgba(216, 180, 254, 0.72)'
+                : 'rgba(212, 175, 114, 0.5)';
           ctx.lineWidth = 1.2;
           ctx.stroke();
 
-          ctx.fillStyle = '#fef3c7';
+          ctx.fillStyle = !unlocked ? '#d4d4d8' : '#fef3c7';
           ctx.fillText(r.name, sx, sy + 40);
           ctx.font = '600 9.5px Inter, sans-serif';
-          ctx.fillStyle = enemyLeft === 0 ? '#4ade80' : '#d6c8b6';
+          ctx.fillStyle = !unlocked ? '#fbbf24' : enemyLeft === 0 ? '#4ade80' : isFinalRegion ? '#e9d5ff' : '#d6c8b6';
           ctx.fillText(
-            isHere
-              ? `BURADASIN • ${enemyLeft > 0 ? `${enemyLeft} Düşman` : 'Temiz ✓'}`
-              : `${r.difficulty} • ${enemyLeft > 0 ? `${enemyLeft} Düşman` : 'Temiz ✓'}`,
+            !unlocked
+              ? '🔒 3. Rütbe (Oba Beyi) ile Açılır'
+              : isHere
+                ? `BURADASIN • ${enemyLeft > 0 ? `${enemyLeft} Kale` : 'Fethedildi 👑'}`
+                : `${r.difficulty} • ${enemyLeft > 0 ? `${enemyLeft} Kale` : 'Fethedildi 👑'}`,
             sx,
             sy + 52
           );
@@ -544,6 +574,66 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       });
 
       const regionNodes = st.nodes.filter((n) => n.regionId === st.activeRegionId);
+
+      // Custom atmospheric Bosphorus Strait, Golden Horn Chain & Imperial Glow on the 4th Region (Kostantiniye)!
+      if (st.activeRegionId === 'kostantiniye') {
+        ctx.save();
+        // Shimmering Bosphorus Strait ribbon separating Asian shore (Üsküdar/Boğaz) from European peninsula (Kostantiniye)
+        const straitGrad = ctx.createLinearGradient(w * 0.54, mapTop, w * 0.64, mapTop + mapHeight);
+        straitGrad.addColorStop(0, 'rgba(14, 116, 144, 0.42)');
+        straitGrad.addColorStop(0.5, 'rgba(30, 64, 175, 0.36)');
+        straitGrad.addColorStop(1, 'rgba(14, 116, 144, 0.44)');
+        ctx.strokeStyle = straitGrad;
+        ctx.lineWidth = Math.max(26, w * 0.08);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(w * 0.66, mapTop - 10);
+        ctx.bezierCurveTo(w * 0.62, mapTop + mapHeight * 0.36, w * 0.56, mapTop + mapHeight * 0.65, w * 0.6, mapTop + mapHeight + 18);
+        ctx.stroke();
+
+        // Golden Horn (Haliç) inlet curving between Galata & Constantinople
+        ctx.strokeStyle = 'rgba(29, 78, 216, 0.34)';
+        ctx.lineWidth = Math.max(14, w * 0.042);
+        ctx.beginPath();
+        ctx.moveTo(w * 0.58, mapTop + mapHeight * 0.46);
+        ctx.quadraticCurveTo(w * 0.38, mapTop + mapHeight * 0.34, w * 0.24, mapTop + mapHeight * 0.26);
+        ctx.stroke();
+
+        // Heavy Iron Golden Horn Chain (snaps visually once Haliç Zinciri is conquered!)
+        const galataN = regionNodes.find((x) => x.id === 'galata_iskelesi');
+        const halicN = regionNodes.find((x) => x.id === 'halic_zinciri');
+        if (galataN && halicN) {
+          const gP = toScreen(galataN.x, galataN.y);
+          const hP = toScreen(halicN.x, halicN.y);
+          const chainBroken = halicN.controlledBy === 'player';
+          ctx.strokeStyle = chainBroken ? 'rgba(148, 163, 184, 0.35)' : 'rgba(251, 191, 36, 0.85)';
+          ctx.lineWidth = chainBroken ? 2 : 3.4;
+          ctx.setLineDash(chainBroken ? [4, 10] : [6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(gP.sx, gP.sy);
+          ctx.lineTo(hP.sx, hP.sy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Glowing Şahi Cannon Foundry fire at Üsküdar when Şahi Topu is forged!
+        if (st.kostantiniyePrep?.sahi_topu) {
+          const usk = regionNodes.find((x) => x.id === 'uskudar_ordugah');
+          if (usk) {
+            const up = toScreen(usk.x, usk.y);
+            const cPulse = 0.85 + Math.sin(t * 9) * 0.16;
+            const fg = ctx.createRadialGradient(up.sx - 18, up.sy - 6, 2, up.sx - 18, up.sy - 6, 24 * cPulse);
+            fg.addColorStop(0, 'rgba(253, 224, 71, 0.85)');
+            fg.addColorStop(0.55, 'rgba(234, 88, 12, 0.38)');
+            fg.addColorStop(1, 'rgba(234, 88, 12, 0)');
+            ctx.fillStyle = fg;
+            ctx.beginPath();
+            ctx.arc(up.sx - 18, up.sy - 6, 24 * cPulse, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
       const curNode = regionNodes.find((n) => n.id === st.currentNodeId);
       const inOpenField = !!(st.playerMapPos && st.playerMapPos.regionId === st.activeRegionId);
       const stationaryAnchor = inOpenField
@@ -727,6 +817,51 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         } else if (n.type === 'tribe') {
           const col = n.tribeId ? st.tribes[n.tribeId].bannerColor : '#d97706';
           drawYurtCluster(p.sx, p.sy, col, 3, t);
+        } else if (n.id === 'kostantiniye_sur') {
+          // Grand Imperial Triple-Walled Constantinople Citadel with Golden Domes!
+          const conquered = n.controlledBy === 'player';
+          const impAura = ctx.createRadialGradient(p.sx, p.sy - 6, 4, p.sx, p.sy - 6, 36);
+          impAura.addColorStop(0, conquered ? 'rgba(250, 204, 21, 0.42)' : 'rgba(168, 85, 247, 0.38)');
+          impAura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = impAura;
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy - 6, 36, 0, Math.PI * 2);
+          ctx.fill();
+          // Outer Theodosian Wall Curtain
+          ctx.fillStyle = '#c4b59b';
+          ctx.fillRect(p.sx - 24, p.sy - 6, 48, 16);
+          ctx.fillStyle = '#9c8c72';
+          ctx.fillRect(p.sx - 26, p.sy - 14, 9, 24);
+          ctx.fillRect(p.sx + 17, p.sy - 14, 9, 24);
+          // Grand Imperial Dome (Hagia Sophia silhouette)
+          ctx.fillStyle = conquered ? '#b45309' : '#6b21a8';
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy - 12, 13, Math.PI, 0);
+          ctx.fill();
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          // Twin side domes
+          ctx.fillStyle = '#d6c5ab';
+          ctx.beginPath();
+          ctx.arc(p.sx - 12, p.sy - 8, 6, Math.PI, 0);
+          ctx.arc(p.sx + 12, p.sy - 8, 6, Math.PI, 0);
+          ctx.fill();
+          // Imperial Banner atop the Great Dome
+          const wv = Math.sin(t * 5.2) * 2.2;
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(p.sx, p.sy - 25);
+          ctx.lineTo(p.sx, p.sy - 39);
+          ctx.stroke();
+          ctx.fillStyle = conquered ? '#dc2626' : '#7e22ce';
+          ctx.beginPath();
+          ctx.moveTo(p.sx, p.sy - 39);
+          ctx.lineTo(p.sx + 14, p.sy - 35 + wv);
+          ctx.lineTo(p.sx, p.sy - 30);
+          ctx.closePath();
+          ctx.fill();
         } else if (n.type === 'fortress') {
           drawFortressIcon(p.sx, p.sy, n.controlledBy === 'player' ? '#dc2626' : '#7c3aed', t);
         } else if (n.type === 'mongol') {

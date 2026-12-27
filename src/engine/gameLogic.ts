@@ -26,6 +26,7 @@ import {
   RANKS,
   REGIONS,
   SEASON_INFO,
+  SIEGE_PREP_SPECS,
   SOLDIER_ROLES,
   TIME_INFO,
   TRADE_GOODS,
@@ -40,6 +41,7 @@ import {
   getDirlikEffects,
   getEffectiveAllyBonusPower,
   getEffectiveNodeStrength,
+  getKostantiniyeSiegeStatus,
   getWorldFactionEffects,
   rollDivanPetition,
   rollTurningPointEvent,
@@ -66,6 +68,7 @@ import {
   RegionId,
   RoamingEntity,
   Season,
+  SiegePrepId,
   Soldier,
   SoldierRole,
   TimeOfDay,
@@ -309,6 +312,12 @@ export function advanceMarchToFieldPos(
   return { state: next, phases: travel.phases, label: travel.label };
 }
 
+/** Regions 1-3 are open from start; Region 4 (Kostantiniye) opens for exploration at Rank 3 (Oba Beyi / Akıncı Beyi) */
+export function isRegionUnlocked(state: GameState, regionId: RegionId): boolean {
+  if (regionId !== 'kostantiniye') return true;
+  return hasReachedRank(state.rank, 'akinci_beyi');
+}
+
 export function getRegionTravelDetails(
   state: GameState,
   fromRegionId: RegionId,
@@ -321,8 +330,10 @@ export function getRegionTravelDetails(
 
   // Cross-Anatolia expeditions feel genuinely substantial both in-game and in real time!
   const isLongCross =
-    (fromRegionId === 'ic_bozkir' && toRegionId === 'kuzey_sinir') ||
-    (fromRegionId === 'kuzey_sinir' && toRegionId === 'ic_bozkir');
+    (fromRegionId === 'ic_bozkir' && (toRegionId === 'kuzey_sinir' || toRegionId === 'kostantiniye')) ||
+    ((fromRegionId === 'kuzey_sinir' || fromRegionId === 'kostantiniye') && toRegionId === 'ic_bozkir') ||
+    (fromRegionId === 'bati_uc' && toRegionId === 'kostantiniye') ||
+    (fromRegionId === 'kostantiniye' && toRegionId === 'bati_uc');
   const basePhases = isLongCross ? 6 : 4; // 1 full day (4 vakit) adjacent, 1.5 days (6 vakit) across Anatolia
   const weatherExtra = w.travelDays > 1 ? 2 : 0; // +2 vakit in snow/blizzard
   const phases = basePhases + weatherExtra;
@@ -410,6 +421,17 @@ export function spawnRegionWarbands(
       ],
       minP: 112,
       maxP: 190,
+    },
+    kostantiniye: {
+      names: [
+        'İmparatorluk Katafrakt Alayı',
+        'Vareg Baltacı Müfrezesi',
+        'Ceneviz Zırhlı Devriyesi',
+        'Boğaz Muhafız Birliği',
+        'Theodosius Sur Kolcusu',
+      ],
+      minP: 1350,
+      maxP: 2150,
     },
   };
 
@@ -500,12 +522,19 @@ export function spawnRegionWarbands(
               eliteBase: 330 + Math.random() * 100,
               eliteSlope: 0.17 + Math.random() * 0.03,
             }
-          : {
-              normBase: 680 + Math.random() * 180,
-              normSlope: 0.19 + Math.random() * 0.03,
-              eliteBase: 960 + Math.random() * 220,
-              eliteSlope: 0.21 + Math.random() * 0.03,
-            };
+          : regionId === 'kostantiniye'
+            ? {
+                normBase: 1450 + Math.random() * 260,
+                normSlope: 0.16 + Math.random() * 0.03,
+                eliteBase: 1950 + Math.random() * 300,
+                eliteSlope: 0.18 + Math.random() * 0.03,
+              }
+            : {
+                normBase: 680 + Math.random() * 180,
+                normSlope: 0.19 + Math.random() * 0.03,
+                eliteBase: 960 + Math.random() * 220,
+                eliteSlope: 0.21 + Math.random() * 0.03,
+              };
 
     const scoutMult = !makeElite && needed % 2 === 0 ? 0.86 : 1.0;
     const power = makeElite
@@ -591,6 +620,12 @@ export function spawnRegionWarbands(
       maxP: 180,
       goods: ['baharat', 'kurk', 'demir_kulce'],
     },
+    kostantiniye: {
+      names: ['İmparatorluk Hazine Kervanı', 'Ceneviz Zırh İkmal Kolu', 'Boğaz Cephane Konvoyu'],
+      minP: 1300,
+      maxP: 1850,
+      goods: ['baharat', 'hali', 'demir_kulce'],
+    },
   };
   const ecTmpl = enemyCaravanTemplates[regionId];
   while (enemyCaravansNeeded > 0 && enemyNodes.length >= 1) {
@@ -604,7 +639,9 @@ export function spawnRegionWarbands(
         ? { base: 44 + Math.random() * 22, slope: 0.09 }
         : regionId === 'ic_bozkir'
           ? { base: 240 + Math.random() * 80, slope: 0.15 }
-          : { base: 720 + Math.random() * 200, slope: 0.2 };
+          : regionId === 'kostantiniye'
+            ? { base: 1420 + Math.random() * 260, slope: 0.17 }
+            : { base: 720 + Math.random() * 200, slope: 0.2 };
     const ecPower = Math.round(ecRegionCfg.base + ecExcess * ecRegionCfg.slope);
     list.push({
       id: `roam_ecar_${regionId}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -748,6 +785,7 @@ export function createInitialState(difficulty: DifficultyId = 'normal'): GameSta
   initRoamers = spawnRegionWarbands(initNodes, 'bati_uc', initRoamers);
   initRoamers = spawnRegionWarbands(initNodes, 'ic_bozkir', initRoamers);
   initRoamers = spawnRegionWarbands(initNodes, 'kuzey_sinir', initRoamers);
+  initRoamers = spawnRegionWarbands(initNodes, 'kostantiniye', initRoamers);
 
   return {
     started: false,
@@ -821,6 +859,9 @@ export function createInitialState(difficulty: DifficultyId = 'normal'): GameSta
     campaignWon: false,
     ucBeyiCeremonySeen: false,
     beylikCharter: null,
+    kostantiniyePrep: {},
+    kostantiniyeConquered: false,
+    pendingFatihFinale: false,
 
     activeDialogue: {
       id: 'intro_briefing',
@@ -870,14 +911,38 @@ export function saveGame(state: GameState) {
   }
 }
 
+/** Seamlessly merges 4th Region (Kostantiniye) nodes & finale quests into existing saves without touching any existing progress! */
+export function ensureKostantiniyeContent(state: GameState): GameState {
+  const existingNodeIds = new Set((state.nodes || []).map((n) => n.id));
+  const missingNodes = INITIAL_NODES.filter((n) => !existingNodeIds.has(n.id)).map((n) => ({
+    ...n,
+    connections: [...n.connections],
+  }));
+  const existingQuestIds = new Set((state.quests || []).map((q) => q.id));
+  const missingQuests = INITIAL_QUESTS.filter((q) => !existingQuestIds.has(q.id)).map((q) => ({
+    ...q,
+  }));
+
+  let next = state;
+  if (missingNodes.length > 0 || missingQuests.length > 0 || !state.kostantiniyePrep) {
+    next = {
+      ...state,
+      nodes: missingNodes.length > 0 ? [...state.nodes, ...missingNodes] : state.nodes,
+      quests: missingQuests.length > 0 ? [...state.quests, ...missingQuests] : state.quests,
+      kostantiniyePrep: state.kostantiniyePrep || {},
+    };
+  }
+  return next;
+}
+
 export function loadGame(): GameState | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as GameState;
+    const parsed = ensureKostantiniyeContent(JSON.parse(raw) as GameState);
     if (!parsed || !Array.isArray(parsed.nodes) || !parsed.activeRegionId) return null;
     if (!parsed.weather) parsed.weather = rollWeatherForSeason(parsed.season || 'ilkbahar');
-    // Harmonize existing roaming enemy patrols to the High-Base + Low-Slope 3-region bands
+    // Harmonize existing roaming enemy patrols to the High-Base + Low-Slope 4-region bands
     if (Array.isArray(parsed.roamingEntities) && parsed.roamingEntities.length > 0) {
       const pPow = computeQuickSquadPower(parsed);
       const excess = Math.max(0, pPow - 80);
@@ -892,9 +957,13 @@ export function loadGame(): GameState | null {
               ? re.isElite
                 ? { min: Math.round(320 + excess * 0.16), max: Math.round(440 + excess * 0.2) }
                 : { min: Math.round(200 + excess * 0.13), max: Math.round(310 + excess * 0.17) }
-              : re.isElite
-                ? { min: Math.round(940 + excess * 0.2), max: Math.round(1200 + excess * 0.24) }
-                : { min: Math.round(660 + excess * 0.18), max: Math.round(880 + excess * 0.22) };
+              : re.regionId === 'kostantiniye'
+                ? re.isElite
+                  ? { min: Math.round(1850 + excess * 0.16), max: Math.round(2350 + excess * 0.21) }
+                  : { min: Math.round(1350 + excess * 0.14), max: Math.round(1800 + excess * 0.19) }
+                : re.isElite
+                  ? { min: Math.round(940 + excess * 0.2), max: Math.round(1200 + excess * 0.24) }
+                  : { min: Math.round(660 + excess * 0.18), max: Math.round(880 + excess * 0.22) };
         if (re.power < band.min || re.power > band.max) {
           return { ...re, power: Math.max(band.min, Math.min(band.max, re.power)) };
         }
@@ -3659,6 +3728,16 @@ export function resolveBattleOutcome(
           ? 'PİRUS ZAFERİ!'
           : 'ZAFER!';
     next.logs = addLog(next, `${logHead} ${node.name} fethedildi (+${akceDelta} Akçe, +${namDelta} Nam).`, 'battle');
+    if (node.id === 'kostantiniye_sur' && !next.kostantiniyeConquered) {
+      next.kostantiniyeConquered = true;
+      next.pendingFatihFinale = true;
+      next.campaignWon = true;
+      next.logs = addLog(
+        next,
+        `👑 TARİH YAZILDI! ${next.playerName}, Theodosius Surlarını aşıp KOSTANTİNİYE’Yİ FETHETTİ!`,
+        'good'
+      );
+    }
     const summaryWin: BattleResultSummary = {
       outcome,
       resultTier,
@@ -4115,7 +4194,17 @@ export function getSettlementMarketGear(
     efsanevi: 0,
   });
 
-  if (node.id === 'karahisar_sehri') {
+  if (node.id === 'kostantiniye_sur') {
+    tierBadge = '👑 İmparatorluk Başkent Çarşısı';
+    description = 'Fethedilmiş Kostantiniye’nin büyük çarşısı — en seçkin Usta İşi ve Efsanevi parçalar burada toplanır!';
+    prosperity = 'rich';
+    getOdds = () => ({ siradan: 55, seckin: 85, usta: 78, efsanevi: 46 });
+  } else if (node.id === 'uskudar_ordugah') {
+    tierBadge = '⚔️ Boğaz Sefer Çarşısı';
+    description = 'Büyük kuşatma öncesi seçkin silah, zırh ve savaş atı tedarik merkezi.';
+    prosperity = 'rich';
+    getOdds = () => ({ siradan: 64, seckin: 82, usta: 68, efsanevi: 34 });
+  } else if (node.id === 'karahisar_sehri') {
     tierBadge = 'Zengin Başkent Çarşısı';
     description = 'Anadolu’nun en büyük çarşısı — Seçkin, Usta İşi ve nadiren Efsanevi teçhizat düşer.';
     prosperity = 'rich';
@@ -5929,11 +6018,54 @@ export function getTacticalGuidance(state: GameState): {
   };
 }
 
+/** Builds one of the 3 strategic Kostantiniye Siege Preparations at Üsküdar Ordugâhı! */
+export function buildKostantiniyeSiegePrep(state: GameState, prepId: SiegePrepId): GameState {
+  const spec = SIEGE_PREP_SPECS.find((s) => s.id === prepId);
+  if (!spec) return state;
+  if (state.kostantiniyePrep?.[prepId]) return state;
+  if (
+    state.akce < spec.costAkce ||
+    state.demir < spec.costDemir ||
+    state.kereste < spec.costKereste
+  ) {
+    return state;
+  }
+
+  return syncRankAndQuests({
+    ...state,
+    akce: state.akce - spec.costAkce,
+    demir: state.demir - spec.costDemir,
+    kereste: state.kereste - spec.costKereste,
+    nam: state.nam + 35,
+    moral: Math.min(100, state.moral + 6),
+    kostantiniyePrep: {
+      ...(state.kostantiniyePrep || {}),
+      [prepId]: true,
+    },
+    logs: addLog(
+      state,
+      `${spec.icon} KUŞATMA HAZIRLIĞI TAMAMLANDI: ${spec.title}! (Kostantiniye Sur Direnci -%${spec.powerReductionPct}, +35 Nam)`,
+      'good'
+    ),
+  });
+}
+
+export function completeFatihFinale(state: GameState): GameState {
+  return {
+    ...state,
+    pendingFatihFinale: false,
+    kostantiniyeConquered: true,
+    campaignWon: true,
+    moral: 100,
+  };
+}
+
 export {
   computeQuickSquadPower,
   estimateEnemyCount,
   getDirlikEffects,
   getEffectiveAllyBonusPower,
   getEffectiveNodeStrength,
+  getKostantiniyeSiegeStatus,
   getWorldFactionEffects,
 };

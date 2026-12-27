@@ -3,6 +3,7 @@ import { EMPTY_CONSUMABLES, INITIAL_QUESTS, INITIAL_WORLD_FACTIONS, RANKS, SEASO
 import {
   computeQuickSquadPower,
   ensureCompanionsInSoldiers,
+  ensureKostantiniyeContent,
   rollWeatherForSeason,
   spawnRegionWarbands,
   syncRankAndQuests,
@@ -193,7 +194,8 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
       lordName: n.lordName === 'Selcan Hatun' ? 'Aybüke Hatun' : n.lordName,
       enemyTitle: n.enemyTitle ? n.enemyTitle.replace(/ə/g, 'i') : n.enemyTitle,
     }));
-    // Harmonize existing roaming enemy patrols to the High-Base + Low-Slope 3-region bands
+    parsed.state = ensureKostantiniyeContent(parsed.state);
+    // Harmonize existing roaming enemy patrols to the High-Base + Low-Slope 4-region bands
     const livePlayerPower = computeQuickSquadPower(parsed.state);
     const excessPow = Math.max(0, livePlayerPower - 80);
     if (Array.isArray(parsed.state.roamingEntities) && parsed.state.roamingEntities.length > 0) {
@@ -208,9 +210,13 @@ export function loadFromSlot(slotId: SaveSlotId): GameState | null {
               ? re.isElite
                 ? { min: Math.round(320 + excessPow * 0.16), max: Math.round(440 + excessPow * 0.2) }
                 : { min: Math.round(200 + excessPow * 0.13), max: Math.round(310 + excessPow * 0.17) }
-              : re.isElite
-                ? { min: Math.round(940 + excessPow * 0.2), max: Math.round(1200 + excessPow * 0.24) }
-                : { min: Math.round(660 + excessPow * 0.18), max: Math.round(880 + excessPow * 0.22) };
+              : re.regionId === 'kostantiniye'
+                ? re.isElite
+                  ? { min: Math.round(1850 + excessPow * 0.16), max: Math.round(2350 + excessPow * 0.21) }
+                  : { min: Math.round(1350 + excessPow * 0.14), max: Math.round(1800 + excessPow * 0.19) }
+                : re.isElite
+                  ? { min: Math.round(940 + excessPow * 0.2), max: Math.round(1200 + excessPow * 0.24) }
+                  : { min: Math.round(660 + excessPow * 0.18), max: Math.round(880 + excessPow * 0.22) };
         if (re.power < band.min || re.power > band.max) {
           return { ...re, power: Math.max(band.min, Math.min(band.max, re.power)) };
         }

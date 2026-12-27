@@ -175,6 +175,50 @@ export const ENEMY_WARLORDS: EnemyWarlordDef[] = [
       },
     ],
   },
+  {
+    id: 'warlord_giustiniani',
+    nodeId: 'galata_iskelesi',
+    regionId: 'kostantiniye',
+    factionId: 'katalan',
+    name: 'Amiral Giustiniani',
+    epithet: 'Galata Ceneviz & Latin Savunma Komutanı',
+    threatLabel: 'Büyük Final IV',
+    threatTier: 4,
+    portrait: 'komutan',
+    accentColor: '#c2410c',
+    specialty: 'Ağır Zırhlı Latin Şövalyeleri & Ceneviz Arbaletçileri',
+    bio: 'Akdeniz’den gemilerle Kostantiniye’yi savunmaya gelen en seçkin paralı kuşatma ustası. Galata kulelerinden Haliç’i çelik bir kalkan gibi tutuyor.',
+    taunt: '«Anadolu’nun küçük kalelerine benzemez burası! Galata’nın çelik zırhları önünde nice ordu kırıldı!»',
+    defeatEpitaph: 'Galata kuleleri düştü ve Latin paralı filosu Boğaz’dan çekildi — Kostantiniye artık denizden yardım alamayacak!',
+    rumors: [
+      {
+        headline: 'Galata İskelesi’ne ağır zırhlı Ceneviz gemileri yanaştı',
+        detail: 'Amiral Giustiniani, Boğaz’ı geçmeye kalkışacak Türkmen ordularına karşı paralı alaylarını surlara dizdi.',
+      },
+    ],
+  },
+  {
+    id: 'warlord_konstantinos',
+    nodeId: 'kostantiniye_sur',
+    regionId: 'kostantiniye',
+    factionId: 'bizans',
+    name: 'İmparator Konstantinos',
+    epithet: 'Doğu Roma Kayseri & Theodosius Surlarının Hâkimi',
+    threatLabel: 'Nihai Büyük Final',
+    threatTier: 4,
+    portrait: 'komutan',
+    accentColor: '#7e22ce',
+    specialty: '4 Aşamalı Büyük Kuşatma • Vareg Hassa & Üç Katlı Surlar',
+    bio: 'Bin yıllık imparatorluğun son kılıcı. Kara Kartal anlaşmalarını yöneten imparatorluk divanının başı; üç katlı Theodosius Surları’nın ardında son büyük savaşı bekliyor.',
+    taunt: '«Bin yıldır hiçbir ordu bu üç katlı surları aşamadı! Sancağın ne kadar yüksek olursa olsun, Kostantiniye önünde diz çökeceksin!»',
+    defeatEpitaph: 'Bin yıllık Theodosius Surları yarıldı, Kostantiniye’nin kapıları açıldı — yeni bir çağ doğdu!',
+    rumors: [
+      {
+        headline: 'Kostantiniye’de imparatorluk çanları büyük kuşatma için çalıyor',
+        detail: 'İmparator Konstantinos, Vareg Hassa Alayı’nı Theodosius Surları’na çıkardı; Boğaz’da tarihin en büyük hesaplaşması yaklaşıyor.',
+      },
+    ],
+  },
 ];
 
 export function getWarlordByNodeId(nodeId?: string | null): EnemyWarlordDef | null {

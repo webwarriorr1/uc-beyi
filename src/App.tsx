@@ -2,11 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   advanceMarchToFieldPos,
   assignNodeGovernor,
+  buildKostantiniyeSiegePrep,
   buyConsumable,
   buyEquipment,
   buySupply,
   buyTradeGood,
   claimQuestReward,
+  completeFatihFinale,
   completeUcBeyiFinale,
   computeQuickSquadPower,
   conveneObaDivan,
@@ -23,12 +25,14 @@ import {
   getDirlikEffects,
   getDistanceTravelDetails,
   getEffectiveNodeStrength,
+  getKostantiniyeSiegeStatus,
   getNodeGarrisonDefensePower,
   getPromotableSoldiersCount,
   getRegionTravelDetails,
   getSquadCap,
   getTacticalGuidance,
   getTravelDetails,
+  isRegionUnlocked,
   launchPlayerCaravan,
   leaveSettlement,
   performCampAction,
@@ -135,7 +139,9 @@ import {
   DiplomacySheet,
   DivanDecisionModal,
   DivanHallSheet,
+  FatihFinaleModal,
   InventorySheet,
+  KostantiniyeSiegePrepModal,
   MarketSheet,
   ObaSheet,
   QuestSheet,
@@ -168,7 +174,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 
-type ActiveSheet = null | 'oba' | 'divan_hall' | 'smithy' | 'squad' | 'character' | 'inventory' | 'market' | 'recruit' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu' | 'arena' | 'stronghold';
+type ActiveSheet = null | 'oba' | 'divan_hall' | 'smithy' | 'squad' | 'character' | 'inventory' | 'market' | 'recruit' | 'diplomacy' | 'quests' | 'camp' | 'climate' | 'menu' | 'arena' | 'stronghold' | 'siege_prep';
 
 const TIME_LABELS: Record<GameState['timeOfDay'], string> = {
   sabah: 'Sabah',
@@ -612,6 +618,11 @@ export function App() {
 
   const handleSelectRegion = (regionId: RegionId) => {
     if (activeMarch) return;
+    if (!isRegionUnlocked(state, regionId)) {
+      sound.playAlert();
+      flashSaveToast('🔒 Kostantiniye & Boğaz seferi 3. Rütbe (Oba Beyi) olunca açılır!', 3200);
+      return;
+    }
     if (regionId === state.activeRegionId) {
       sound.playClick();
       setSelectedNodeId(null);
@@ -1424,7 +1435,7 @@ export function App() {
     // Top up roaming enemy & friendly patrol density cleanly for existing saves!
     const pow = computeQuickSquadPower(loaded);
     let populatedRoamers = loaded.roamingEntities || [];
-    (['bati_uc', 'ic_bozkir', 'kuzey_sinir'] as RegionId[]).forEach((rid) => {
+    (['bati_uc', 'ic_bozkir', 'kuzey_sinir', 'kostantiniye'] as RegionId[]).forEach((rid) => {
       populatedRoamers = spawnRegionWarbands(
         loaded.nodes,
         rid,
@@ -1966,10 +1977,19 @@ export function App() {
 
                   {selectedNode.controlledBy === 'enemy' && (() => {
                     const effStr = getEffectiveNodeStrength(state, selectedNode);
+                    const kostStatus =
+                      selectedNode.id === 'kostantiniye_sur' ? getKostantiniyeSiegeStatus(state) : null;
                     return (
-                      <div className="pop-threat">
-                        <SwordIcon size={13} /> Düşman: <strong>{effStr.power} Güç</strong> ({effStr.count} er • {effStr.tierLabel}) • Senin Gücün: <strong>{squadPower}</strong>
-                      </div>
+                      <>
+                        <div className="pop-threat">
+                          <SwordIcon size={13} /> Düşman: <strong>{effStr.power} Güç</strong> ({effStr.count} er • {effStr.tierLabel}) • Senin Gücün: <strong>{squadPower}</strong>
+                        </div>
+                        {kostStatus && (
+                          <div className="res-highlight warn" style={{ fontSize: 10.5, marginTop: 4 }}>
+                            🔥 Sur Direnci: <strong>%{100 - kostStatus.totalReductionPct}</strong> (-%{kostStatus.totalReductionPct} zayıflatıldı) • Üsküdar Ordugâhı’ndan Şahi Topu & kuşatma hazırlığı yapabilirsin!
+                          </div>
+                        )}
+                      </>
                     );
                   })()}
 
@@ -2094,6 +2114,19 @@ export function App() {
                             >
                               <FortressIcon size={15} /> Yerleşkeyi Yönet
                             </button>
+                            {selectedNode.id === 'kostantiniye_sur' && (
+                              <button
+                                className="btn-secondary"
+                                onClick={() => {
+                                  sound.playTabSwitch();
+                                  setSelectedNodeId(null);
+                                  setMarketInitialTab('gear');
+                                  setSheet('market');
+                                }}
+                              >
+                                👑 Başkent Çarşısı
+                              </button>
+                            )}
                             <button
                               className="btn-secondary"
                               onClick={() => {
@@ -2126,6 +2159,18 @@ export function App() {
                                   }}
                                 >
                                   🤝 {COMPANIONS[hereCompId].name} (Yoldaş)
+                                </button>
+                              )}
+                              {selectedNode.id === 'uskudar_ordugah' && (
+                                <button
+                                  className="btn-primary full"
+                                  onClick={() => {
+                                    sound.playTabSwitch();
+                                    setSelectedNodeId(null);
+                                    setSheet('siege_prep');
+                                  }}
+                                >
+                                  🔥 Kostantiniye Kuşatma Hazırlığı (Şahi Topu)
                                 </button>
                               )}
                               <button
@@ -3050,6 +3095,33 @@ export function App() {
         )}
 
         {/* GRAND UÇ BEYİ CORONATION & CHARTER FINALE MODAL */}
+        {sheet === 'siege_prep' && (
+          <KostantiniyeSiegePrepModal
+            state={state}
+            onBuildPrep={(prepId) => {
+              sound.playBuild();
+              setState((s) => buildKostantiniyeSiegePrep(s, prepId));
+              flashSaveToast('🔥 Kuşatma hazırlığı tamamlandı — Kostantiniye surları zayıfladı!', 3200);
+            }}
+            onClose={() => setSheet(null)}
+          />
+        )}
+
+        {state.pendingFatihFinale &&
+          !state.lastBattleResult &&
+          !activeBattleNode &&
+          !state.activeSkirmish &&
+          !state.activeDialogue && (
+            <FatihFinaleModal
+              state={state}
+              onContinueEmpire={() => {
+                sound.playVictory();
+                setState((s) => completeFatihFinale(s));
+                flashSaveToast('👑 Kostantiniye Başkenti emrinde — Sonsuz Sefer açık!', 3600);
+              }}
+            />
+          )}
+
         {state.pendingUcBeyiFinale &&
           !activeBattleNode &&
           !state.activeSkirmish &&

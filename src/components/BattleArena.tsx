@@ -99,6 +99,7 @@ interface Projectile {
   side: 'player' | 'enemy';
   arcHeight?: number;
   isVolley?: boolean;
+  isCannon?: boolean;
   speed?: number;
 }
 
@@ -150,10 +151,64 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     state.season
   );
 
+  const isKostantiniyeFinal = node?.id === 'kostantiniye_sur';
+  const kostPrep = state.kostantiniyePrep || {};
+
   // Layered Multi-Stage Siege & Stronghold Assaults
-  // 3-stage fortresses & final army scale smoothly across waves (0.70x -> 0.80x -> 0.90x) so attrition & tactics decide victory!
+  // Kostantiniye Grand Finale uses 4 cinematic stages; standard fortresses use 3 stages!
   const assaultStages: AssaultStage[] = node
-    ? isFortress
+    ? isKostantiniyeFinal
+      ? [
+          {
+            index: 0,
+            title: 'Dış Hendek & Katafrakt Öncüleri',
+            bgSrc: BATTLEFIELD_ASSETS.fortressClear,
+            groundTopRatio: 0.56,
+            groundHRatio: 0.36,
+            enemyPowerScale: 0.68,
+            enemyCountScale: 0.74,
+            bossActive: false,
+            hasTowerVolley: true,
+            breachText: '🔥 DIŞ HENDEK AŞILDI! Şahi toplarının açtığı gedikten Theodosius Surlarına yükleniyoruz!',
+          },
+          {
+            index: 1,
+            title: 'Theodosius Surları — Sur Gediği',
+            bgSrc: BATTLEFIELD_ASSETS.nightFire,
+            groundTopRatio: 0.58,
+            groundHRatio: 0.34,
+            enemyPowerScale: 0.78,
+            enemyCountScale: 0.82,
+            bossActive: true,
+            hasTowerVolley: true,
+            breachText: '💥 BÜYÜK SURLAR YARILDI! Askerlerin bin yıllık surları aşıp imparatorluk avlusuna dökülüyor!',
+          },
+          {
+            index: 2,
+            title: 'İmparatorluk Hassa & Vareg Avlusu',
+            bgSrc: BATTLEFIELD_ASSETS.siegeCourtyard,
+            groundTopRatio: 0.7,
+            groundHRatio: 0.25,
+            enemyPowerScale: 0.88,
+            enemyCountScale: 0.88,
+            bossActive: true,
+            hasTowerVolley: true,
+            breachText: '⚔️ VAREG MUHAFIZLARI KIRILDI! Önümüzde artık tek bir kapı kaldı: İmparatorluk Sarayı!',
+          },
+          {
+            index: 3,
+            title: '👑 İmparatorluk Sarayı — Son Yüzleşme',
+            bgSrc: BATTLEFIELD_ASSETS.siegeKeep,
+            groundTopRatio: 0.7,
+            groundHRatio: 0.21,
+            enemyPowerScale: 0.98,
+            enemyCountScale: 0.95,
+            bossActive: true,
+            hasTowerVolley: false,
+            breachText: '👑 KOSTANTİNİYE FETHEDİLDİ! Bin yıllık surların üzerinde senin sancağın dalgalanıyor!',
+          },
+        ]
+      : isFortress
       ? [
           {
             index: 0,
@@ -784,9 +839,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       const { soldier, unitPower, tier } = entry;
       const lane = infGroup.length === 1 ? 0.5 : 0.2 + (i / (infGroup.length - 1)) * 0.6;
       const loyalAtkMult = soldier.fromOwnOba ? 1.08 : 1.0;
+      const siegeRamHpMult = isKostantiniyeFinal && kostPrep.kocbasi_kule ? 1.15 : 1.0;
       const tierHpScale = tier === 1 ? 0.82 : tier === 2 ? 1.0 : 1.18;
       const maxHp = Math.round(
-        (82 + unitPower * 7.6 + (soldier.isHero ? eqDef * 2.5 : 0)) * tierHpScale * formInfHp * paceHpMult
+        (82 + unitPower * 7.6 + (soldier.isHero ? eqDef * 2.5 : 0)) * tierHpScale * formInfHp * paceHpMult * siegeRamHpMult
       );
       const startHp = Math.max(Math.round(maxHp * 0.35), Math.round(maxHp * (soldier.hp / Math.max(1, soldier.maxHp))));
       list.push({
@@ -955,6 +1011,38 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       }
     }
 
+    // 4B. Haliç Night Landing Reinforcements (2 elite amphibious flankers during Kostantiniye siege!)
+    if (isKostantiniyeFinal && kostPrep.halic_cikarma) {
+      for (let h = 0; h < 2; h++) {
+        const lane = h === 0 ? 0.16 : 0.84;
+        const hp = Math.round(280 * paceHpMult);
+        list.push({
+          id: nextId++,
+          displayName: 'Haliç Çıkarma Alpi',
+          roleTitle: 'Çıkarma Akıncısı',
+          side: 'ally',
+          unitClass: 'cavalry',
+          tier: 3,
+          x: 0.22,
+          y: lane,
+          laneY: lane,
+          flankSide: h === 0 ? -1 : 1,
+          hp,
+          maxHp: hp,
+          atk: 24,
+          ranged: false,
+          mounted: true,
+          isHero: false,
+          color: '#0f766e',
+          cooldown: 0.3,
+          walkPhase: h * 2,
+          attackSwing: 0,
+          hitFlash: 0,
+          hasBanner: h === 0,
+        });
+      }
+    }
+
     // Initialize Shield Durability (HP) strongly scaled by Infantry Rank (Acemi vs Alp vs Zırhlı Bölükbaşı) & Demirci!
     const playerInfUnits = list.filter((f) => f.side !== 'enemy' && f.unitClass === 'infantry');
     const shieldQualitySum = playerInfUnits.reduce(
@@ -1017,7 +1105,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         dirlikFx.startKpBonus +
         (state.beylikCharter === 'akin' ? 1 : 0) +
         tacticExtraKp +
-        (state.battleBuffs?.startKpBonus || 0)
+        (state.battleBuffs?.startKpBonus || 0) +
+        (isKostantiniyeFinal && kostPrep.halic_cikarma ? 3 : 0)
     );
     kpRef.current = startKp;
     setKp(startKp);
@@ -1056,6 +1145,24 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     // If cavalry is present, open with horse gallop/whinny flair
     if (list.some((f) => f.mounted)) {
       setTimeout(() => sound.playCavalryGallop(), 350);
+    }
+    // Live Şahi Kuşatma Topu opening cannon bombardment on Stage 1 of Kostantiniye!
+    if (isKostantiniyeFinal && kostPrep.sahi_topu) {
+      for (let c = 0; c < 6; c++) {
+        projectilesRef.current.push({
+          x: 0.04,
+          y: 0.22 + (c % 3) * 0.26,
+          tx: 0.64 + (c % 3) * 0.09 + Math.random() * 0.06,
+          ty: 0.18 + (c / 5) * 0.64,
+          progress: -0.15 - c * 0.24,
+          side: 'player',
+          arcHeight: 74 + (c % 2) * 18,
+          isCannon: true,
+          speed: 1.35,
+        });
+      }
+      setBannerTone('boss');
+      setBannerMsg('🔥 ŞAHİ KUŞATMA TOPLARI ATEŞLENDİ! Dev gülleler Theodosius Surlarını dövüyor!');
     }
     setPhase('fighting');
   };
@@ -1128,6 +1235,24 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     setBannerMsg(
       `🏰 AŞAMA ${nextIdx + 1}/${assaultStages.length}: ${nextStage.title} — ${isFortress ? 'Ağır garnizon bekliyor, savunmayı bırakma!' : 'Sonuna kadar ilerle!'}`
     );
+    // Second Şahi Cannon barrage when breaching Theodosius Walls (Stage 2 of Kostantiniye!)
+    if (isKostantiniyeFinal && kostPrep.sahi_topu && nextIdx === 1) {
+      for (let c = 0; c < 5; c++) {
+        projectilesRef.current.push({
+          x: 0.04,
+          y: 0.25 + (c % 3) * 0.24,
+          tx: 0.66 + (c % 2) * 0.1 + Math.random() * 0.06,
+          ty: 0.2 + (c / 4) * 0.6,
+          progress: -0.12 - c * 0.22,
+          side: 'player',
+          arcHeight: 72,
+          isCannon: true,
+          speed: 1.4,
+        });
+      }
+      setBannerTone('boss');
+      setBannerMsg('🔥 ŞAHİ TOPU İKİNCİ YAYLIM ATEŞİ! Surlar gürleyerek yarılıyor!');
+    }
     setPhase('fighting');
   };
 
@@ -2130,6 +2255,28 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
           const np = p.progress + dt * spd;
           if (np < 1) {
             nextProjectiles.push({ ...p, progress: np });
+          } else if (p.isCannon) {
+            // Massive Şahi Cannon shell impact: shockwave sparks + booming audio + AoE damage to enemy defenders!
+            sound.playSiegeImpact();
+            spawnSparks(p.tx, p.ty, '#f97316', 10);
+            spawnSparks(p.tx, p.ty, '#fef08a', 6);
+            floatsRef.current.push({
+              x: p.tx,
+              y: Math.max(0.08, p.ty - 0.06),
+              text: '💥 ŞAHİ TOPU!',
+              color: '#fde047',
+              life: 1.15,
+            });
+            for (const f of fightersRef.current) {
+              if (f.side === 'enemy' && f.hp > 0) {
+                const dist = Math.hypot(f.x - p.tx, (f.y - p.ty) * 0.85);
+                if (dist < 0.28) {
+                  const blastDmg = Math.max(12, Math.round(f.maxHp * (0.14 - dist * 0.22)));
+                  f.hp = Math.max(1, f.hp - blastDmg);
+                  f.hitFlash = 0.28;
+                }
+              }
+            }
           } else {
             if (p.isVolley) {
               spawnSparks(p.tx, p.ty, '#fde68a', 2);
@@ -2732,6 +2879,38 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
         const tx0 = (p.x + (p.tx - p.x) * prevU) * w;
         const ty0 = groundTop + (p.y + (p.ty - p.y) * prevU) * groundH - Math.sin(prevU * Math.PI) * arcH;
 
+        // Massive flaming bronze Şahi Cannonball!
+        if (p.isCannon) {
+          ctx.strokeStyle = 'rgba(249, 115, 22, 0.55)';
+          ctx.lineWidth = 7;
+          ctx.beginPath();
+          ctx.moveTo(tx0, ty0);
+          ctx.lineTo(px, py);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(254, 240, 138, 0.85)';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(tx0, ty0);
+          ctx.lineTo(px, py);
+          ctx.stroke();
+          const cGlow = ctx.createRadialGradient(px, py, 2, px, py, 14);
+          cGlow.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+          cGlow.addColorStop(0.5, 'rgba(234, 88, 12, 0.72)');
+          cGlow.addColorStop(1, 'rgba(234, 88, 12, 0)');
+          ctx.fillStyle = cGlow;
+          ctx.beginPath();
+          ctx.arc(px, py, 14, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#1c1917';
+          ctx.beginPath();
+          ctx.arc(px, py, 5.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fb923c';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          continue;
+        }
+
         // Soft glowing trail for Arrow Rain volleys!
         if (p.isVolley) {
           ctx.strokeStyle = 'rgba(253, 224, 71, 0.34)';
@@ -2881,6 +3060,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
               </small>
             </div>
           </div>
+
+          {isKostantiniyeFinal && (
+            <div className={`res-highlight ${kostPrep.sahi_topu || kostPrep.kocbasi_kule || kostPrep.halic_cikarma ? 'good' : 'warn'}`} style={{ fontSize: 11 }}>
+              👑 <strong>Büyük Final (4 Aşama):</strong>
+              {kostPrep.sahi_topu ? ' 🔥 Şahi Topu Hazır' : ''}
+              {kostPrep.kocbasi_kule ? ' • 🪵 Koçbaşı (+%15 Can)' : ''}
+              {kostPrep.halic_cikarma ? ' • ⛵ Haliç Çıkarması (+3 KP & +2 Alp)' : ''}
+              {!kostPrep.sahi_topu && !kostPrep.kocbasi_kule && !kostPrep.halic_cikarma
+                ? ' Üsküdar Ordugâhı’nda henüz kuşatma hazırlığı yapmadın — surlar tam güçte!'
+                : ''}
+            </div>
+          )}
 
           {(state.battleBuffs?.atkBoost ||
             (state.battleBuffs?.startKpBonus || 0) > 0 ||
@@ -3097,11 +3288,17 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
     const commanderName = hasBalaban && stageIdx === 1 ? 'Balaban Alp' : 'Demirkan';
     const commanderRole = hasBalaban && stageIdx === 1 ? 'Öncü Bölük Komutanı' : 'Kan Kardeşin & Baş Subaşı';
     const nextEnemyCount = nextStage ? getStageEnemyCount(nextStage) : 0;
-    const commanderSpeech = isThreeStageAssault
+    const commanderSpeech = isKostantiniyeFinal
       ? stageIdx === 0
-        ? `«Beyim! İlk birliği başarıyla püskürttük, dış suru ve kapıyı aştık! Şimdi iç avludaki ${nextEnemyCount} kişilik garnizonu indirip yolumuzu tamamen açmamız lazım!»`
-        : `«İç avlu düştü Beyim! Düşman panikle iç kaleye çekildi — önümüzde son engel olarak başkomutan ve ${nextEnemyCount} seçkin muhafızı kaldı. Son hücumla sancağımızı burca dikelim!»`
-      : `«Beyim! Dış nöbetçileri ve siper hattını başarıyla dağıttık! Şimdi düşmanın ana ordugâhına girip kalan ${nextEnemyCount} savaşçıyı temizleme vakti!»`;
+        ? `«Sultanım! Dış hendeği ve öncü katafraktları parçaladık! Şimdi bin yıllık Theodosius Surları’nın gediğine yüklenip ${nextEnemyCount} ağır sur muhafızını devireceğiz!»`
+        : stageIdx === 1
+          ? `«Surlar yarıldı Sultanım! Askerlerin şanlı tekbirlerle şehrin içine girdi! Şimdi avluda İmparator’un en seçkin ${nextEnemyCount} Vareg & Hassa muhafızı bizi bekliyor!»`
+          : `«Vareg hattı çöktü! Önümüzde tarihî son perde: İmparator Konstantinos ve son ${nextEnemyCount} saray muhafızı! Tek bir hücumla Kostantiniye bizim olacak!»`
+      : isThreeStageAssault
+        ? stageIdx === 0
+          ? `«Beyim! İlk birliği başarıyla püskürttük, dış suru ve kapıyı aştık! Şimdi iç avludaki ${nextEnemyCount} kişilik garnizonu indirip yolumuzu tamamen açmamız lazım!»`
+          : `«İç avlu düştü Beyim! Düşman panikle iç kaleye çekildi — önümüzde son engel olarak başkomutan ve ${nextEnemyCount} seçkin muhafızı kaldı. Son hücumla sancağımızı burca dikelim!»`
+        : `«Beyim! Dış nöbetçileri ve siper hattını başarıyla dağıttık! Şimdi düşmanın ana ordugâhına girip kalan ${nextEnemyCount} savaşçıyı temizleme vakti!»`;
 
     return (
       <div className="modal-backdrop">

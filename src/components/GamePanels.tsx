@@ -20,6 +20,7 @@ import {
   PORTRAIT_PATHS,
   RANKS,
   REGIONS,
+  SIEGE_PREP_SPECS,
   SOLDIER_ROLES,
   STAT_GLOSSARY,
   TRADE_GOODS,
@@ -36,6 +37,7 @@ import {
   getEffectiveNodeStrength,
   getEffectiveRecruitCost,
   getForgeCost,
+  getKostantiniyeSiegeStatus,
   getLivingSupplyQuote,
   getMaxCaravans,
   getMaxForgeLevel,
@@ -70,6 +72,7 @@ import {
   EquipmentItem,
   GameState,
   MapNode,
+  SiegePrepId,
   SoldierRole,
   TradeGoodId,
   TribeId,
@@ -861,6 +864,215 @@ export const UcBeyiFinaleModal: React.FC<{
             </div>
           </div>
         )}
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 2C-2. KOSTANTİNİYE KUŞATMA HAZIRLIĞI MODAL (ÜSKÜDAR ORDUGÂHI) ---------- */
+export const KostantiniyeSiegePrepModal: React.FC<{
+  state: GameState;
+  onBuildPrep: (prepId: SiegePrepId) => void;
+  onClose: () => void;
+}> = ({ state, onBuildPrep, onClose }) => {
+  const status = getKostantiniyeSiegeStatus(state);
+  const kostNode = state.nodes.find((n) => n.id === 'kostantiniye_sur');
+  const kostStr = kostNode ? getEffectiveNodeStrength(state, kostNode) : null;
+  const squadPow = computeQuickSquadPower(state);
+  const wallRemainPct = 100 - status.totalReductionPct;
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="sheet-card tall" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-header">
+          <div>
+            <div className="eyebrow" style={{ color: '#e9d5ff' }}>👑 BÜYÜK FİNAL • ÜSKÜDAR ORDUGÂHI</div>
+            <h2>🔥 Kostantiniye Kuşatma Hazırlığı</h2>
+          </div>
+          <div className="sheet-header-right">
+            <span className="sheet-akce-pill"><AkceIcon size={13} /> {state.akce}</span>
+            <button className="icon-btn-sm" onClick={onClose}><X size={18} /></button>
+          </div>
+        </div>
+
+        <div className="sheet-treasury-strip">
+          <span><AkceIcon size={13} /> Akçe: <strong>{state.akce}</strong></span>
+          <span><DemirIcon size={13} /> Demir: <strong>{state.demir}</strong></span>
+          <span><KeresteIcon size={13} /> Kereste: <strong>{state.kereste}</strong></span>
+        </div>
+
+        <div className="siege-prep-meter">
+          <div className="siege-prep-meter-head">
+            <strong>🏰 Theodosius Surları Direnci: %{wallRemainPct}</strong>
+            <span>
+              {kostStr ? `Kostantiniye Gücü: ${kostStr.power} • Senin Gücün: ${squadPow}` : ''}
+            </span>
+          </div>
+          <div className="bar-track" style={{ height: 9 }}>
+            <div
+              className="bar-fill"
+              style={{
+                width: `${wallRemainPct}%`,
+                background:
+                  wallRemainPct <= 58
+                    ? 'linear-gradient(90deg, #16a34a, #4ade80)'
+                    : wallRemainPct <= 78
+                      ? 'linear-gradient(90deg, #d97706, #fbbf24)'
+                      : 'linear-gradient(90deg, #991b1b, #ef4444)',
+              }}
+            />
+          </div>
+          <small style={{ color: wallRemainPct <= 58 ? '#86efac' : '#fde68a' }}>
+            {status.readinessLabel} (Toplam Zayıflatma: -%{status.totalReductionPct} / Azami -%52)
+          </small>
+        </div>
+
+        <div className="scroll-list">
+          <div className="section-label">1. Boğaz Ön Kaleleri (Fethettikçe Surlar Zayıflar)</div>
+          <div className="siege-check-row">
+            <span className={`siege-check-pill ${status.outerConquered.bogaz ? 'done' : ''}`}>
+              {status.outerConquered.bogaz ? '✓' : '○'} Boğaz Hisarı (-%10)
+            </span>
+            <span className={`siege-check-pill ${status.outerConquered.galata ? 'done' : ''}`}>
+              {status.outerConquered.galata ? '✓' : '○'} Galata İskelesi (-%10)
+            </span>
+            <span className={`siege-check-pill ${status.outerConquered.halic ? 'done' : ''}`}>
+              {status.outerConquered.halic ? '✓' : '○'} Haliç Zinciri (-%12)
+            </span>
+          </div>
+
+          <div className="section-label">2. Üsküdar Kuşatma Mühendisliği (Savaşta Canlı Etki!)</div>
+          {SIEGE_PREP_SPECS.map((spec) => {
+            const isBuilt = !!state.kostantiniyePrep?.[spec.id];
+            const canAfford =
+              !isBuilt &&
+              state.akce >= spec.costAkce &&
+              state.demir >= spec.costDemir &&
+              state.kereste >= spec.costKereste;
+            return (
+              <div key={spec.id} className={`item-card ${isBuilt ? 'ready-card' : 'hero-card'}`}>
+                <div className="item-head">
+                  <div className="item-title">
+                    <span className="emoji">{spec.icon}</span>
+                    <div>
+                      <strong>{spec.title}</strong>
+                      <small style={{ color: isBuilt ? '#86efac' : '#fde68a' }}>{spec.effectShort}</small>
+                    </div>
+                  </div>
+                  {isBuilt ? (
+                    <span className="lv-pill done-text">Hazır ✓</span>
+                  ) : (
+                    <button
+                      className="btn-sm primary"
+                      disabled={!canAfford}
+                      onClick={() => onBuildPrep(spec.id)}
+                    >
+                      ⚒️ İnşa Et
+                    </button>
+                  )}
+                </div>
+                <p className="item-desc">{spec.description}</p>
+                {!isBuilt && (
+                  <div className="cost-row" style={{ marginTop: 4 }}>
+                    <span className={state.akce < spec.costAkce ? 'lack' : ''}>🪙 {spec.costAkce}</span>
+                    <span className={state.demir < spec.costDemir ? 'lack' : ''}>⛓️ {spec.costDemir}</span>
+                    <span className={state.kereste < spec.costKereste ? 'lack' : ''}>🪵 {spec.costKereste}</span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- 2C-3. GRAND KOSTANTİNİYE FATİHİ FINALE CEREMONY MODAL ---------- */
+export const FatihFinaleModal: React.FC<{
+  state: GameState;
+  onContinueEmpire: () => void;
+}> = ({ state, onContinueEmpire }) => {
+  const power = computeQuickSquadPower(state);
+  const conqueredCount = getConqueredStrongholdsCount(state);
+  const reportCard = buildCampaignReportCard(state);
+  const allyNames = Object.values(state.tribes)
+    .filter((t) => t.relation >= 60)
+    .map((t) => t.name);
+
+  useEffect(() => {
+    sound.playVictory();
+  }, []);
+
+  return (
+    <div className="modal-backdrop">
+      <div className="sheet-card finale-card fatih-finale-card">
+        <div className="rankup-banner finale-banner">
+          <div className="rankup-emblem finale-crown">👑</div>
+          <div className="eyebrow" style={{ color: '#fde047' }}>BÜYÜK FİNAL • TARİH YAZILDI</div>
+          <h2>KOSTANTİNİYE FATİHİ {state.playerName.toLocaleUpperCase('tr-TR')}!</h2>
+        </div>
+
+        <div className="scroll-list" style={{ maxHeight: '62vh' }}>
+          <p className="item-desc" style={{ color: '#fef3c7', fontSize: 12.5, lineHeight: 1.52 }}>
+            Bin yıllık üç katlı Theodosius Surları yarıldı! Baban Bey Sungur’un küllenen ocağından adsız bir alp olarak başladığın bu kutlu yürüyüş, Kara Kartal ihanetini yerle bir edip <strong>Kostantiniye’nin büyük kapılarını</strong> açarak destana dönüştü.
+          </p>
+
+          <div className="chronicle-section stagger-1">
+            <div className="chronicle-title">📜 FATİH SEFER KRONİĞİ</div>
+            <div className="chronicle-metrics">
+              <div className="c-metric">
+                <span>Gün</span>
+                <strong>{state.day}</strong>
+              </div>
+              <div className="c-metric">
+                <span><SwordIcon size={12} /> Zafer</span>
+                <strong>{state.battlesWon}</strong>
+              </div>
+              <div className="c-metric">
+                <span><BannerIcon size={12} /> Fetih</span>
+                <strong>{conqueredCount}</strong>
+              </div>
+              <div className="c-metric">
+                <span><DirlikIcon size={12} /> Güç</span>
+                <strong>{power}</strong>
+              </div>
+            </div>
+            <div className="finale-report-strip" style={{ marginTop: 8 }}>
+              <div className="finale-grade-row">
+                <span
+                  className="grade-medallion mini"
+                  style={{ borderColor: reportCard.grade.color, color: reportCard.grade.color }}
+                >
+                  {reportCard.grade.letter}
+                </span>
+                <div>
+                  <strong>Nihai Sefer Derecesi: {reportCard.grade.title}</strong>
+                  <small>
+                    🏅 {reportCard.unlockedCount}/{reportCard.totalAchievements} Nişan • 🏆 {reportCard.tournamentsWon} Turnuva • Kazanma %{reportCard.winRate}
+                  </small>
+                </div>
+              </div>
+            </div>
+            {allyNames.length > 0 && (
+              <div className="res-highlight good" style={{ fontSize: 11, marginTop: 6 }}>
+                🤝 Yanında Yürüyen Müttefikler: <strong>{allyNames.join(' • ')}</strong>
+              </div>
+            )}
+          </div>
+
+          <div className="chronicle-section stagger-2">
+            <div className="chronicle-title pos">🏛️ FETHİN MİRASI (SONSUZ SEFER AÇIK)</div>
+            <ul className="rankup-perks">
+              <li>👑 <strong>Kostantiniye Başkenti:</strong> Günlük <strong>+165 Akçe, +15 Azık, +6 Demir, +6 Kereste</strong> vergi ve en zengin İmparatorluk Çarşısı açıldı!</li>
+              <li>🔥 Tüm topraklarında <strong>Dirlik 100</strong> oldu — dilediğin gibi imparatorluğunu yönetmeye devam edebilirsin.</li>
+            </ul>
+          </div>
+
+          <button className="btn-primary full" onClick={onContinueEmpire}>
+            🏛️ İmparatorluğunu Yönetmeye Devam Et!
+          </button>
+        </div>
       </div>
     </div>
   );

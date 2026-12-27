@@ -3,7 +3,10 @@ export type TimeOfDay = 'sabah' | 'ogle' | 'aksam' | 'gece';
 export type WeatherType = 'acik' | 'yagmur' | 'sis' | 'kar' | 'tipi' | 'sicak';
 export type DifficultyId = 'easy' | 'normal' | 'hard';
 
-export type RegionId = 'bati_uc' | 'ic_bozkir' | 'kuzey_sinir';
+export type RegionId = 'bati_uc' | 'ic_bozkir' | 'kuzey_sinir' | 'kostantiniye';
+
+export type SiegePrepId = 'sahi_topu' | 'kocbasi_kule' | 'halic_cikarma';
+export type SiegePrepState = Partial<Record<SiegePrepId, boolean>>;
 
 export type RankId =
   | 'adsiz_alp'
@@ -663,6 +666,9 @@ export interface GameState {
   campaignWon: boolean;
   ucBeyiCeremonySeen?: boolean;
   beylikCharter?: 'adalet' | 'akin' | 'ticaret' | null;
+  kostantiniyePrep?: SiegePrepState;
+  kostantiniyeConquered?: boolean;
+  pendingFatihFinale?: boolean;
   unlockedAchievements?: Record<string, number>;
   campaignStats?: {
     peakPower?: number;

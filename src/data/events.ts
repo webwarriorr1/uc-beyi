@@ -331,7 +331,99 @@ const NODE_STRENGTH_PROFILES: Record<string, NodeStrengthProfile> = {
     tierLabel: 'Nihai',
     isSiege3Stage: true,
   },
+  // 4. Harita — Kostantiniye & Boğaz Kapıları (Büyük Final — Anadolu Sultanı + Hazırlık gerektirir!)
+  bogaz_hisari: {
+    base: 2350,
+    anchor: 180,
+    slope: 0.16,
+    baseCount: 19,
+    countSlope: 0.1,
+    maxCount: 22,
+    tierLabel: 'Nihai',
+    isSiege3Stage: true,
+  },
+  galata_iskelesi: {
+    base: 2750,
+    anchor: 180,
+    slope: 0.17,
+    baseCount: 20,
+    countSlope: 0.1,
+    maxCount: 23,
+    tierLabel: 'Nihai',
+    isSiege3Stage: true,
+  },
+  halic_zinciri: {
+    base: 3100,
+    anchor: 180,
+    slope: 0.17,
+    baseCount: 21,
+    countSlope: 0.09,
+    maxCount: 23,
+    tierLabel: 'Nihai',
+    isSiege3Stage: true,
+  },
+  kostantiniye_sur: {
+    base: 4800,
+    anchor: 200,
+    slope: 0.14,
+    baseCount: 22,
+    countSlope: 0.08,
+    maxCount: 24,
+    tierLabel: 'Nihai',
+    isSiege3Stage: true,
+  },
 };
+
+/** Evaluates Kostantiniye's live wall resistance (100% raw down to 48% when all 3 outer bastions + 3 siege preps are done!) */
+export function getKostantiniyeSiegeStatus(state: GameState): {
+  outerConquered: { bogaz: boolean; galata: boolean; halic: boolean };
+  prepDone: { sahi_topu: boolean; kocbasi_kule: boolean; halic_cikarma: boolean };
+  outerReductionPct: number;
+  prepReductionPct: number;
+  totalReductionPct: number;
+  effectivePowerMult: number;
+  readinessLabel: string;
+} {
+  const isPlayerNode = (id: string) =>
+    state.nodes.some((n) => n.id === id && n.controlledBy === 'player');
+  const outerConquered = {
+    bogaz: isPlayerNode('bogaz_hisari'),
+    galata: isPlayerNode('galata_iskelesi'),
+    halic: isPlayerNode('halic_zinciri'),
+  };
+  const prep = state.kostantiniyePrep || {};
+  const prepDone = {
+    sahi_topu: !!prep.sahi_topu,
+    kocbasi_kule: !!prep.kocbasi_kule,
+    halic_cikarma: !!prep.halic_cikarma,
+  };
+  const outerReductionPct =
+    (outerConquered.bogaz ? 10 : 0) +
+    (outerConquered.galata ? 10 : 0) +
+    (outerConquered.halic ? 12 : 0);
+  const prepReductionPct =
+    (prepDone.sahi_topu ? 14 : 0) +
+    (prepDone.kocbasi_kule ? 10 : 0) +
+    (prepDone.halic_cikarma ? 10 : 0);
+  const totalReductionPct = Math.min(52, outerReductionPct + prepReductionPct);
+  const effectivePowerMult = Math.max(0.48, 1 - totalReductionPct / 100);
+  const readinessLabel =
+    totalReductionPct >= 44
+      ? 'Surlar Zayıflatıldı — Büyük Kuşatmaya Hazır!'
+      : totalReductionPct >= 22
+        ? 'Kısmi Hazırlık — Kuşatma Hâlâ Çok Çetin'
+        : 'Tam Güçlü İmparatorluk Surları (Hazırlıksız Neredeyse İmkânsız!)';
+
+  return {
+    outerConquered,
+    prepDone,
+    outerReductionPct,
+    prepReductionPct,
+    totalReductionPct,
+    effectivePowerMult,
+    readinessLabel,
+  };
+}
 
 /**
  * Single source of truth for an enemy settlement's live effective Power & Defender Count:
@@ -352,7 +444,18 @@ export function getEffectiveNodeStrength(
 
   const prof: NodeStrengthProfile =
     NODE_STRENGTH_PROFILES[node.id] ||
-    (node.regionId === 'kuzey_sinir'
+    (node.regionId === 'kostantiniye'
+      ? {
+          base: Math.max(2400, node.enemyPower || 2400),
+          anchor: 180,
+          slope: 0.17,
+          baseCount: 19,
+          countSlope: 0.1,
+          maxCount: 23,
+          tierLabel: 'Nihai',
+          isSiege3Stage: true,
+        }
+      : node.regionId === 'kuzey_sinir'
       ? {
           base: Math.max(1150, node.enemyPower || 1150),
           anchor: 80,
@@ -387,7 +490,9 @@ export function getEffectiveNodeStrength(
 
   const excess = Math.max(0, playerPower - prof.anchor);
   const rawPower = Math.round(prof.base + excess * prof.slope);
-  const power = Math.max(45, Math.round(rawPower * eventMod * diffMult));
+  const siegeWallMult =
+    node.id === 'kostantiniye_sur' ? getKostantiniyeSiegeStatus(state).effectivePowerMult : 1.0;
+  const power = Math.max(45, Math.round(rawPower * siegeWallMult * eventMod * diffMult));
   const extraCount = Math.max(0, activePlayerCount - 4) * prof.countSlope;
   const count = Math.max(
     prof.baseCount,
@@ -1219,7 +1324,15 @@ export function buildQuestCompletionDialogue(
       break;
     case 'main_7_sultan_crown':
       reaction =
-        `"Selam olsun Büyük Anadolu Sultanı ${state.playerName}! Küllenmiş bir ocaktan doğan sancağın artık bütün Anadolu’ya adalet ve kudret saçıyor — adın asırlar boyu destanlarda anılacak!"`;
+        `"Selam olsun Büyük Anadolu Sultanı ${state.playerName}! Küllenmiş bir ocaktan doğan sancağın artık bütün Anadolu’ya adalet ve kudret saçıyor — şimdi bütün gözler Boğaz’a, Kostantiniye’nin büyük surlarına çevrildi!"`;
+      break;
+    case 'main_8_kostantiniye':
+      reaction =
+        `"Haliç’in demir zinciri parçalandı, donanma ve kara ordusu surların önüne dayandı ${state.playerName}! Artık Üsküdar’da dökülen topların gürleme, Kostantiniye’yi fethetme vaktidir!"`;
+      break;
+    case 'main_9_fatih':
+      reaction =
+        `"Bin yıllık Theodosius Surları aşıldı, Kostantiniye fethedildi! Artık tarihe adını altın harflerle «Kostantiniye Fatihi & Büyük Anadolu Sultanı ${state.playerName}» olarak yazdırdın!"`;
       break;
     case 'npc_hasan_letter':
       eventVisual = 'envoy';
@@ -1334,7 +1447,7 @@ export function buildRoamingWarbandParley(
   const regionTerrain =
     state.activeRegionId === 'ic_bozkir'
       ? 'bozkir'
-      : state.activeRegionId === 'kuzey_sinir'
+      : state.activeRegionId === 'kuzey_sinir' || state.activeRegionId === 'kostantiniye'
         ? 'dag'
         : 'orman';
 
@@ -1539,7 +1652,7 @@ export function rollRoadEvent(state: GameState, isCrossRegion = false): Dialogue
   const regionTerrain =
     state.activeRegionId === 'ic_bozkir'
       ? 'bozkir'
-      : state.activeRegionId === 'kuzey_sinir'
+      : state.activeRegionId === 'kuzey_sinir' || state.activeRegionId === 'kostantiniye'
         ? 'dag'
         : 'orman';
 
