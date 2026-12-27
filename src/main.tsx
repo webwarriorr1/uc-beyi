@@ -36,3 +36,13 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <App />
   </React.StrictMode>
 );
+
+// Smoothly fade out the native-style startup splash screen once React has painted
+requestAnimationFrame(() => {
+  const splash = document.getElementById('sancak-splash');
+  if (!splash) return;
+  window.setTimeout(() => {
+    splash.classList.add('fade-out');
+    window.setTimeout(() => splash.remove(), 500);
+  }, 550);
+});

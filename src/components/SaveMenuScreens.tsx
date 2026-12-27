@@ -238,10 +238,10 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
             </div>
           )}
           <div className="menu-hero">
-            <div className="title-badge">13. YÜZYIL ANADOLU SINIR BOYU</div>
-            <h1 className="title-logo">UÇ BEYİ</h1>
+            <div className="title-badge">13. YÜZYIL ANADOLU STRATEJİ</div>
+            <h1 className="title-logo">SANCAK BEYİ</h1>
             <p className="menu-tagline">
-              Atalarının kadim vasiyetini omuzla: obanı dirilt, Anadolu boylarını birleştir ve kendi Uç Beyliğini ilan et.
+              Atalarının kadim vasiyetini omuzla: obanı dirilt, Anadolu boylarını birleştir ve sancağını Kostantiniye surlarına dik.
             </p>
           </div>
 
@@ -517,6 +517,16 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                 </div>
               )}
             </div>
+
+            <div className="legal-footer-links">
+              <a href="./privacy.html" target="_blank" rel="noopener noreferrer">
+                Gizlilik Politikası
+              </a>
+              <span>•</span>
+              <a href="./account-deletion.html" target="_blank" rel="noopener noreferrer">
+                Hesap &amp; Veri Silme
+              </a>
+            </div>
           </div>
         </div>
       </div>
@@ -635,14 +645,14 @@ export const InGameMenuModal: React.FC<InGameMenuModalProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `uc-beyi-yuva${activeSlot}-gun${currentState.day}.txt`;
+      a.download = `sancak-beyi-yuva${activeSlot}-gun${currentState.day}.txt`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
       sound.playSave();
       setBackupMsg({
-        text: `✓ Yedek dosyası indirildi (uc-beyi-yuva${activeSlot}-gun${currentState.day}.txt).`,
+        text: `✓ Yedek dosyası indirildi (sancak-beyi-yuva${activeSlot}-gun${currentState.day}.txt).`,
         tone: 'ok',
       });
     } catch {
@@ -961,6 +971,16 @@ export const InGameMenuModal: React.FC<InGameMenuModalProps> = ({
           <button className="btn-secondary" onClick={onSaveAndExit}>
             <Home size={14} /> Ana Ekran
           </button>
+        </div>
+
+        <div className="legal-footer-links in-game">
+          <a href="./privacy.html" target="_blank" rel="noopener noreferrer">
+            Gizlilik Politikası
+          </a>
+          <span>•</span>
+          <a href="./account-deletion.html" target="_blank" rel="noopener noreferrer">
+            Hesap &amp; Veri Silme
+          </a>
         </div>
       </div>
     </div>

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hesap ve Veri Silme / Account Deletion — Sancak Beyi</title>
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #120e0b;
+        --card: #1c1510;
+        --border: rgba(212, 175, 114, 0.28);
+        --gold: #f5b942;
+        --red: #f87171;
+        --text: #f3eadc;
+        --muted: #bcae98;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+        background: radial-gradient(circle at top, #281910 0%, var(--bg) 55%);
+        color: var(--text);
+        line-height: 1.65;
+        padding: 28px 16px 56px;
+      }
+      .wrap {
+        max-width: 760px;
+        margin: 0 auto;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 28px 24px;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+      }
+      .top-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 16px;
+        margin-bottom: 22px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .brand img {
+        width: 48px;
+        height: 48px;
+        border-radius: 12px;
+        border: 1px solid rgba(245, 185, 66, 0.5);
+      }
+      h1 { margin: 0; font-size: 21px; color: var(--gold); }
+      .sub { font-size: 13px; color: var(--muted); }
+      .pill {
+        display: inline-block;
+        padding: 6px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        color: var(--gold);
+        text-decoration: none;
+        font-size: 13px;
+        font-weight: 600;
+        background: rgba(245, 185, 66, 0.08);
+      }
+      h2 { margin-top: 24px; margin-bottom: 8px; font-size: 17px; color: #fde68a; }
+      p, li { font-size: 14.5px; color: #e7dccb; }
+      ol, ul { padding-left: 20px; }
+      .warn-box {
+        background: rgba(239, 68, 68, 0.1);
+        border: 1px solid rgba(248, 113, 113, 0.35);
+        border-radius: 12px;
+        padding: 14px 16px;
+        margin: 14px 0;
+      }
+      hr { border: 0; border-top: 1px solid var(--border); margin: 30px 0; }
+      a { color: #fbbf24; }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <div class="top-bar">
+        <div class="brand">
+          <img src="./icons/icon-192.png" alt="Sancak Beyi" />
+          <div>
+            <h1>SANCAK BEYİ — Hesap &amp; Veri Silme</h1>
+            <div class="sub">Account &amp; Cloud Data Deletion Instructions</div>
+          </div>
+        </div>
+        <div>
+          <a class="pill" href="./privacy.html">Gizlilik Politikası</a>
+          <a class="pill" href="./">Oyuna Dön</a>
+        </div>
+      </div>
+
+      <section>
+        <h2>Oyun İçinden Anında Hesap Silme (Türkçe)</h2>
+        <p><strong>Sancak Beyi</strong> bulut hesabınızı ve sunucuda kayıtlı tüm oyun yuvalarınızı dilediğiniz an doğrudan uygulama içinden anında ve kalıcı olarak silebilirsiniz:</p>
+        <ol>
+          <li>Oyunu açın ve hesabınızla giriş yapmış olun.</li>
+          <li><strong>Ana Menü</strong> veya oyun içindeki <strong>Kayıt &amp; Ayarlar</strong> menüsünden <strong>«Bulut Bağlı»</strong> panelini açın.</li>
+          <li><strong>«Hesabı Kalıcı Sil»</strong> butonuna dokunun ve onay penceresinde işlemi doğrulayın.</li>
+        </ol>
+
+        <div class="warn-box">
+          <strong>Silinen Veriler:</strong> Kimlik doğrulama hesabınız (e-posta adresiniz ve oturum bilgileriniz) ile bulutta saklanan tüm 3 kayıt yuvanız <strong>anında ve geri döndürülemez şekilde</strong> sunucudan silinir. Cihazınızdaki yerel kayıtları da silmek isterseniz kayıt yuvalarındaki «Sil» butonunu kullanabilir veya uygulamayı kaldırabilirsiniz.
+        </div>
+
+        <p>Uygulamaya erişemiyorsanız, hesabınıza kayıtlı e-posta adresinden mağaza sayfamızda yer alan destek e-postasına <em>«Sancak Beyi Hesap Silme Talebi»</em> başlığıyla mesaj göndererek manuel silme talep edebilirsiniz (en geç 7 iş günü içinde işlenir).</p>
+      </section>
+
+      <hr />
+
+      <section>
+        <h2>Instant In-App Account Deletion (English)</h2>
+        <p>You can permanently delete your <strong>Sancak Beyi</strong> cloud account and all stored cloud save slots immediately from inside the app:</p>
+        <ol>
+          <li>Open <strong>Sancak Beyi</strong> while signed in to your cloud account.</li>
+          <li>Open the <strong>Cloud Save Panel</strong> in the Main Menu or In-Game Settings menu.</li>
+          <li>Tap <strong>«Hesabı Kalıcı Sil» (Delete Account Permanently)</strong> and confirm the deletion prompt.</li>
+        </ol>
+        <ul>
+          <li><strong>What is deleted:</strong> Your authentication account (email &amp; active sessions) and all cloud save slots stored on our servers are permanently removed immediately.</li>
+          <li><strong>Retention period:</strong> None — deletion is immediate and irreversible. Local device saves can be cleared separately in-app or by uninstalling the app.</li>
+        </ul>
+      </section>
+    </main>
+  </body>
+</html>

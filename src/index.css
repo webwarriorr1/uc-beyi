@@ -5351,6 +5351,98 @@ button:disabled {
   line-height: 1.35;
 }
 
+.cloud-delete-zone {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(248, 113, 113, 0.25);
+}
+
+.cloud-delete-trigger {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(127, 29, 29, 0.22);
+  border: 1px solid rgba(248, 113, 113, 0.28);
+  color: #fca5a5;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cloud-delete-trigger:hover {
+  background: rgba(153, 27, 27, 0.35);
+}
+
+.cloud-delete-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px;
+  border-radius: 9px;
+  background: rgba(69, 10, 10, 0.55);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+}
+
+.cloud-delete-confirm small {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #fecaca;
+}
+
+.cloud-legal-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(212, 175, 114, 0.14);
+  font-size: 10.5px;
+  color: #9e8f7b;
+}
+
+.cloud-legal-row a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #d6b67d;
+  text-decoration: none;
+}
+
+.cloud-legal-row a:hover {
+  text-decoration: underline;
+  color: #fde68a;
+}
+
+.legal-footer-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 4px 2px;
+  font-size: 11px;
+  color: rgba(214, 197, 171, 0.65);
+}
+
+.legal-footer-links.in-game {
+  padding-top: 4px;
+  padding-bottom: 0;
+}
+
+.legal-footer-links a {
+  color: rgba(235, 206, 152, 0.8);
+  text-decoration: none;
+}
+
+.legal-footer-links a:hover {
+  color: #fde68a;
+  text-decoration: underline;
+}
+
 .spin-icon {
   animation: cloudSpin 1s linear infinite;
 }

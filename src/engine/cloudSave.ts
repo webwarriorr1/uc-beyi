@@ -170,6 +170,40 @@ export async function signOutCloud(): Promise<void> {
   }
 }
 
+/**
+ * Permanently deletes the signed-in user's Supabase Auth account and all cloud saves
+ * via the strictly auth.uid()-scoped `public.delete_my_account` RPC (Apple/Google store requirement).
+ */
+export async function deleteCloudAccount(): Promise<{ ok: boolean; message: string }> {
+  try {
+    const { data: userData } = await supabase.auth.getUser();
+    if (!userData?.user) {
+      return { ok: false, message: 'Silinecek aktif bir bulut hesabı bulunamadı.' };
+    }
+    const { error } = await supabase.rpc('delete_my_account');
+    if (error) {
+      return {
+        ok: false,
+        message: `Hesap silinemedi: ${translateAuthError(error.message)}`,
+      };
+    }
+    try {
+      await supabase.auth.signOut({ scope: 'local' });
+    } catch {
+      // session already invalidated server-side
+    }
+    return {
+      ok: true,
+      message: 'Hesabın ve buluttaki tüm kayıtların kalıcı olarak silindi. Yerel cihaz kayıtların korundu.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: translateAuthError(err instanceof Error ? err.message : 'Bağlantı hatası'),
+    };
+  }
+}
+
 /** Uploads a single save slot cleanly to public.uc_beyi_saves via atomic upsert */
 export async function uploadSlotToCloud(
   slotId: SaveSlotId,

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { User } from '@supabase/supabase-js';
-import { Cloud, CloudOff, LogIn, LogOut, RefreshCw, UserPlus } from 'lucide-react';
+import { Cloud, CloudOff, LogIn, LogOut, RefreshCw, Shield, Trash2, UserPlus } from 'lucide-react';
 import {
+  deleteCloudAccount,
   signInWithEmail,
   signOutCloud,
   signUpWithEmail,
@@ -30,6 +31,7 @@ export const CloudSyncPanel: React.FC<CloudSyncPanelProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [msg, setMsg] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
 
   const isBusy = busy || externalSyncing;
@@ -88,10 +90,25 @@ export const CloudSyncPanel: React.FC<CloudSyncPanelProps> = ({
   const handleSignOut = async () => {
     if (isBusy) return;
     setBusy(true);
+    setConfirmDeleteAccount(false);
     sound.playClick();
     await signOutCloud();
     setMsg({ text: 'Hesaptan çıkıldı. Yerel kayıtların cihazında güvende.', tone: 'ok' });
     onSignedOut?.();
+    setBusy(false);
+  };
+
+  const handleDeleteAccount = async () => {
+    if (isBusy) return;
+    setBusy(true);
+    setMsg(null);
+    sound.playClick();
+    const res = await deleteCloudAccount();
+    setConfirmDeleteAccount(false);
+    setMsg({ text: res.message, tone: res.ok ? 'ok' : 'err' });
+    if (res.ok) {
+      onSignedOut?.();
+    }
     setBusy(false);
   };
 
@@ -103,6 +120,7 @@ export const CloudSyncPanel: React.FC<CloudSyncPanelProps> = ({
         onClick={() => {
           sound.playClick();
           setOpen((v) => !v);
+          setConfirmDeleteAccount(false);
         }}
       >
         {user ? <Cloud size={14} className="cloud-icon-on" /> : <CloudOff size={14} />}
@@ -147,6 +165,46 @@ export const CloudSyncPanel: React.FC<CloudSyncPanelProps> = ({
                 >
                   <LogOut size={12} /> Çıkış Yap
                 </button>
+              </div>
+
+              <div className="cloud-delete-zone">
+                {confirmDeleteAccount ? (
+                  <div className="cloud-delete-confirm">
+                    <small>
+                      <strong>Dikkat:</strong> Hesabın ve sunucudaki tüm bulut kayıtların kalıcı olarak silinir (cihazındaki yerel kayıtlar kalır).
+                    </small>
+                    <div className="promo-row">
+                      <button
+                        type="button"
+                        className="btn-sm danger-solid"
+                        disabled={isBusy}
+                        onClick={handleDeleteAccount}
+                      >
+                        <Trash2 size={12} /> {isBusy ? 'Siliniyor...' : 'Evet, Kalıcı Sil'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-sm secondary"
+                        disabled={isBusy}
+                        onClick={() => setConfirmDeleteAccount(false)}
+                      >
+                        Vazgeç
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="cloud-delete-trigger"
+                    disabled={isBusy}
+                    onClick={() => {
+                      sound.playClick();
+                      setConfirmDeleteAccount(true);
+                    }}
+                  >
+                    <Trash2 size={12} /> Hesabı ve Bulut Verilerimi Kalıcı Sil
+                  </button>
+                )}
               </div>
             </>
           ) : (
@@ -209,6 +267,16 @@ export const CloudSyncPanel: React.FC<CloudSyncPanelProps> = ({
               </small>
             </>
           )}
+
+          <div className="cloud-legal-row">
+            <a href="./privacy.html" target="_blank" rel="noopener noreferrer">
+              <Shield size={11} /> Gizlilik Politikası
+            </a>
+            <span>•</span>
+            <a href="./account-deletion.html" target="_blank" rel="noopener noreferrer">
+              Hesap Silme Bilgisi
+            </a>
+          </div>
 
           {msg && <small className={`backup-msg ${msg.tone}`}>{msg.text}</small>}
         </div>
