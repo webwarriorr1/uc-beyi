@@ -114,10 +114,17 @@ export const ArenaDuelModal: React.FC<ArenaDuelModalProps> = ({
   const currentOpp = ladder[Math.min(roundIdx, ladder.length - 1)];
 
   const heroMaxHp = 114 + rankTierIdx * 14 + (state.equipped.armor?.defBonus || 0) * 2;
+  // Rank-scaled tournament wager cap prevents late-game infinite Akçe exploits while keeping stakes exciting!
+  const rankWagerCaps = [120, 220, 380, 600, 900, 1300];
+  const rankCap = rankWagerCaps[Math.min(rankWagerCaps.length - 1, rankTierIdx)] || 1300;
   const maxWager =
     state.akce <= 0
       ? 0
-      : Math.min(state.akce, Math.max(Math.min(state.akce, 60), Math.floor((state.akce * 0.6) / 5) * 5));
+      : Math.min(
+          state.akce,
+          rankCap,
+          Math.max(Math.min(state.akce, 60), Math.floor((state.akce * 0.5) / 5) * 5)
+        );
   const defaultWager = Math.min(maxWager, Math.floor((state.akce * 0.2) / 5) * 5);
 
   const [phase, setPhase] = useState<'wager' | 'duel' | 'round_win' | 'done'>('wager');

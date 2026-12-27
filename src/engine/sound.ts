@@ -877,6 +877,12 @@ class SoundEngine {
       this.musicMasterGain.gain.setTargetAtTime(clamped, now, 0.025);
     }
 
+    // Clear any pending duck restore timer so user volume drags never snap back!
+    if (this.duckRestoreTimer !== null) {
+      window.clearTimeout(this.duckRestoreTimer);
+      this.duckRestoreTimer = null;
+    }
+
     // Update active HTMLAudioElement immediately
     if (this.activeHtmlAudio && this.activeHtmlScene && !this.isMusicSilent) {
       const existingFade = this.fadeTimers.get(this.activeHtmlAudio);
@@ -2592,7 +2598,7 @@ class SoundEngine {
 
   /** Heavy battering-ram / siege wall breach / boss smash crash */
   playSiegeImpact() {
-    if (this._muted) return;
+    if (this.isSfxSilent) return;
     const pcm = new Float32Array(Math.floor(0.75 * SR));
     addFrameDrum(pcm, 0.0, 'kos', 0.72);
     addFrameDrum(pcm, 0.06, 'dum', 0.52);
@@ -2647,6 +2653,7 @@ class SoundEngine {
   /** Prominent, authentic medieval brass/orchestral Victory & choir/bell Defeat themes (loop smoothly until player continues!) */
   playBattleResult(tier: BattleResultTier) {
     if (this._muted) return;
+    if (tier !== 'taktik_ricat' && this.isMusicSilent) return;
 
     if (tier === 'mutlak_zafer') {
       // Full looping Medieval Brass Fanfare + War Drums + Lute + Army Victory Roar!
@@ -2749,6 +2756,8 @@ class SoundEngine {
   }
 
   playVictory() {
+    if (this.isSfxSilent) return;
+    this.duckMusic(2.2, 0.24);
     if (this.tryPlaySampleSlice('victory', 0.0, 2.2, 0.44, 0, 1.02, 1.04, 0.12)) return;
     const pcm = new Float32Array(Math.floor(1.35 * SR));
     addFrameDrum(pcm, 0, 'kos', 0.46);
@@ -2774,7 +2783,7 @@ class SoundEngine {
 
   /** Metallic iron chain rattle + heavy low thud for captivity / heavy item & troop loss reveal */
   playCaptivityLoss() {
-    if (this._muted) return;
+    if (this.isSfxSilent) return;
     const pcm = new Float32Array(Math.floor(1.25 * SR));
     addFrameDrum(pcm, 0.0, 'kos', 0.58);
     addFrameDrum(pcm, 0.48, 'kos', 0.46);
@@ -2817,7 +2826,7 @@ class SoundEngine {
 
   /** Distinct construction completion confirmation chime (final hammer tap + warm triumphant building chord) */
   playBuildComplete() {
-    if (this._muted) return;
+    if (this.isSfxSilent) return;
     const pcm = new Float32Array(Math.floor(1.15 * SR));
     addFrameDrum(pcm, 0.0, 'dum', 0.44);
     addDistantAnvil(pcm, 0.02, 0.22);

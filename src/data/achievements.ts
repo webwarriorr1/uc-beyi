@@ -226,6 +226,22 @@ export const ACHIEVEMENTS: AchievementDef[] = [
       return clampProgress(s.campaignWon ? 5 : tier, 5);
     },
   },
+  {
+    id: 'kostantiniye_fatihi',
+    title: 'Kostantiniye Fatihi',
+    desc: 'Üç katlı Theodosius Surlarını aşıp Kostantiniye’yi fethederek çağ aç.',
+    icon: '👑',
+    category: 'destan',
+    tier: 'efsane',
+    getProgress: (s) =>
+      clampProgress(
+        s.kostantiniyeConquered ||
+          s.nodes.some((n) => n.id === 'kostantiniye_sur' && n.controlledBy === 'player')
+          ? 1
+          : 0,
+        1
+      ),
+  },
 ];
 
 export const ACHIEVEMENT_CATEGORY_LABELS: Record<'all' | AchievementCategory, string> = {

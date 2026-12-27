@@ -418,14 +418,14 @@ export function App() {
     state.started,
   ]);
 
-  // Continuous galloping horse hooves ONLY while moving (pauses cleanly when halted mid-road!)
+  // Continuous galloping horse hooves ONLY while moving (pauses cleanly when halted mid-road or SFX muted!)
   useEffect(() => {
-    if (activeMarch && activeMarch.frozenProgress === undefined && !state.muted) {
+    if (activeMarch && activeMarch.frozenProgress === undefined && !state.muted && !state.sfxMuted) {
       sound.startMarchLoop();
       return () => sound.stopMarchLoop();
     }
     sound.stopMarchLoop();
-  }, [activeMarch, state.muted]);
+  }, [activeMarch, state.muted, state.sfxMuted]);
 
   // Resume a halted mid-journey march seamlessly once the 1300s Road Encounter (and any road ambush battle!) finishes!
   useEffect(() => {
@@ -2393,30 +2393,57 @@ export function App() {
                   )}
                 </>
               ) : currentNode.controlledBy === 'player' && currentNode.id !== 'player_oba' ? (
-                <button
-                  className="btn-enter-place conquered-btn"
-                  onClick={() => {
-                    sound.playClick();
-                    setStrongholdNodeId(currentNode.id);
-                    setSheet('stronghold');
-                  }}
-                >
-                  <BannerIcon size={15} />
-                  <span>{currentNode.name} — Yerleşkeyi Yönet</span>
-                </button>
+                <>
+                  <button
+                    className="btn-enter-place conquered-btn"
+                    onClick={() => {
+                      sound.playClick();
+                      setStrongholdNodeId(currentNode.id);
+                      setSheet('stronghold');
+                    }}
+                  >
+                    <BannerIcon size={15} />
+                    <span>{currentNode.name} — Yerleşkeyi Yönet</span>
+                  </button>
+                  {currentNode.id === 'kostantiniye_sur' && (
+                    <button
+                      className="btn-quick-market"
+                      onClick={() => {
+                        sound.playTabSwitch();
+                        setMarketInitialTab('gear');
+                        setSheet('market');
+                      }}
+                    >
+                      👑 Çarşı
+                    </button>
+                  )}
+                </>
               ) : (
-                <button
-                  className="btn-enter-place"
-                  onClick={() => {
-                    sound.playClick();
-                    setSheet(currentNode.type === 'caravanserai' ? 'market' : 'camp');
-                  }}
-                >
-                  <Flame size={16} />
-                  <span>
-                    {currentNode.name} — {currentNode.type === 'caravanserai' ? 'Kervansaray Pazarı' : 'Kamp Kur & Avlan'}
-                  </span>
-                </button>
+                <>
+                  <button
+                    className="btn-enter-place"
+                    onClick={() => {
+                      sound.playClick();
+                      setSheet(currentNode.type === 'caravanserai' ? 'market' : 'camp');
+                    }}
+                  >
+                    <Flame size={16} />
+                    <span>
+                      {currentNode.name} — {currentNode.type === 'caravanserai' ? 'Kervansaray Pazarı' : 'Kamp Kur & Avlan'}
+                    </span>
+                  </button>
+                  {currentNode.id === 'uskudar_ordugah' && (
+                    <button
+                      className="btn-quick-market"
+                      onClick={() => {
+                        sound.playTabSwitch();
+                        setSheet('siege_prep');
+                      }}
+                    >
+                      🔥 Kuşatma
+                    </button>
+                  )}
+                </>
               )}
             </div>
           )}

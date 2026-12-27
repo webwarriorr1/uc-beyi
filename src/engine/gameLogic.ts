@@ -1357,7 +1357,8 @@ export function getAlliancePressureInfo(
     (targetNode.type === 'fortress' ||
       targetNode.type === 'mongol' ||
       targetNode.isBoss ||
-      targetNode.regionId === 'kuzey_sinir');
+      targetNode.regionId === 'kuzey_sinir' ||
+      targetNode.regionId === 'kostantiniye');
   const soloLatePenalty = allyCount === 0 && isMajorLateTarget;
   return {
     allyCount,
@@ -6008,10 +6009,15 @@ export function getTacticalGuidance(state: GameState): {
 
   const remainingEnemies = state.nodes.filter((n) => n.controlledBy === 'enemy').length;
   return {
-    headline: state.rank === 'sultan' ? '🌟 Anadolu Sultanı Sensin!' : '👑 Anadolu’nun Uç Beyi Sensin!',
-    advice:
-      state.rank === 'sultan'
-        ? `Anadolu’da sancağın yükseliyor • Kalan düşman noktası: ${remainingEnemies}`
+    headline: state.kostantiniyeConquered
+      ? '👑 Kostantiniye Fatihi & Anadolu Sultanı!'
+      : state.rank === 'sultan'
+        ? '🌟 Anadolu Sultanı Sensin!'
+        : '👑 Anadolu’nun Uç Beyi Sensin!',
+    advice: state.kostantiniyeConquered
+      ? `Kostantiniye Başkenti ve Anadolu emrinde • Kalan düşman noktası: ${remainingEnemies}`
+      : state.rank === 'sultan'
+        ? `Anadolu’da sancağın yükseliyor • 4. Bölge Kostantiniye’ye yürüyebilirsin (Kalan: ${remainingEnemies})`
         : `Sıradaki büyük hedef: Anadolu Sultanı makamı (1850 Nam, 1800 Akçe, 13 Oba Yapı, 6 Fetih)!`,
     ctaLabel: 'Karakter',
     actionType: 'quests',

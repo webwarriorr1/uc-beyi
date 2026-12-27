@@ -4145,15 +4145,23 @@ export const DiplomacySheet: React.FC<{
     }
     if (fid === 'katalan') {
       const left = state.nodes.filter(
-        (n) => (n.id === 'karadag_maden' || n.id === 'demirkapi_kale') && n.controlledBy === 'enemy'
+        (n) =>
+          (n.id === 'karadag_maden' || n.id === 'demirkapi_kale' || n.id === 'galata_iskelesi') &&
+          n.controlledBy === 'enemy'
       ).length;
-      return left === 2 ? baseStr : left === 1 ? 40 : 0;
+      return left >= 3 ? baseStr : left === 2 ? Math.round(baseStr * 0.72) : left === 1 ? 35 : 0;
     }
     if (fid === 'bizans') {
       const left = state.nodes.filter(
-        (n) => (n.id === 'iznik_hisar' || n.id === 'demirkapi_kale') && n.controlledBy === 'enemy'
+        (n) =>
+          (n.id === 'iznik_hisar' ||
+            n.id === 'demirkapi_kale' ||
+            n.id === 'bogaz_hisari' ||
+            n.id === 'halic_zinciri' ||
+            n.id === 'kostantiniye_sur') &&
+          n.controlledBy === 'enemy'
       ).length;
-      return left === 0 ? 15 : baseStr;
+      return left === 0 ? 0 : Math.max(20, Math.round((baseStr * left) / 5));
     }
     if (fid === 'ilhanli') {
       const mogolLeft = state.nodes.some((n) => n.id === 'mogol_karargah' && n.controlledBy === 'enemy');

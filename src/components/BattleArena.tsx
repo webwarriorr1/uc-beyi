@@ -889,7 +889,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
       const { soldier, unitPower, tier } = entry;
       const lane = arcGroup.length === 1 ? 0.5 : 0.22 + (i / (arcGroup.length - 1)) * 0.56;
       const loyalAtkMult = soldier.fromOwnOba ? 1.08 : 1.0;
-      const maxHp = Math.round((64 + unitPower * 5.6) * paceHpMult);
+      const siegeRamHpMult = isKostantiniyeFinal && kostPrep.kocbasi_kule ? 1.15 : 1.0;
+      const maxHp = Math.round((64 + unitPower * 5.6) * paceHpMult * siegeRamHpMult);
       const startHp = Math.max(Math.round(maxHp * 0.35), Math.round(maxHp * (soldier.hp / Math.max(1, soldier.maxHp))));
       list.push({
         id: nextId++,
@@ -933,8 +934,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({ state, node, skirmish,
             ? 0.14 + Math.floor(i / 2) * 0.08
             : 0.84 - Math.floor(i / 2) * 0.08;
       const loyalAtkMult = soldier.fromOwnOba ? 1.08 : 1.0;
+      const siegeRamHpMult = isKostantiniyeFinal && kostPrep.kocbasi_kule ? 1.15 : 1.0;
       const maxHp = Math.round(
-        (96 + unitPower * 8.0 + (soldier.isHero ? eqDef * 3 : 0)) * formCavHp * paceHpMult
+        (96 + unitPower * 8.0 + (soldier.isHero ? eqDef * 3 : 0)) * formCavHp * paceHpMult * siegeRamHpMult
       );
       const startHp = Math.max(Math.round(maxHp * 0.35), Math.round(maxHp * (soldier.hp / Math.max(1, soldier.maxHp))));
       list.push({
