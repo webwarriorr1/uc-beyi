@@ -60,6 +60,7 @@ import {
   getTotalObaLevel,
   getTribeTradePactIncome,
   getWorldFactionEffects,
+  isFeatureUnlocked,
   isQuestUnlocked,
   isRankedRecruitAvailableToday,
 } from '../engine/gameLogic';
@@ -2319,7 +2320,21 @@ export const SmithySheet: React.FC<{
         )}
 
         <div className="scroll-list">
-          {demirciLv === 0 ? (
+          {!isFeatureUnlocked(state, 'smithy') ? (
+            <div className="item-card ready-card">
+              <div className="item-head">
+                <div className="item-title">
+                  <span className="emoji">🔒</span>
+                  <div>
+                    <strong>Demirci (+) Basma 2. Rütbede Açılır</strong>
+                    <small>
+                      Zırh ve silahlarına artı (+) basmak için önce <strong>Bölük Komutanı (2. Rütbe)</strong> rütbesine yüksel, ardından obana Demirci Ocağı kur!
+                    </small>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : demirciLv === 0 ? (
             <div className="item-card ready-card">
               <div className="item-head">
                 <div className="item-title">
@@ -3384,6 +3399,7 @@ export const MarketSheet: React.FC<{
     }, 2600);
   };
 
+  const advancedTradeUnlocked = isFeatureUnlocked(state, 'advanced_trade');
   const marketStock = getSettlementMarketGear(state, node);
   const filteredGear = marketStock.items.filter((item) => {
     if (equipCat === 'weapon') return item.slot === 'weapon';
@@ -3429,7 +3445,7 @@ export const MarketSheet: React.FC<{
             className={tab === 'trade' ? 'active' : ''}
             onClick={() => { if (tab !== 'trade') { sound.playTabSwitch(); setTab('trade'); } }}
           >
-            <Coins size={13} /> Pazar & Kitap
+            <Coins size={13} /> {advancedTradeUnlocked ? 'Pazar & Kitap' : 'Pazar'}
           </button>
           <button
             className={tab === 'gear' ? 'active' : ''}
@@ -3450,7 +3466,7 @@ export const MarketSheet: React.FC<{
             <div className="market-economy-bar">
               📊 {getSettlementEconomyProfile(state, node).label}
             </div>
-            {(() => {
+            {advancedTradeUnlocked && (() => {
               const contract = getSettlementTradeContract(state, node);
               if (!contract) return null;
               const haveQty =
@@ -3596,6 +3612,22 @@ export const MarketSheet: React.FC<{
               })}
             </div>
 
+            {!advancedTradeUnlocked ? (
+              <div className="item-card compact" style={{ opacity: 0.88, marginTop: 4 }}>
+                <div className="item-head">
+                  <div className="item-title">
+                    <span className="emoji">🔒</span>
+                    <div>
+                      <strong>Büyük Ticaret, Tedarik Sözleşmeleri & Cengname Kitapları</strong>
+                      <small>
+                        <strong>2. Rütbe (Bölük Komutanı)</strong> olunca mal al-sat ticareti, yüksek getirili tedarik sözleşmeleri ve savaş kitapları pazarda açılır!
+                      </small>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
             <div className="section-label">📚 Cengname Savaş Kitapları (Okuma Süreli — Kalıcı Gelişim)</div>
             {CENGNAME_BOOK_IDS.map((cid) => {
               const cdef = CONSUMABLES[cid];
@@ -3732,6 +3764,8 @@ export const MarketSheet: React.FC<{
                     </div>
                   </>
                 )}
+              </>
+            )}
               </>
             )}
           </div>

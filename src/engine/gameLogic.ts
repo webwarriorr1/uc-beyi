@@ -312,10 +312,29 @@ export function advanceMarchToFieldPos(
   return { state: next, phases: travel.phases, label: travel.label };
 }
 
-/** Regions 1-3 are open from start; Region 4 (Kostantiniye) opens for exploration at Rank 3 (Oba Beyi / Akıncı Beyi) */
+/**
+ * Progressive Regional Unlocking so new players focus on Batı Uç Boyu first:
+ * - Region 1 (Batı Uç Boyu): Rank 1 (Adsız Savaşçı)
+ * - Region 2 (İç Bozkır & Kervan Hattı): Rank 2 (Bölük Komutanı)
+ * - Region 3 (Marmara & İznik) & Region 4 (Kostantiniye & Boğaz): Rank 3 (Oba Beyi)
+ */
+export function getRegionUnlockRank(regionId: RegionId): RankId {
+  if (regionId === 'bati_uc') return 'adsiz_alp';
+  if (regionId === 'ic_bozkir') return 'bolukbasi';
+  return 'akinci_beyi';
+}
+
 export function isRegionUnlocked(state: GameState, regionId: RegionId): boolean {
-  if (regionId !== 'kostantiniye') return true;
-  return hasReachedRank(state.rank, 'akinci_beyi');
+  return hasReachedRank(state.rank, getRegionUnlockRank(regionId));
+}
+
+export type ProgressiveFeatureId = 'diplomacy' | 'advanced_trade' | 'smithy' | 'caravans';
+
+/** Progressive Feature Unlocking to keep Rank 1 clean & welcoming while rewarding every Rank-Up! */
+export function isFeatureUnlocked(state: GameState, feature: ProgressiveFeatureId): boolean {
+  if (feature === 'caravans') return hasReachedRank(state.rank, 'akinci_beyi');
+  // Diplomacy (Taraflar), Advanced Market (Trade Goods / Contracts / Cengname Books), and Smithy (+ Forge) unlock at Rank 2!
+  return hasReachedRank(state.rank, 'bolukbasi');
 }
 
 export function getRegionTravelDetails(
@@ -993,6 +1012,7 @@ export function isQuestUnlocked(state: GameState, q: Quest): boolean {
   }
   if (q.minNam && state.nam < q.minNam) return false;
   if (q.minBattlesWon && state.battlesWon < q.minBattlesWon) return false;
+  if (q.minRank && !hasReachedRank(state.rank, q.minRank)) return false;
   return true;
 }
 

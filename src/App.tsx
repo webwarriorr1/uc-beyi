@@ -29,9 +29,11 @@ import {
   getNodeGarrisonDefensePower,
   getPromotableSoldiersCount,
   getRegionTravelDetails,
+  getRegionUnlockRank,
   getSquadCap,
   getTacticalGuidance,
   getTravelDetails,
+  isFeatureUnlocked,
   isRegionUnlocked,
   launchPlayerCaravan,
   leaveSettlement,
@@ -82,6 +84,7 @@ import {
   DAYS_PER_SEASON,
   DIFFICULTY_DEFS,
   GARRISON_SPECS,
+  getRankDef,
   RANKS,
   REGIONS,
   SEASON_INFO,
@@ -619,9 +622,15 @@ export function App() {
 
   const handleSelectRegion = (regionId: RegionId) => {
     if (activeMarch) return;
+    const toReg = REGIONS.find((r) => r.id === regionId);
+    if (!toReg) return;
     if (!isRegionUnlocked(state, regionId)) {
+      const reqRankDef = getRankDef(getRegionUnlockRank(regionId));
       sound.playAlert();
-      flashSaveToast('🔒 Kostantiniye & Boğaz seferi 3. Rütbe (Oba Beyi) olunca açılır!', 3200);
+      flashSaveToast(
+        `🔒 ${toReg.name} bölgesi ${reqRankDef.tier}. Rütbe (${reqRankDef.title}) olunca açılır!`,
+        3200
+      );
       return;
     }
     if (regionId === state.activeRegionId) {
@@ -632,8 +641,6 @@ export function App() {
       return;
     }
     const fromReg = REGIONS.find((r) => r.id === state.activeRegionId) || REGIONS[0];
-    const toReg = REGIONS.find((r) => r.id === regionId);
-    if (!toReg) return;
 
     setSelectedNodeId(null);
     setSelectedRoaming(null);
@@ -2120,7 +2127,7 @@ export function App() {
                                 🪙 Pazar
                               </button>
                             )}
-                            {selectedNode.type === 'oba' && (
+                            {selectedNode.type === 'oba' && isFeatureUnlocked(state, 'smithy') && (
                               <button
                                 className="btn-secondary"
                                 onClick={() => {
@@ -2413,7 +2420,7 @@ export function App() {
                       <AkceIcon size={14} /> Pazar
                     </button>
                   )}
-                  {currentNode.type === 'oba' && (
+                  {currentNode.type === 'oba' && isFeatureUnlocked(state, 'smithy') && (
                     <button
                       className="btn-quick-market"
                       onClick={() => {
@@ -2533,14 +2540,19 @@ export function App() {
             </button>
 
             <button
-              className={`dock-btn ${sheet === 'diplomacy' ? 'active' : ''}`}
+              className={`dock-btn ${sheet === 'diplomacy' ? 'active' : ''} ${!isFeatureUnlocked(state, 'diplomacy') ? 'locked' : ''}`}
               onClick={() => {
+                if (!isFeatureUnlocked(state, 'diplomacy')) {
+                  sound.playAlert();
+                  flashSaveToast('🔒 Taraflar & Oba Diplomasisi 2. Rütbe (Bölük Komutanı) olunca açılır!', 3000);
+                  return;
+                }
                 sound.playTabSwitch();
                 setSheet('diplomacy');
               }}
             >
               <Handshake size={16} />
-              <span>Taraflar</span>
+              <span>{isFeatureUnlocked(state, 'diplomacy') ? 'Taraflar' : '🔒 Taraflar'}</span>
             </button>
 
             <button

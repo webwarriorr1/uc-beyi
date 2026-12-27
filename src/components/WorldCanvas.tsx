@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { GameState, MapNode, RegionId, RoamingEntity } from '../types/game';
 import { getEnemyFactionVisuals, getRankDef, REGION_MAP_ASSETS, REGIONS, SCENE_ASSETS } from '../data/worldData';
-import { computeQuickSquadPower, getActiveMainQuest, getTotalObaLevel, isQuestUnlocked, isRegionUnlocked } from '../engine/gameLogic';
+import { computeQuickSquadPower, getActiveMainQuest, getRegionUnlockRank, getTotalObaLevel, isQuestUnlocked, isRegionUnlocked } from '../engine/gameLogic';
 import { drawAnimatedWarrior } from '../engine/warriorRenderer';
 import { drawClimateAtmosphere } from '../engine/weatherRenderer';
 
@@ -537,7 +537,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           ctx.fillStyle = !unlocked ? '#fbbf24' : enemyLeft === 0 ? '#4ade80' : isFinalRegion ? '#e9d5ff' : '#d6c8b6';
           ctx.fillText(
             !unlocked
-              ? '🔒 3. Rütbe (Oba Beyi) ile Açılır'
+              ? `🔒 ${getRankDef(getRegionUnlockRank(r.id)).tier}. Rütbe (${getRankDef(getRegionUnlockRank(r.id)).title})`
               : isHere
                 ? `BURADASIN • ${enemyLeft > 0 ? `${enemyLeft} Kale` : 'Fethedildi 👑'}`
                 : `${r.difficulty} • ${enemyLeft > 0 ? `${enemyLeft} Kale` : 'Fethedildi 👑'}`,

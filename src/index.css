@@ -1520,6 +1520,12 @@ button:disabled {
     0 0 14px rgba(245, 185, 66, 0.22);
 }
 
+.dock-btn.locked {
+  opacity: 0.52;
+  color: #a8a29e;
+  border-style: dashed;
+}
+
 .dock-btn.quest-pulse {
   border-color: #2dd4bf;
   color: #99f6e4;

@@ -374,6 +374,7 @@ export interface Quest {
   unlockAfterQuestId?: string;
   minNam?: number;
   minBattlesWon?: number;
+  minRank?: RankId;
   startValue?: number; // Baseline value when quest was accepted/unlocked (prevents counting prior progress!)
   secondaryStartValue?: number; // Stage-2 baseline (e.g. battle won after recruiting companion!)
   durationDays?: number; // Time limit in days for NPC character quests

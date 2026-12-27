@@ -355,8 +355,9 @@ export const RANKS: RankDef[] = [
     description: 'İlk meydan zaferlerini kazandın, obanda ilk ocağı tüttürdün! Artık savaş atına binip «Komutan» diye anılıyorsun.',
     unlocks: [
       '🐎 Savaş Atı & Haritada 1 Atlı Yaver eşliği!',
-      '🏹 Kemankeş (Okçu) ve Atlı Akıncı alımı açılır',
-      '⚔️ +%8 Ordu Gücü • +1 Başlangıç KP • +4 Akçe/gün dirlik',
+      '🤝 Taraflar (Oba Diplomasisi), 2. Bölge (İç Bozkır) & Demirci (+) Basma açılır!',
+      '📜 Mal Ticareti, Tedarik Sözleşmeleri & Cengname Kitapları açılır!',
+      '🏹 Kemankeş & Atlı Akıncı alımı • +%8 Güç • +1 KP • +4 Akçe/gün',
     ],
   },
   {
@@ -383,7 +384,8 @@ export const RANKS: RankDef[] = [
     description: 'Oban yeniden dirildi, hazinen güçlendi ve kendi sancağın göğe çekildi! Artık sana «Beyim» diyorlar.',
     unlocks: [
       '🚩 Altın İşlemeli Bey Sancağı & 2 Süvari Muhafız!',
-      '🏹 Elit Usta Tirandaz (Okçu) alımı & İpek Yolu Kervanı açılır',
+      '🗺️ 3. Bölge (Marmara & İznik) ve 4. Bölge (Kostantiniye) keşfe açılır!',
+      '🐪 Kendi Ticaret Kervanların & Usta Tirandaz (Okçu) alımı açılır',
       '💰 +10 Akçe/gün Oba Vergisi • +%15 Ordu Gücü • %4 Pazar İndirimi',
     ],
   },
@@ -2177,6 +2179,7 @@ export const INITIAL_QUESTS: Quest[] = [
     progress: 0,
     rewardAkce: 125,
     rewardNam: 12,
+    minRank: 'bolukbasi',
     durationDays: 12,
     accepted: false,
     completed: false,
@@ -2222,6 +2225,7 @@ export const INITIAL_QUESTS: Quest[] = [
     rewardTribeId: 'yaylaci',
     rewardRelation: 20,
     rewardItemId: 'bozkir_ati',
+    minRank: 'bolukbasi',
     durationDays: 12,
     accepted: false,
     completed: false,
