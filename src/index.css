@@ -86,7 +86,7 @@ button:disabled {
     --safe-top: max(54px, env(safe-area-inset-top, 54px));
   }
   html.ios-inset-standalone {
-    --safe-top: 16px;
+    --safe-top: 22px;
   }
 }
 
