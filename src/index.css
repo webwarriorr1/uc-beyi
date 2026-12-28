@@ -74,16 +74,19 @@ button:disabled {
   display: flex;
   flex-direction: column;
   background: #14110f;
+  padding-top: var(--safe-top);
   overflow: hidden;
 }
 
-/* iOS standalone safe-top offset (applied only to floating HUD/controls so artwork stays full-bleed edge-to-edge!) */
+/* iOS standalone top-bar cap (absorbs iOS 26 Liquid Glass downward edge blur cleanly onto #14110f!):
+   - Full-bleed behind Dynamic Island -> 54px cap
+   - Native status bar above WebView -> sleek 16px cap keeps blur 100% off HUD & map */
 @media (max-width: 500px) {
   html.ios-fullbleed-standalone {
-    --safe-top: max(48px, env(safe-area-inset-top, 48px));
+    --safe-top: max(54px, env(safe-area-inset-top, 54px));
   }
   html.ios-inset-standalone {
-    --safe-top: 0px;
+    --safe-top: 16px;
   }
 }
 
@@ -97,6 +100,7 @@ button:disabled {
   .phone-shell {
     max-width: 440px;
     height: min(94vh, 880px);
+    padding-top: 0;
     border-radius: 26px;
     box-shadow: 0 24px 80px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(212, 175, 114, 0.24);
   }
@@ -109,24 +113,38 @@ button:disabled {
 
 .title-bg {
   position: absolute;
-  inset: 0;
+  top: var(--safe-top);
+  left: 0;
+  right: 0;
+  bottom: 0;
   width: 100%;
-  height: 100%;
+  height: calc(100% - var(--safe-top));
   object-fit: cover;
   object-position: center;
 }
 
 .title-gradient {
   position: absolute;
-  inset: 0;
+  top: var(--safe-top);
+  left: 0;
+  right: 0;
+  bottom: 0;
   background: linear-gradient(
     180deg,
-    rgba(14, 10, 8, 0.72) 0%,
-    rgba(14, 10, 8, 0.16) 30%,
-    rgba(14, 10, 8, 0.12) 54%,
+    rgba(20, 17, 15, 0.92) 0%,
+    rgba(14, 10, 8, 0.34) 22%,
+    rgba(14, 10, 8, 0.12) 52%,
     rgba(14, 10, 8, 0.84) 76%,
     rgba(12, 9, 7, 0.97) 100%
   );
+}
+
+@media (min-width: 500px) {
+  .title-bg,
+  .title-gradient {
+    top: 0;
+    height: 100%;
+  }
 }
 
 .title-content {
@@ -198,17 +216,17 @@ button:disabled {
   position: relative;
   z-index: 2;
   height: 100%;
-  padding: calc(14px + var(--safe-top)) 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   overflow-y: auto;
 }
 
 .menu-sound-btn {
   position: absolute;
-  top: calc(12px + var(--safe-top));
+  top: 10px;
   right: 14px;
   z-index: 6;
   width: 38px;
@@ -226,7 +244,7 @@ button:disabled {
   align-items: center;
   text-align: center;
   gap: 6px;
-  margin-top: 34px;
+  margin-top: 28px;
 }
 
 .menu-tagline {
@@ -239,7 +257,7 @@ button:disabled {
 
 /* Clean Atmospheric Cover Main Menu (v5.4.0) */
 .cover-hero {
-  margin-top: 38px;
+  margin-top: 28px;
   gap: 7px;
 }
 
@@ -802,10 +820,10 @@ button:disabled {
   cursor: pointer;
 }
 
-/* CLEAN TOP BAR (Floats cleanly below status bar / Dynamic Island while map stays full-bleed!) */
+/* CLEAN TOP BAR (Phone-shell pads --safe-top cleanly so iOS 26 blur never touches HUD!) */
 .top-overlay {
   position: absolute;
-  top: calc(10px + var(--safe-top));
+  top: 6px;
   left: 10px;
   right: 10px;
   z-index: 6;
@@ -903,7 +921,7 @@ button:disabled {
 /* CLEAR, CALM COLLAPSIBLE OBJECTIVE STRIP */
 .objective-banner {
   position: absolute;
-  top: calc(53px + var(--safe-top));
+  top: 49px;
   left: 10px;
   right: 10px;
   width: calc(100% - 20px);
@@ -955,7 +973,7 @@ button:disabled {
 
 .obj-mini-pill {
   position: absolute;
-  top: calc(53px + var(--safe-top));
+  top: 49px;
   left: 10px;
   z-index: 6;
   display: inline-flex;
@@ -1056,7 +1074,7 @@ button:disabled {
 
 .walk-top-bar {
   position: absolute;
-  top: calc(10px + var(--safe-top));
+  top: 6px;
   left: 10px;
   right: 10px;
   z-index: 6;
@@ -4939,7 +4957,7 @@ button:disabled {
 
 .menu-unlock-music-pill {
   position: absolute;
-  top: calc(12px + var(--safe-top));
+  top: 10px;
   left: 12px;
   z-index: 6;
   display: inline-flex;
@@ -4959,7 +4977,7 @@ button:disabled {
 /* VOLUME SLIDERS & MAIN MENU AUDIO MIXER */
 .menu-mixer-btn {
   position: absolute;
-  top: calc(12px + var(--safe-top));
+  top: 10px;
   right: 58px;
   z-index: 6;
   width: 38px;
@@ -4978,7 +4996,7 @@ button:disabled {
 
 .menu-audio-popover {
   position: absolute;
-  top: calc(56px + var(--safe-top));
+  top: 54px;
   right: 14px;
   z-index: 12;
   width: 230px;
